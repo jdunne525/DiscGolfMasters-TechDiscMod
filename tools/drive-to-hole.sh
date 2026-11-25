@@ -59,5 +59,11 @@ key f12          # UI driver off
 key f10          # sample logging on
 key f10 900      # launch override on (nose / spin / wobble / speed from config)
 key f9 1200      # scripted throw
-sleep 12
-grep -E "scripted throw|hook:|launch:|power input|override|pointer|UI click|scene '" "$LOG" | tail -30
+# the flight takes ~10 s, then the game advances the lie; wait for the landing line
+for ((n = 0; n < 30; n++)); do
+  grep -q "throw landed" "$LOG" && break
+  sleep 2
+done
+sleep 4
+shot 4-landing.png
+grep -E "scripted throw|hook:|launch:|throw landed|power input|override|pointer|UI click|scene '" "$LOG" | grep -v "pointer" | tail -30

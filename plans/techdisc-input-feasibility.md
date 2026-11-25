@@ -360,7 +360,10 @@ assemblies generate, the plugin's frame loop runs, the UI driver walks
 released a disc — the game's own `ThrowDisc` fired and `DiscBehaviour.Throw` logged
 `mph=53.1 rpm=1079.3 nose=5.0 elev=5.0 disc=Explorer` with the Route C override on,
 and the hole was scored 3. Route C therefore changes what the physics receives in
-the shipped build, which is what Stage 2 needs.
+the shipped build, which is what Stage 2 needs. (The `elev=5.0` there was the game's
+own launch angle, not the nose angle that was written: Canon Park 1 throws with
+`PlayerDrive.launchAngleModifier` ≈ 5°, and section 4c shows the elevation override
+replacing that tilt rather than adding to it.)
 
 How a scripted throw reaches the game on this build, measured:
 
@@ -400,6 +403,51 @@ Driving the game from a harness (same logs, and screenshots via
 | F9 | UI driver: step the button pointer | one scripted throw (on a hole) |
 | F10 | log every throw-input sample | toggle the launch override |
 | F12 | UI driver on/off (dumps every `Button` with its hierarchy path and screen rect) | the game's own debug UI |
+
+### 4c. The four-value throw interface, measured on the shipped build (2026-11-25)
+
+The question was whether a throw can be given as the four numbers a Tech Disc swing
+reports — **speed in mph, hyzer angle, nose angle, launch angle**. It can, and it was
+run rather than reasoned: `src/TechDiscInput.Il2Cpp/Plugin.cs` writes all four in the
+Route C prefix on `DiscBehaviour.Throw`, each left alone when its config value is
+`float.MinValue`, and every throw answers with a `launch:` line (what the physics
+received) and a new `throw landed:` line — a postfix on `Throw.ThrowComplete` logging
+the straight-line distance from release to rest in metres and feet, with basket, penalty
+and flight time. Harmony patches applied: 6.
+
+Canon Park hole 1 (par 3, 341 ft), one scripted swing per run
+(`Launch.ScriptedPower = 0.8`, `ScriptedMethod = Swing`, `Explorer` from the tee):
+
+| launch state written | `launch:` line | flight |
+|---|---|---|
+| nothing (every key `float.MinValue`) — the game's own throw | `mph=53.1 rpm=1079.3 hyzer=0.0 nose=0.0 elev=5.1` | 276.5 ft, in bounds, lie 82 ft short of the basket |
+| `SpeedScale = 1.2` only | `mph=63.7 rpm=1295.2 hyzer=0.0 nose=0.0 elev=4.7` | 377.7 ft, in bounds — speed alone moves the same swing ~100 ft |
+| `SpeedMph=55 HyzerAngleDeg=12 NoseAngleDeg=5 LaunchAngleDeg=12` | `mph=55.0 rpm=1117.6 hyzer=12.0 nose=5.0 elev=12.0` | 248.2 ft and 288.5 ft on two runs, both in bounds |
+| the same with `HyzerAngleDeg=-12 LaunchAngleDeg=30` | `mph=55.0 rpm=1117.6 hyzer=-12.0 nose=5.0 elev=30.0` | 192.2 ft, `penalized=True`, the game's **OUT OF BOUNDS** card, disc in the water |
+
+What those lines say:
+
+* All four land verbatim. `elev` reads back as the config value (12.0, 30.0), so
+  `LaunchTuner.WithElevation` **replaces** the game's own ≈5° tilt rather than adding to
+  it, and the horizontal aim survives — the azimuth still comes from the game's aim.
+* Spin follows the written speed. The game welds RPM to its own mph at 20.3 RPM per mph
+  (53.1 → 1079.3), so the prefix re-welds it through the game's own `Huckit.MPHtoRPM`
+  (55 → 1117.6, 63.7 → 1295.2); otherwise the disc flies at one speed and spins at
+  another. `Launch.SpinRpm` still wins when set, and putts are never re-welded.
+* The seam covers every throw of a round, not only the tee shot: a second scripted
+  throw from the new lie, on a different disc, logged the same four values
+  (`mph=55.0 rpm=1117.6 hyzer=12.0 nose=5.0 elev=12.0 disc=Pure`, 79.2 ft).
+* Wind varies run to run, so one launch state is not one distance (the same four values
+  flew 248 ft and 288 ft). What means something is the difference between launch states
+  at the same hole: speed only +100 ft, and the negative hyzer with a steep launch
+  ending in the water instead of the fairway.
+
+The menu driver was checked as the harness feature it claims to be: with
+`Debug.EnableUIDriver = false` — the default, and what a play session leaves it — a tap
+of F12 logs `UI driver is off (Debug.EnableUIDriver = false); it is a harness feature`,
+dumps no buttons and presses nothing. `tools/drive-to-hole.sh` now waits for the
+`throw landed:` line and photographs the lie, which is why each row above has a flight
+as well as a launch.
 
 ## 5. Three ways to get the Tech Disc in
 
@@ -503,6 +551,11 @@ The plumbing is done in `src/TechDiscInput`: `LaunchTuner` is a Harmony prefix o
 | `Launch.OffAxisTorque` | wobble torque about the disc's right axis |
 | `Launch.SpeedScale` | multiplier on launch mph |
 
+The IL2CPP plugin that runs on the shipped build (`src/TechDiscInput.Il2Cpp`) binds the
+same keys plus the four-value interface — `Launch.SpeedMph`, `Launch.HyzerAngleDeg`,
+`Launch.LaunchAngleDeg` and `Debug.EnableUIDriver` — and its hotkeys are the tap/hold
+ones of section 4b, because injected modifiers do not reach Unity there.
+
 Ctrl+F12 / Ctrl+Shift+F12 nudge nose by ±1°, Ctrl+Alt+1 / Ctrl+Alt+2 nudge spin by
 ±50 RPM, so calibration happens between throws without restarting. `Ctrl+F11` turns
 on the game's own debug UI (`InGameViewController.ToggleDebugUI`) which prints
@@ -561,15 +614,19 @@ What is left is measurement, not code:
   mapped, injection proven, plugin skeleton in `src/TechDiscInput/`. The shipped
   EA build turned out to be IL2CPP rather than Mono, so the plugin that runs there is
   `src/TechDiscInput.Il2Cpp/` (section 4b).
-* **Stage 1 — done on the shipped build** (section 4b): the plugin reaches a hole,
-  `F10` logs the samples of a submitted swing, and a scripted pull→flick released a
-  disc whose launch state was logged — including the Route C override changing it.
+* **Stage 1 — done on the shipped build** (sections 4b and 4c): the plugin reaches a hole,
+  `F10` logs the samples of a submitted swing, and a scripted pull→flick released a disc
+  whose launch state and landing were both logged — with the Route C override writing all
+  four Tech Disc values verbatim, on every throw of the round.
   What is still open here is the *sample-rate* side: real gamepad/mouse swings from a
   human, logged the same way, to compare against the scripted stream.
 * **Stage 2 — calibration harness.** Dump `PlayerInput` sample lists + the resulting
   `Throw` params (`launchSpeed`, `launchRPM`, hyzer, nose, penalties) to CSV from
-  the Harmony postfix; define the Tech Disc → stream constants; measure the game's
-  sample rate so the 0.2 s window stays meaningful.
+  the Harmony postfix, now with a landing line beside every launch line; define the
+  Tech Disc → stream constants; measure the game's sample rate so the 0.2 s window
+  stays meaningful. The four-value seam needs no calibration of its own — it is the
+  exact path — so the calibration work belongs to the swing-stream seam
+  (`SubmitPowerInput`), which keeps the game's penalties and animations.
 * **Stage 3 — bridge + transport.** Tech Disc reader → localhost socket → plugin.
   Playtest with the real disc; add a HUD line showing swing speed / mapped power.
 * **Stage 4 — Route C behind a config switch**, plus polish: per-disc-style tuning,

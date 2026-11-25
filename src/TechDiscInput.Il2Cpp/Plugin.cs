@@ -40,17 +40,35 @@
 // In UI driver mode the plugin presses the game's own menu buttons through UGUI
 // (Button.onClick.Invoke), because injected mouse input does not reach Unity's
 // Input System here: relative deltas are what that device reads, and SendInput's
-// absolute moves give it none. The dump lists each button's hierarchy path and the
-// pointer walks that list, so menus can be driven from the harness and read back
-// from a screenshot.
+// absolute moves give it none. This is a harness feature, not a gameplay one: it
+// stays off unless Debug.EnableUIDriver = true, so a normal play session never has
+// the plugin touching menus. The dump lists each button's hierarchy path and the
+// pointer walks that list, so menus can be driven from outside and read back from a
+// screenshot.
 //
-// Launch parameters themselves (spin, nose, wobble, speed) are edited in
-// BepInEx/config/com.techdisc.input.cfg and picked up on the next start; the
-// interop assemblies are cached after the first run, so a restart is ~20 s.
+// The throw interface is the four numbers a Tech Disc swing reports, written over
+// whatever the game computed, on every throw (Route C, LaunchTuner):
+//
+//   Launch.SpeedMph        -> Throw.launchSpeed        (mph)
+//   Launch.HyzerAngleDeg   -> Throw.initialHyzerAngle  (disc angle, game's sign)
+//   Launch.NoseAngleDeg    -> Throw.initialNoseAngle   (nose angle)
+//   Launch.LaunchAngleDeg  -> Throw.direction          (elevation: tilt, aim kept)
+//   Launch.SpinRpm         -> Throw.launchRPM          (the game welds spin to the
+//                                                       speed unless set: 20.3 RPM
+//                                                       per mph, Huckit.MPHtoRPM, so
+//                                                       a written speed re-welds it)
+//
+// Each one is left alone when its config value is float.MinValue, so the override
+// can be partial. Values are read from BepInEx/config/com.techdisc.input.cfg at
+// start (interop assemblies are cached after the first run, so a restart is ~20 s);
+// the F10 hold turns the whole override on and off in play. A later stage replaces
+// the file with the Tech Disc bridge, on the same seam.
 //
 // Every throw also gets one log line with the launch state the physics actually
-// received (speed, RPM, hyzer, nose, wobble torque, elevation) - that is the
-// calibration record Stage 2 needs.
+// received (speed, RPM, hyzer, nose, wobble torque, elevation) and one with where
+// that throw ended (distance, basket, penalized, flight time) - together they are
+// the calibration record Stage 2 needs, and the pair is what shows an overridden
+// launch state really flies differently.
 
 using BepInEx;
 using BepInEx.Configuration;
@@ -91,6 +109,10 @@ namespace TechDiscInput
         internal static ConfigEntry<float> _spinRpm;
         internal static ConfigEntry<float> _oatTorque;
         internal static ConfigEntry<float> _speedScale;
+        internal static ConfigEntry<float> _speedMph;
+        internal static ConfigEntry<float> _hyzerDeg;
+        internal static ConfigEntry<float> _launchDeg;
+        internal static ConfigEntry<bool> _uiDriver;
         internal static ConfigEntry<float> _scriptPower;
         internal static ConfigEntry<string> _scriptMethod;
         internal static ConfigEntry<bool> _skipLineVisuals;
@@ -110,7 +132,15 @@ namespace TechDiscInput
             _oatTorque = Config.Bind("Launch", "OffAxisTorque", float.MinValue,
                 "Wobble torque about the disc's right axis at release. The game derives it from throw accuracy.");
             _speedScale = Config.Bind("Launch", "SpeedScale", 1f,
-                "Multiplier on launch speed in mph (20..60 from the game, before penalties).");
+                "Multiplier on launch speed in mph (20..60 from the game, before penalties). SpeedMph wins if both are set.");
+            _speedMph = Config.Bind("Launch", "SpeedMph", float.MinValue,
+                "Absolute launch speed in mph, over whatever the swing produced. This and NoseAngleDeg, HyzerAngleDeg and LaunchAngleDeg are the four values a Tech Disc swing reports.");
+            _hyzerDeg = Config.Bind("Launch", "HyzerAngleDeg", float.MinValue,
+                "Initial hyzer / disc angle in degrees, in the game's own sign convention - the same value its angle input feeds.");
+            _launchDeg = Config.Bind("Launch", "LaunchAngleDeg", float.MinValue,
+                "Launch (elevation) angle in degrees above the horizontal, up positive. The game has no field for it: it lives in Throw.direction's y component, so the horizontal aim is kept and the vector is tilted.");
+            _uiDriver = Config.Bind("Debug", "EnableUIDriver", false,
+                "Allow F12 to drive the game's menus by pressing its own UI buttons. Off by default: it exists so the harness can reach a hole unattended, and a normal play session should not have it on.");
             _scriptPower = Config.Bind("Launch", "ScriptedPower", 0.8f,
                 "Power (0..1) set on the player at the release, before the throw is fired.");
             _scriptMethod = Config.Bind("Launch", "ScriptedMethod", "Swing",
@@ -127,6 +157,7 @@ namespace TechDiscInput
             Patch(harmony, typeof(InputHandler), nameof(InputHandler.OnDiscAngle), typeof(InputProbe), nameof(InputProbe.OnDiscAnglePostfix), null, null);
             Patch(harmony, typeof(PlayerBehaviour), nameof(PlayerBehaviour.ThrowDisc), typeof(InputProbe), nameof(InputProbe.ThrowDiscPostfix), null, null);
             Patch(harmony, typeof(DiscBehaviour), nameof(DiscBehaviour.Throw), typeof(InputProbe), nameof(InputProbe.DiscThrowPostfix), typeof(LaunchTuner), nameof(LaunchTuner.Prefix));
+            Patch(harmony, typeof(Throw), nameof(Throw.ThrowComplete), typeof(InputProbe), nameof(InputProbe.ThrowCompletePostfix), null, null);
             Patch(harmony, typeof(InputLineVisuals), nameof(InputLineVisuals.OnPlayerStateChanged), null, null, typeof(VisualsGuard), nameof(VisualsGuard.Prefix));
             Log.LogInfo($"Harmony patches applied: {harmony.GetPatchedMethods().Count()}");
 
@@ -214,6 +245,30 @@ namespace TechDiscInput
                             $"oatTorque={t.throwPenalties.offAxisTorque:0.00} elev={ElevationDeg(t):0.0} " +
                             $"putt={t.isPutt} forehand={t.forehand} lefty={t.lefty} disc={DiscName(t)}");
             }
+
+            /// <summary>
+            /// The other half of the row: where the throw actually ended. The launch
+            /// line says the four values were written; this says the flight they caused
+            /// is not the flight the game would have thrown. Unity units are metres
+            /// here - the HUD prints feet, so both are logged.
+            /// </summary>
+            [HarmonyPatch(typeof(Throw), nameof(Throw.ThrowComplete))]
+            internal static void ThrowCompletePostfix(Throw __instance, Vector3 endPosition, bool isInsideBasket)
+            {
+                if (__instance == null) return;
+                try
+                {
+                    float m = __instance.distance;
+                    Log.LogInfo($"throw landed: distance={m:0.0} m ({m * 3.28084:0.0} ft) " +
+                                $"basket={isInsideBasket} putt={__instance.isPutt} " +
+                                $"penalized={__instance.wasPenalized} duration={__instance.duration:0.0}s " +
+                                $"disc={DiscName(__instance)}");
+                }
+                catch (Exception e)
+                {
+                    Log.LogWarning($"could not read the finished throw: {e.Message}");
+                }
+            }
         }
 
         /// <summary>
@@ -258,10 +313,47 @@ namespace TechDiscInput
                     t.initialNoseAngle = _noseDeg.Value;
                     changed += $" nose->{_noseDeg.Value:0.0}";
                 }
+                if (_hyzerDeg.Value != float.MinValue)
+                {
+                    t.initialHyzerAngle = _hyzerDeg.Value;
+                    changed += $" hyzer->{_hyzerDeg.Value:0.0}";
+                }
+                if (_launchDeg.Value != float.MinValue)
+                {
+                    t.direction = WithElevation(t.direction, _launchDeg.Value);
+                    changed += $" elev->{_launchDeg.Value:0.0}";
+                }
+                bool speedWasOverridden = false;
+                if (_speedMph.Value != float.MinValue)
+                {
+                    t.launchSpeed = _speedMph.Value;
+                    speedWasOverridden = true;
+                    changed += $" mph->{_speedMph.Value:0.0}";
+                }
+                else if (Math.Abs(_speedScale.Value - 1f) > 1e-4f)
+                {
+                    t.launchSpeed = t.launchSpeed * _speedScale.Value;
+                    speedWasOverridden = true;
+                    changed += $" mph*{_speedScale.Value:0.00}";
+                }
                 if (_spinRpm.Value != float.MinValue)
                 {
                     t.launchRPM = _spinRpm.Value;
                     changed += $" rpm->{_spinRpm.Value:0.0}";
+                }
+                else if (speedWasOverridden && !t.isPutt)
+                {
+                    // The game welds spin to speed - PlayerDrive takes launchRPM from
+                    // Huckit.MPHtoRPM of the throw's own mph (measured: 53.1 mph ->
+                    // 1079.3 RPM, i.e. the 20.3 RPM per mph the demo's formula gives).
+                    // Writing the speed over without that leaves the spin of a
+                    // different throw, so the four values would not describe this one.
+                    var welded = SpeedToRpm(t.launchSpeed);
+                    if (welded != float.MinValue)
+                    {
+                        t.launchRPM = welded;
+                        changed += $" rpm->{welded:0.0} (welded to mph)";
+                    }
                 }
                 if (_oatTorque.Value != float.MinValue)
                 {
@@ -270,13 +362,41 @@ namespace TechDiscInput
                     t.throwPenalties = p;
                     changed += $" oat->{_oatTorque.Value:0.00}";
                 }
-                if (Math.Abs(_speedScale.Value - 1f) > 1e-4f)
-                {
-                    t.launchSpeed = t.launchSpeed * _speedScale.Value;
-                    changed += $" mph*{_speedScale.Value:0.00}";
-                }
                 if (changed.Length > 0)
                     Log.LogInfo("launch override:" + changed);
+            }
+
+            /// <summary>
+            /// The game's own speed-to-spin weld, so an overridden speed gets the spin
+            /// the game would have given it. If the call is not available in a later
+            /// build the throw keeps the RPM the game computed, which is the pre-existing
+            /// behaviour rather than a guess at the constant.
+            /// </summary>
+            private static float SpeedToRpm(float mph)
+            {
+                try
+                {
+                    return global::Huckit.Huckit.MPHtoRPM(mph);
+                }
+                catch (Exception e)
+                {
+                    Log.LogWarning($"Huckit.MPHtoRPM unavailable ({e.Message}); keeping the game's RPM");
+                    return float.MinValue;
+                }
+            }
+
+            /// <summary>
+            /// The same aim, tilted to a given elevation, as a unit vector: the game
+            /// reads elevation out of direction.y, and there is no separate field for it.
+            /// </summary>
+            public static UnityEngine.Vector3 WithElevation(UnityEngine.Vector3 d, float deg)
+            {
+                var h = new UnityEngine.Vector3(d.x, 0f, d.z);
+                if (h.sqrMagnitude < 1e-8f) h = new UnityEngine.Vector3(0f, 0f, 1f);
+                h = h.normalized;
+                double r = deg * Math.PI / 180.0;
+                double cos = Math.Cos(r), sin = Math.Sin(r);
+                return new UnityEngine.Vector3((float)(h.x * cos), (float)sin, (float)(h.z * cos));
             }
         }
 
@@ -356,7 +476,9 @@ namespace TechDiscInput
                         {
                             _tuneOn.Value = !_tuneOn.Value;
                             Log.LogInfo($"launch override: {(_tuneOn.Value ? "on" : "off")} " +
-                                        $"(nose={_noseDeg.Value}, rpm={_spinRpm.Value}, oat={_oatTorque.Value}, speedScale={_speedScale.Value})");
+                                        $"(mph={_speedMph.Value}, hyzer={_hyzerDeg.Value}, nose={_noseDeg.Value}, " +
+                                        $"elev={_launchDeg.Value}, rpm={_spinRpm.Value}, oat={_oatTorque.Value}, " +
+                                        $"speedScale={_speedScale.Value})");
                         });
 
                     Track(kb.f12Key, ref _held12,
@@ -425,6 +547,11 @@ namespace TechDiscInput
 
             private void ToggleUiMode()
             {
+                if (!_uiMode && !_uiDriver.Value)
+                {
+                    Log.LogWarning("UI driver is off (Debug.EnableUIDriver = false); it is a harness feature");
+                    return;
+                }
                 _uiMode = !_uiMode;
                 Log.LogInfo($"UI driver mode: {(_uiMode ? "on" : "off")}");
                 if (_uiMode)
