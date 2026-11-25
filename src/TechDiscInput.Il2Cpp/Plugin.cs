@@ -7,7 +7,9 @@
 //   * It loads through BepInEx 6 (BepInEx.Unity.IL2CPP), so the plugin derives from
 //     BasePlugin and its frame loop is an injected MonoBehaviour (ClassInjector).
 //   * Harmony comes from Il2CppInterop.HarmonySupport rather than HarmonyX-on-Mono,
-//     but the patch declarations are the same.
+//     but the patch declarations are the same. They are applied one method at a
+//     time through AccessTools.Method: harmony.PatchAll(type) bound one of the four
+//     here and said nothing about the other three.
 //   * It compiles against Il2CppInterop proxy assemblies (tools\gen-proxies.ps1).
 //     Those expose the game's internal launch fields as public properties, so the
 //     reflection that the Mono build needed (ThrowFields) is gone here.
@@ -30,6 +32,10 @@
 //   F9    UI mode: move the button pointer one step  fire one scripted throw (on a hole)
 //   F10   toggle logging of every power-input sample toggle the launch override
 //   F12   toggle UI driver mode (dumps every Button)  toggle the game's own debug UI
+//
+// Ctrl+F9 also fires, for a hand pressing a real Ctrl: hardware modifiers are seen,
+// only injected ones are not. That is the demo build's key, kept so both builds
+// share it.
 //
 // In UI driver mode the plugin presses the game's own menu buttons through UGUI
 // (Button.onClick.Invoke), because injected mouse input does not reach Unity's
@@ -106,7 +112,7 @@ namespace TechDiscInput
             _speedScale = Config.Bind("Launch", "SpeedScale", 1f,
                 "Multiplier on launch speed in mph (20..60 from the game, before penalties).");
             _scriptPower = Config.Bind("Launch", "ScriptedPower", 0.8f,
-                "Power (0..1) the scripted throw sets on the player before calling ThrowDisc.");
+                "Power (0..1) set on the player at the release, before the throw is fired.");
             _scriptMethod = Config.Bind("Launch", "ScriptedMethod", "Swing",
                 "How F9-hold throws: Swing = only the submitted swing, and the game releases on its own (measured to work); ThrowDisc = also call the game's release method with the launch values above; TestThrow = the game's own debug throw, for comparison.");
             _skipLineVisuals = Config.Bind("Debug", "SkipInputLineVisuals", false,
