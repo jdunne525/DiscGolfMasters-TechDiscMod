@@ -1,0 +1,88 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    TechDiscInput for the SHIPPED Disc Golf Masters (Steam app 2819400), which is
+    built with the IL2CPP scripting backend, unlike the demo this repo started on.
+
+    It compiles against Il2CppInterop proxy assemblies generated offline from the
+    install (see tools/gen-proxies.ps1), and against BepInEx 6's Unity.IL2CPP host
+    assemblies, taken from the deploy folder tools/build-deploy-il2cpp.ps1 fills.
+    The proxy and deploy folders are local scratch: regenerate them whenever the
+    game updates, because the plugin's member references are bound to the build it
+    was compiled against.
+
+      tools\build-deploy-il2cpp.ps1
+      or: dotnet build src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj -c Release
+          -p:ProxyDir="C:\path\to\proxies" -p:BepInExDir="C:\path\to\BepInEx\core"
+
+    Il2CppInterop.Runtime targets net6.0 and BepInEx ships a .NET 6 coreclr with the
+    loader, so the plugin targets net6.0 too.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>TechDiscInput.Il2Cpp</AssemblyName>
+    <RootNamespace>TechDiscInput</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <!-- proxy assemblies use unsafe pointer access to the native fields -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- proxies and BepInEx core are compile-only: the loader supplies the real types -->
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <ProxyDir Condition="'$(ProxyDir)' == ''">$(MSBuildProjectDirectory)\..\..\_sandbox\dump\proxies</ProxyDir>
+    <BepInExDir Condition="'$(BepInExDir)' == ''">$(MSBuildProjectDirectory)\..\..\_sandbox\deploy-il2cpp\BepInEx\core</BepInExDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- compile-only: the loader supplies these at runtime -->
+    <Reference Include="BepInEx.Core">
+      <HintPath>$(BepInExDir)\BepInEx.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BepInEx.Unity.IL2CPP">
+      <HintPath>$(BepInExDir)\BepInEx.Unity.IL2CPP.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(BepInExDir)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Il2CppInterop.Runtime">
+      <HintPath>$(BepInExDir)\Il2CppInterop.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Il2CppInterop.HarmonySupport">
+      <HintPath>$(BepInExDir)\Il2CppInterop.HarmonySupport.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(ProxyDir)\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(ProxyDir)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- UGUI: Button.onClick is how the UI driver presses the game's menus -->
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(ProxyDir)\UnityEngine.UI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Unity.InputSystem">
+      <HintPath>$(ProxyDir)\Unity.InputSystem.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Il2Cppmscorlib">
+      <HintPath>$(ProxyDir)\Il2Cppmscorlib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

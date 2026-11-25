@@ -1,0 +1,607 @@
+// TechDiscInput for the SHIPPED Disc Golf Masters (Steam app 2819400).
+//
+// The shipped game is built with the IL2CPP scripting backend (GameAssembly.dll +
+// il2cpp_data/Metadata/global-metadata.dat, no Managed/ folder), unlike the demo this
+// repo started on. That changes three things about the plugin, and nothing else:
+//
+//   * It loads through BepInEx 6 (BepInEx.Unity.IL2CPP), so the plugin derives from
+//     BasePlugin and its frame loop is an injected MonoBehaviour (ClassInjector).
+//   * Harmony comes from Il2CppInterop.HarmonySupport rather than HarmonyX-on-Mono,
+//     but the patch declarations are the same.
+//   * It compiles against Il2CppInterop proxy assemblies (tools\gen-proxies.ps1).
+//     Those expose the game's internal launch fields as public properties, so the
+//     reflection that the Mono build needed (ThrowFields) is gone here.
+//
+// Hook names were re-checked against the EA build 0.4.0 (buildNumber 4744) dump:
+//   Dgm.InputHandler.onPowerInputChanged / OnPowerUp / OnDiscAngle  unchanged
+//   Dgm.PlayerBehaviour.ThrowDisc(Vector3, float, float, ThrowPenalty) unchanged
+//   Dgm.DiscBehaviour.Throw(Throw) is now Throw(Throw, ulong ownerClientID)
+//     (netcode owner id); Harmony still matches the (Throw t) parameter by name.
+//   Assets._DEV.MainMenuUI.Navigation.InGameViewController.ToggleDebugUI unchanged
+//
+// Hotkeys. Only F9, F10 and F12 reach this game on this machine, and injected
+// Ctrl/Shift/Alt are invisible to Unity's Input System - so each key carries two
+// actions, told apart by how long it is held (tap = primary, hold >= 0.6 s = the
+// secondary). Measured, not guessed: F7, F8 and F11 never arrive at all, and the
+// Fraps-installed machine sends a bare F9 on its own, which is why F9's own tap
+// does nothing outside UI mode.
+//
+//   key   tap                                        hold (>= 0.6 s)
+//   F9    UI mode: move the button pointer one step  fire one scripted throw (on a hole)
+//   F10   toggle logging of every power-input sample toggle the launch override
+//   F12   toggle UI driver mode (dumps every Button)  toggle the game's own debug UI
+//
+// In UI driver mode the plugin presses the game's own menu buttons through UGUI
+// (Button.onClick.Invoke), because injected mouse input does not reach Unity's
+// Input System here: relative deltas are what that device reads, and SendInput's
+// absolute moves give it none. The dump lists each button's hierarchy path and the
+// pointer walks that list, so menus can be driven from the harness and read back
+// from a screenshot.
+//
+// Launch parameters themselves (spin, nose, wobble, speed) are edited in
+// BepInEx/config/com.techdisc.input.cfg and picked up on the next start; the
+// interop assemblies are cached after the first run, so a restart is ~20 s.
+//
+// Every throw also gets one log line with the launch state the physics actually
+// received (speed, RPM, hyzer, nose, wobble torque, elevation) - that is the
+// calibration record Stage 2 needs.
+
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
+using Dgm;
+using HarmonyLib;
+using Il2CppInterop.Runtime.Injection;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.InputSystem;
+
+namespace TechDiscInput
+{
+    [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+    public class TechDiscInputPlugin : BasePlugin
+    {
+        public const string PluginGuid = "com.techdisc.input";
+        public const string PluginName = "TechDiscInput";
+        public const string PluginVersion = "0.0.1";
+
+        internal static new ManualLogSource Log;
+
+        private static ConfigEntry<bool> _logSamples;
+
+        // Il2CppInterop's UnityAction wrapper around the handler. The wrapper has to be
+        // kept alive: it is the native-side delegate Unity holds, and RemoveListener
+        // needs the same instance that AddListener was given.
+        private static UnityAction<Vector2> _powerListener;
+
+        // Route C knobs: values written over the game's own launch state.
+        // float.MinValue means "leave the game's value alone".
+        internal static ConfigEntry<bool> _tuneOn;
+        internal static ConfigEntry<float> _noseDeg;
+        internal static ConfigEntry<float> _spinRpm;
+        internal static ConfigEntry<float> _oatTorque;
+        internal static ConfigEntry<float> _speedScale;
+        internal static ConfigEntry<float> _scriptPower;
+        internal static ConfigEntry<string> _scriptMethod;
+        internal static ConfigEntry<bool> _skipLineVisuals;
+
+        public override void Load()
+        {
+            Log = base.Log;   // static handle so the patch classes can log too
+            _logSamples = Config.Bind("Debug", "LogPowerSamples", false,
+                "Log every Vector2 the game receives as throw power input.");
+
+            _tuneOn = Config.Bind("Launch", "Enabled", false,
+                "Override the launch state (spin, nose angle, wobble, speed) of every throw.");
+            _noseDeg = Config.Bind("Launch", "NoseAngleDeg", float.MinValue,
+                "Nose angle in degrees (up = positive). float.MinValue = use the game's value.");
+            _spinRpm = Config.Bind("Launch", "SpinRpm", float.MinValue,
+                "Release spin in RPM. The game otherwise welds it to speed at ~20.3 RPM per mph.");
+            _oatTorque = Config.Bind("Launch", "OffAxisTorque", float.MinValue,
+                "Wobble torque about the disc's right axis at release. The game derives it from throw accuracy.");
+            _speedScale = Config.Bind("Launch", "SpeedScale", 1f,
+                "Multiplier on launch speed in mph (20..60 from the game, before penalties).");
+            _scriptPower = Config.Bind("Launch", "ScriptedPower", 0.8f,
+                "Power (0..1) the scripted throw sets on the player before calling ThrowDisc.");
+            _scriptMethod = Config.Bind("Launch", "ScriptedMethod", "Swing",
+                "How F9-hold throws: Swing = only the submitted swing, and the game releases on its own (measured to work); ThrowDisc = also call the game's release method with the launch values above; TestThrow = the game's own debug throw, for comparison.");
+            _skipLineVisuals = Config.Bind("Debug", "SkipInputLineVisuals", false,
+                "Skip InputLineVisuals.OnPlayerStateChanged. That subscriber throws ArgumentOutOfRangeException when a player-state change arrives without the input lines a real swing draws, and the exception aborts PlayerBehaviour.ThrowDisc; a submitted swing draws the lines so it is not needed, but an explicit ThrowDisc/TestThrow release without one is aborted unless this is on.");
+
+            Log.LogInfo($"{PluginName} v{PluginVersion} awake (IL2CPP build, BepInEx 6)");
+
+            var harmony = new Harmony(PluginGuid);
+            // Patch each method by hand rather than PatchAll: a patch that does not bind
+            // is otherwise invisible, and the calibration table depends on all four.
+            Patch(harmony, typeof(InputHandler), nameof(InputHandler.OnPowerUp), typeof(InputProbe), nameof(InputProbe.OnPowerUpPostfix), null, null);
+            Patch(harmony, typeof(InputHandler), nameof(InputHandler.OnDiscAngle), typeof(InputProbe), nameof(InputProbe.OnDiscAnglePostfix), null, null);
+            Patch(harmony, typeof(PlayerBehaviour), nameof(PlayerBehaviour.ThrowDisc), typeof(InputProbe), nameof(InputProbe.ThrowDiscPostfix), null, null);
+            Patch(harmony, typeof(DiscBehaviour), nameof(DiscBehaviour.Throw), typeof(InputProbe), nameof(InputProbe.DiscThrowPostfix), typeof(LaunchTuner), nameof(LaunchTuner.Prefix));
+            Patch(harmony, typeof(InputLineVisuals), nameof(InputLineVisuals.OnPlayerStateChanged), null, null, typeof(VisualsGuard), nameof(VisualsGuard.Prefix));
+            Log.LogInfo($"Harmony patches applied: {harmony.GetPatchedMethods().Count()}");
+
+            _powerListener = (UnityAction<Vector2>)OnPowerInputChanged;
+            InputHandler.onPowerInputChanged.AddListener(_powerListener);
+
+            // An injected MonoBehaviour: Il2CppInterop builds the native side of the
+            // type, Unity then calls Update() on it like any other component.
+            ClassInjector.RegisterTypeInIl2Cpp<ScriptedThrow>();
+            var go = new GameObject("TechDiscInput_PoC");
+            GameObject.DontDestroyOnLoad(go);
+            go.AddComponent<ScriptedThrow>();
+            Log.LogInfo("Hotkeys: F9 tap = UI pointer step, F9 hold = scripted throw; F10 tap = sample log, F10 hold = launch override; F12 tap = UI driver mode, F12 hold = game debug UI");
+        }
+
+        public override bool Unload()
+        {
+            var ev = InputHandler.onPowerInputChanged;
+            if (ev != null && _powerListener != null) ev.RemoveListener(_powerListener);
+            return base.Unload();
+        }
+
+        private void OnPowerInputChanged(Vector2 v)
+        {
+            if (_logSamples.Value)
+                Log.LogInfo($"power input: ({v.x:0.000}, {v.y:0.000}) mag {v.magnitude:0.000}");
+        }
+
+        /// <summary>
+        /// One patch, with the failure said out loud: on IL2CPP a patch that does not
+        /// bind costs nothing at build time and simply never logs.
+        /// </summary>
+        private static void Patch(Harmony harmony, Type target, string method,
+                                  Type postHolder, string postfix, Type preHolder, string prefix)
+        {
+            var m = AccessTools.Method(target, method);
+            if (m == null)
+            {
+                Log.LogWarning($"no method {target.Name}.{method} in this build - not patched");
+                return;
+            }
+            try
+            {
+                var post = postfix == null ? null : new HarmonyMethod(AccessTools.Method(postHolder, postfix));
+                var pre = prefix == null ? null : new HarmonyMethod(AccessTools.Method(preHolder, prefix));
+                harmony.Patch(m, pre, post);
+                Log.LogInfo($"patched {target.Name}.{method} with {(prefix != null ? prefix : "")}{(prefix != null && postfix != null ? " + " : "")}{postfix ?? ""}");
+            }
+            catch (Exception e)
+            {
+                Log.LogError($"patching {target.Name}.{method} failed: {e.Message}");
+            }
+        }
+
+        [HarmonyPatch]
+        internal static class InputProbe
+        {
+            [HarmonyPatch(typeof(InputHandler), nameof(InputHandler.OnPowerUp))]
+            internal static void OnPowerUpPostfix()
+            {
+                Log.LogInfo("hook: InputHandler.OnPowerUp fired (gamepad/mouse power action)");
+            }
+
+            [HarmonyPatch(typeof(InputHandler), nameof(InputHandler.OnDiscAngle))]
+            internal static void OnDiscAnglePostfix()
+            {
+                Log.LogInfo("hook: InputHandler.OnDiscAngle fired (hyzer/angle action)");
+            }
+
+            [HarmonyPatch(typeof(PlayerBehaviour), nameof(PlayerBehaviour.ThrowDisc))]
+            internal static void ThrowDiscPostfix(UnityEngine.Vector3 throwingDirection, float noseAngle, float hyzerAngle, ThrowPenalty throwPenalty)
+            {
+                Log.LogInfo($"hook: PlayerBehaviour.ThrowDisc dir={throwingDirection} nose={noseAngle:0.00} hyzer={hyzerAngle:0.00} " +
+                            $"lineDeviation={throwPenalty.lineAimdeviationPercentage:0.00} runupDeviation={throwPenalty.runupDeviationPercentage:0.00}");
+            }
+
+            // The launch state the rigid body actually receives. This is the row a
+            // TechDisc calibration table is built from: one line per throw.
+            [HarmonyPatch(typeof(DiscBehaviour), nameof(DiscBehaviour.Throw))]
+            internal static void DiscThrowPostfix(Throw t)
+            {
+                if (t == null) return;
+                Log.LogInfo($"launch: mph={t.launchSpeed:0.0} rpm={t.launchRPM:0.0} " +
+                            $"hyzer={t.initialHyzerAngle:0.0} nose={t.initialNoseAngle:0.0} " +
+                            $"oatTorque={t.throwPenalties.offAxisTorque:0.00} elev={ElevationDeg(t):0.0} " +
+                            $"putt={t.isPutt} forehand={t.forehand} lefty={t.lefty} disc={DiscName(t)}");
+            }
+        }
+
+        /// <summary>
+        /// The shipped game draws the throw's input lines through this subscriber and
+        /// indexes a list only a real swing fills, so a state change that arrives without
+        /// one (our scripted throw) throws inside the subscriber and aborts ThrowDisc.
+        /// Skipping it is the only way a scripted release gets through; it costs the
+        /// on-screen input lines and nothing else.
+        /// </summary>
+        [HarmonyPatch]
+        internal static class VisualsGuard
+        {
+            [HarmonyPatch(typeof(InputLineVisuals), nameof(InputLineVisuals.OnPlayerStateChanged))]
+            internal static bool Prefix()
+            {
+                return _skipLineVisuals == null || !_skipLineVisuals.Value;
+            }
+        }
+
+        /// <summary>
+        /// Route C: rewrite the launch state right before the disc is released.
+        /// DiscBehaviour.Throw(Throw, ulong) is public and receives the Throw object
+        /// that the flight code then reads (velocity from launchSpeed + direction, spin
+        /// from launchRPM, orientation from initialHyzerAngle / initialNoseAngle, wobble
+        /// from throwPenalties.offAxisTorque), so a prefix here is the one place that
+        /// covers all of them. The proxy assemblies expose those internal fields as
+        /// public properties, so they are written directly.
+        /// ThrowPenalty is a value type, so it is copied out, edited and written back.
+        /// </summary>
+        [HarmonyPatch]
+        internal static class LaunchTuner
+        {
+            [HarmonyPatch(typeof(DiscBehaviour), nameof(DiscBehaviour.Throw))]
+            [HarmonyPriority(Priority.High)]
+            internal static void Prefix(Throw t)
+            {
+                if (t == null || _tuneOn == null || !_tuneOn.Value) return;
+
+                var changed = "";
+                if (_noseDeg.Value != float.MinValue)
+                {
+                    t.initialNoseAngle = _noseDeg.Value;
+                    changed += $" nose->{_noseDeg.Value:0.0}";
+                }
+                if (_spinRpm.Value != float.MinValue)
+                {
+                    t.launchRPM = _spinRpm.Value;
+                    changed += $" rpm->{_spinRpm.Value:0.0}";
+                }
+                if (_oatTorque.Value != float.MinValue)
+                {
+                    var p = t.throwPenalties;
+                    p.offAxisTorque = _oatTorque.Value;
+                    t.throwPenalties = p;
+                    changed += $" oat->{_oatTorque.Value:0.00}";
+                }
+                if (Math.Abs(_speedScale.Value - 1f) > 1e-4f)
+                {
+                    t.launchSpeed = t.launchSpeed * _speedScale.Value;
+                    changed += $" mph*{_speedScale.Value:0.00}";
+                }
+                if (changed.Length > 0)
+                    Log.LogInfo("launch override:" + changed);
+            }
+        }
+
+        public static float ElevationDeg(Throw t)
+        {
+            var d = t.direction;
+            float m = d.magnitude;
+            return m < 1e-6f ? 0f : Mathf.Asin(Mathf.Clamp(d.y / m, -1f, 1f)) * 57.29578f;
+        }
+
+        public static string DiscName(Throw t)
+        {
+            var disc = t.disc;
+            return (disc != null && disc.Mold != null) ? disc.Mold.moldName : "?";
+        }
+
+        /// <summary>
+        /// Frame loop: reads the hotkeys, and fires the scripted throw.
+        /// </summary>
+        public class ScriptedThrow : MonoBehaviour
+        {
+            private enum Phase { Idle, Windup, Flick, Release }
+
+            private Phase _phase = Phase.Idle;
+            private float _t;
+            private int _samples;
+            private bool _frameLogged;
+
+            private const float WindupDuration = 0.30f;   // stick slides to -Y
+            private const float FlickDuration = 0.14f;    // stick snaps to +Y
+
+            // -1 means released; otherwise seconds the key has been held. Tap vs hold is
+            // the only way to get two actions out of the three keys this game accepts.
+            private const float HoldThreshold = 0.6f;
+            private float _held9 = -1f, _held10 = -1f, _held12 = -1f;
+
+            private bool _uiMode;
+            private string _uiScene = "";
+            private readonly List<UnityEngine.UI.Button> _uiButtons = new List<UnityEngine.UI.Button>();
+            private readonly List<string> _uiPaths = new List<string>();
+            private int _uiIndex;
+
+            // Il2CppInterop calls this constructor when IL2CPP instantiates the type.
+            public ScriptedThrow(IntPtr ptr) : base(ptr) { }
+
+            private void Update()
+            {
+                var kb = Keyboard.current;
+                // One line the first time Unity calls us: proof the injected component
+                // really is in the player loop, and whether the game has a keyboard.
+                if (!_frameLogged)
+                {
+                    _frameLogged = true;
+                    Log.LogInfo($"frame loop running: Update on {name}, delta={Time.deltaTime:0.000}s, " +
+                                $"Keyboard.current={(kb == null ? "null" : "ready")}");
+                }
+                var player = UnityEngine.Object.FindAnyObjectByType<PlayerBehaviour>();
+                if (kb != null)
+                {
+                    // Fraps on this machine emits a bare F9 of its own, so a tap of F9
+                    // outside UI mode does nothing; a hold is the deliberate throw.
+                    Track(kb.f9Key, ref _held9,
+                        () => { if (_uiMode) StepUi(); else Log.LogInfo("F9 tap ignored - hold F9 >= 0.6 s to throw"); },
+                        () => { if (player != null) Fire(); else Log.LogInfo("F9 held: no PlayerBehaviour in the scene, nothing to throw"); });
+
+                    Track(kb.f10Key, ref _held10,
+                        () =>
+                        {
+                            if (_uiMode) ClickUi(_uiIndex);
+                            else
+                            {
+                                _logSamples.Value = !_logSamples.Value;
+                                Log.LogInfo($"power-sample logging: {(_logSamples.Value ? "on" : "off")}");
+                            }
+                        },
+                        () =>
+                        {
+                            _tuneOn.Value = !_tuneOn.Value;
+                            Log.LogInfo($"launch override: {(_tuneOn.Value ? "on" : "off")} " +
+                                        $"(nose={_noseDeg.Value}, rpm={_spinRpm.Value}, oat={_oatTorque.Value}, speedScale={_speedScale.Value})");
+                        });
+
+                    Track(kb.f12Key, ref _held12,
+                        () => ToggleUiMode(),
+                        () => ToggleDebugUI());
+
+                    if (kb.f9Key.isPressed && kb.leftCtrlKey.isPressed && player != null) Fire();
+                }
+
+                if (_phase != Phase.Idle) Step();
+            }
+
+            /// <summary>
+            /// A stick-shaped swing pushed through the game's own input entry point,
+            /// InputHandler.SubmitPowerInput - the method its InputAction callbacks call.
+            /// Invoking InputHandler.onPowerInputChanged instead was measured on the
+            /// shipped build: the samples reached the listeners and the game never threw,
+            /// because the release is an InputAction callback that cannot be raised from
+            /// outside the input system.
+            /// </summary>
+            private void Step()
+            {
+                _t += Time.deltaTime;
+                Vector2 v;
+
+                if (_phase == Phase.Windup)
+                {
+                    float k = Mathf.Clamp01(_t / WindupDuration);
+                    v = new Vector2(0f, -0.85f * k);
+                    if (k >= 1f) { _phase = Phase.Flick; _t = 0f; }
+                }
+                else
+                {
+                    float k = Mathf.Clamp01(_t / FlickDuration);
+                    v = new Vector2(0f, Mathf.Lerp(-0.85f, 0.95f, k));
+                    if (k >= 1f) _phase = Phase.Release;
+                }
+
+                _samples++;
+                InputHandler.SubmitPowerInput(v, (double)Time.time);
+
+                if (_phase != Phase.Release) return;
+
+                InputHandler.SubmitPowerInput(Vector2.zero, (double)Time.time);
+                _phase = Phase.Idle;
+                var player = UnityEngine.Object.FindAnyObjectByType<PlayerBehaviour>();
+                float now = player != null ? player.GetCurrentThrowingPower() : 0f;
+                Log.LogInfo($"swing emitted: {_samples} samples, player power {now:0.00}");
+                _samples = 0;
+                if (player != null) Release(player);
+            }
+
+            /// <summary>
+            /// Tap/hold discrimination: fires exactly one action per press, on key up.
+            /// </summary>
+            private void Track(UnityEngine.InputSystem.Controls.KeyControl key, ref float held, Action onTap, Action onHold)
+            {
+                if (key.isPressed)
+                    held = held < 0f ? 0f : held + Time.deltaTime;
+                else if (held >= 0f)
+                {
+                    if (held >= HoldThreshold) onHold(); else onTap();
+                    held = -1f;
+                }
+            }
+
+            private void ToggleUiMode()
+            {
+                _uiMode = !_uiMode;
+                Log.LogInfo($"UI driver mode: {(_uiMode ? "on" : "off")}");
+                if (_uiMode)
+                {
+                    // Screens switch inside one scene, so turning the mode on always
+                    // re-reads what is actually on screen right now.
+                    _uiScene = null;
+                    DumpButtons();
+                }
+            }
+
+            /// <summary>
+            /// Every UGUI button Unity has in the loaded scenes, with its hierarchy path.
+            /// The list is what the pointer walks; it is rebuilt when the scene changes.
+            /// </summary>
+            private void DumpButtons()
+            {
+                var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+                if (scene.name != _uiScene || _uiButtons.Count == 0)
+                {
+                    _uiScene = scene.name;
+                    _uiButtons.Clear();
+                    _uiPaths.Clear();
+                    _uiIndex = 0;
+                    foreach (var b in UnityEngine.Object.FindObjectsByType<UnityEngine.UI.Button>(FindObjectsSortMode.None))
+                    {
+                        if (b == null) continue;
+                        _uiButtons.Add(b);
+                        _uiPaths.Add(PathOf(b) + RectOf(b));
+                    }
+                    Log.LogInfo($"scene '{scene.name}': {_uiButtons.Count} buttons");
+                    for (int i = 0; i < _uiPaths.Count; i++)
+                        Log.LogInfo($"button[{i}] {_uiPaths[i]}");
+                }
+                if (_uiButtons.Count > 0)
+                    Log.LogInfo($"UI pointer: [{_uiIndex}/{_uiButtons.Count - 1}] {_uiPaths[_uiIndex]}");
+            }
+
+            private void StepUi()
+            {
+                if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != _uiScene) DumpButtons();
+                if (_uiButtons.Count == 0) DumpButtons();
+                if (_uiButtons.Count == 0) return;
+                _uiIndex = (_uiIndex + 1) % _uiButtons.Count;
+                Log.LogInfo($"UI pointer: [{_uiIndex}/{_uiButtons.Count - 1}] {_uiPaths[_uiIndex]}");
+            }
+
+            /// <summary>
+            /// Press the button Unity would press. onClick is the same UnityEvent the
+            /// pointer click invokes, so the menu code cannot tell the difference.
+            /// </summary>
+            private void ClickUi(int i)
+            {
+                if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != _uiScene) DumpButtons();
+                if (_uiButtons.Count == 0) DumpButtons();
+                if (i < 0 || i >= _uiButtons.Count) { Log.LogWarning($"UI pointer {i} is out of range"); return; }
+                var b = _uiButtons[i];
+                if (b == null || !b.gameObject.activeInHierarchy || !b.interactable)
+                {
+                    Log.LogWarning($"button[{i}] {_uiPaths[i]} is not clickable right now");
+                    return;
+                }
+                b.onClick.Invoke();
+                Log.LogInfo($"UI click: [{i}] {_uiPaths[i]}");
+            }
+
+            /// <summary>
+            /// Where the button sits, in the same pixels a screenshot of the window's
+            /// client area shows - that is what makes the dump and the picture agree.
+            /// </summary>
+            private static string RectOf(UnityEngine.Component c)
+            {
+                var rt = c.GetComponent<UnityEngine.RectTransform>();
+                if (rt == null) return "";
+                var p = rt.position;
+                var s = rt.sizeDelta;
+                // Unity's screen Y runs bottom-up; screenshots are measured from the
+                // top, so the printed Y is already in screenshot pixels.
+                return $"  @({p.x:0},{UnityEngine.Screen.height - p.y:0}) {s.x:0}x{s.y:0}";
+            }
+
+            private static string PathOf(UnityEngine.Component c)
+            {
+                var t = c.transform;
+                var path = "";
+                while (t != null)
+                {
+                    path = string.IsNullOrEmpty(path) ? t.name : t.name + "/" + path;
+                    t = t.parent;
+                }
+                return path;
+            }
+
+            private void ToggleDebugUI()
+            {
+                // The shipped game keeps MetricsUI (launch speed / RPM / hyzer / nose /
+                // input count) switched off; the controller that owns it is public.
+                var v = UnityEngine.Object.FindAnyObjectByType<Assets._DEV.MainMenuUI.Navigation.InGameViewController>();
+                if (v == null)
+                {
+                    Log.LogWarning("no InGameViewController in the scene - debug UI not available yet");
+                    return;
+                }
+                v.ToggleDebugUI();
+                Log.LogInfo("debug UI toggled");
+            }
+
+            /// <summary>
+            /// Start the swing. One throw per hold; a second hold while the swing is
+            /// running is ignored.
+            /// </summary>
+            private void Fire()
+            {
+                var player = UnityEngine.Object.FindAnyObjectByType<PlayerBehaviour>();
+                if (player == null)
+                {
+                    Log.LogInfo("no PlayerBehaviour in the scene - not on a hole");
+                    return;
+                }
+                if (_phase != Phase.Idle) return;
+
+                _phase = Phase.Windup;
+                _t = 0f;
+                _samples = 0;
+                Log.LogInfo("scripted throw: swing started");
+            }
+
+            /// <summary>
+            /// The release, after the swing. The game's own release trigger is its
+            /// InputAction callback (InputHandler.OnPowerUp), which cannot be raised from
+            /// outside, so the release is the public seam it calls instead:
+            /// PlayerBehaviour.ThrowDisc, with the player's power set first. The patched
+            /// DiscBehaviour.Throw then logs what the physics received.
+            /// </summary>
+            private void Release(PlayerBehaviour player)
+            {
+                float power = Mathf.Clamp01(_scriptPower.Value);
+                player.SetThrowingPower(power);
+
+                if (_scriptMethod.Value.Equals("Swing", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Measured on the shipped build: the submitted swing makes the game
+                    // call ThrowDisc itself, from its own InputAction callback. Nothing
+                    // else is needed, and calling it as well throws twice.
+                    Log.LogInfo("release left to the game - the swing is the trigger");
+                    ReportThrow(player);
+                    return;
+                }
+
+                if (_scriptMethod.Value.Equals("TestThrow", StringComparison.OrdinalIgnoreCase))
+                {
+                    player.TestThrow();
+                    Log.LogInfo($"release via TestThrow, power={power:0.00}");
+                    ReportThrow(player);
+                    return;
+                }
+
+                var penalty = new ThrowPenalty(0f, 0f);
+                penalty.offAxisTorque = _oatTorque.Value == float.MinValue ? 0f : _oatTorque.Value;
+                float nose = _noseDeg.Value == float.MinValue ? 0f : _noseDeg.Value;
+                // GetDirectionToBasket is a raw offset; the game's own release passes a
+                // unit vector, so normalize before imitating it.
+                var dir = player.GetDirectionToBasket();
+                if (dir.sqrMagnitude > 1e-6f) dir = dir.normalized;
+
+                player.ThrowDisc(dir, nose, 0f, penalty);
+                Log.LogInfo($"release via ThrowDisc: power={power:0.00} nose={nose:0.0} " +
+                            $"dir=({dir.x:0.00}, {dir.y:0.00}, {dir.z:0.00}) powerAfter={player.GetCurrentThrowingPower():0.00}");
+                ReportThrow(player);
+            }
+
+            /// <summary>
+            /// Did the game actually take the throw: the disc's own flag and the throw
+            /// object it built. Reads the same state the calibration table is taken from.
+            /// </summary>
+            private void ReportThrow(PlayerBehaviour player)
+            {
+                var disc = UnityEngine.Object.FindAnyObjectByType<DiscBehaviour>();
+                var t = player.GetLatestThrow();
+                Log.LogInfo($"after the call: disc={(disc == null ? "none" : disc.name)} " +
+                            $"isThrown={(disc == null ? "?" : disc.IsThrown.ToString())} " +
+                            $"latestThrow={(t == null ? "none" : $"mph={t.launchSpeed:0.0} rpm={t.launchRPM:0.0} nose={t.initialNoseAngle:0.0}")}");
+            }
+        }
+    }
+}

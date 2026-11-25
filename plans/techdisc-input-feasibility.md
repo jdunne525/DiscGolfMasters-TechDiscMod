@@ -320,6 +320,87 @@ gamepad/mouse sample stream looks like in-game. That is Stage 1 below; the plugi
 already has `F10` (log every sample) and `Ctrl+F9` (fire a scripted pull→flick
 stream, gated on a `PlayerBehaviour` existing in the scene).
 
+## 4b. The shipped game itself (Steam app 2819400) — IL2CPP, and it works
+
+Checked on 2026-11-24 against the full install at
+`G:\Games\steam_joe\steamapps\common\Disc Golf Masters`, copied to
+`_sandbox\game-full` so the Steam install stays untouched (verified afterwards:
+no `winhttp.dll`, no `doorstop_config.ini`, no `BepInEx` there).
+
+| | |
+|---|---|
+| build_info.json | Unity **6000.3.27f1**, scripting backend **IL2CPP**, version 0.4.0, buildNumber **4744** |
+| evidence | `GameAssembly.dll` + `Disc Golf Masters_Data/il2cpp_data/Metadata/global-metadata.dat`; no `Managed/`, no `MonoBleedingEdge/` |
+| engine | `UnityPlayer.dll` FileVersion 6000.3.27.43150527 |
+
+So the demo's Mono plugin cannot load there. What was built instead is
+`src/TechDiscInput.Il2Cpp/` — BepInEx 6 (`BepInEx.Unity.IL2CPP`), an injected
+`MonoBehaviour` for the frame loop, Il2CppInterop proxy assemblies for compile-time
+types, and the same Harmony patches. Tools: `tools/gen-proxies.ps1` (Cpp2IL +
+Il2CppInterop CLI → `_sandbox/dump/proxies`), `tools/build-deploy-il2cpp.ps1`
+(stages the BepInEx 6 CI build `6.0.0-be.793` + the plugin), and `tools/install-mod.ps1`
+which now detects an IL2CPP install by `GameAssembly.dll` and writes the
+`[Il2Cpp] coreclr_path / Corlib_dir` doorstop keys.
+
+Two build notes that cost time:
+
+* BepInEx 6 downloads Unity base libraries from the Unity CDN and **404s for Unity
+  6000.x** (no 6.3 package published); `BepInEx.cfg` must leave
+  `UnityBaseLibrariesSource` empty so interop generates from the game's own metadata.
+* `harmony.PatchAll(type)` bound **one** of the four patches with no error at all.
+  Patching each method explicitly through `AccessTools.Method` + `harmony.Patch`, and
+  logging `GetPatchedMethods()`, is what showed the difference — all four now attach:
+  `InputHandler.OnPowerUp`, `InputHandler.OnDiscAngle`, `PlayerBehaviour.ThrowDisc`,
+  `DiscBehaviour.Throw` (+ the Route C prefix).
+
+**What has been run there** (`tools/drive-to-hole.sh`, logs in
+`_sandbox/deploy-il2cpp/BepInEx/LogOutput.log`): the loader injects, interop
+assemblies generate, the plugin's frame loop runs, the UI driver walks
+`SOLO → CANON PARK → PLAY` into hole 1 (par 3, 341 ft), and a scripted throw
+released a disc — the game's own `ThrowDisc` fired and `DiscBehaviour.Throw` logged
+`mph=53.1 rpm=1079.3 nose=5.0 elev=5.0 disc=Explorer` with the Route C override on,
+and the hole was scored 3. Route C therefore changes what the physics receives in
+the shipped build, which is what Stage 2 needs.
+
+How a scripted throw reaches the game on this build, measured:
+
+* Raising `InputHandler.onPowerInputChanged` delivers samples to listeners but the
+  game does **not** throw — the release is the game's own `InputAction` callback
+  (`InputHandler.OnPowerUp`), which cannot be raised from outside the input system.
+* `InputHandler.SubmitPowerInput(Vector2, double)` is the entry point those callbacks
+  use; feeding a pull→flick stream through it makes the game call
+  `PlayerBehaviour.ThrowDisc` itself, and the disc launches. That is now the default
+  (`Launch.ScriptedMethod = Swing`).
+* Calling `PlayerBehaviour.ThrowDisc` directly works too, but
+  `InputLineVisuals.OnPlayerStateChanged` throws `ArgumentOutOfRangeException` when a
+  player-state change arrives without the input lines a real swing draws, and that
+  exception aborts `ThrowDisc` before the disc is released — hence
+  `Debug.SkipInputLineVisuals` (off by default, needed only for the explicit
+  `ThrowDisc`/`TestThrow` paths). `GetDirectionToBasket()` returns an unnormalized
+  offset; the game passes a unit vector.
+* Spin is welded to speed by the game at **20.3 RPM per mph** (53.1 mph → 1079 RPM,
+  57 mph → 1158 RPM), matching what section 6.1 measured on the demo.
+
+Driving the game from a harness (same logs, and screenshots via
+`skills/drive-game-from-screenshots/scripts`):
+
+* Unity's Input System here sees injected **keyboard** keys but not injected
+  **modifiers** (Ctrl/Shift/Alt read as unpressed) and not injected **mouse** input
+  (its mouse device reads raw relative deltas). Each hotkey therefore carries a tap
+  and a hold action instead of a modifier combo, and menus are pressed from inside
+  the mod through UGUI `Button.onClick`.
+* Of F1–F12, only **F9, F10, F12** arrive on this machine; F7, F8 and F11 are grabbed
+  before Unity sees them. Hence the tap/hold scheme below.
+* On launch the EA build shows a "game modification identified" dialog; pressing
+  Enter dismisses it and only online play is lost — singleplayer works, which is all
+  this needs. It is a modal dialog: while it is up it eats all input.
+
+| key | tap | hold (≥ 0.6 s) |
+|---|---|---|
+| F9 | UI driver: step the button pointer | one scripted throw (on a hole) |
+| F10 | log every throw-input sample | toggle the launch override |
+| F12 | UI driver on/off (dumps every `Button` with its hierarchy path and screen rect) | the game's own debug UI |
+
 ## 5. Three ways to get the Tech Disc in
 
 ### Route A — external virtual gamepad, no code in the game
@@ -477,12 +558,14 @@ What is left is measurement, not code:
 ## 8. Plan
 
 * **Stage 0 — done (this document).** Engine/backend identified, input pipeline
-  mapped, injection proven, plugin skeleton in `src/TechDiscInput/`.
-* **Stage 1 — verify in gameplay.** Log into Steam, run
-  `tools/install-mod.ps1`, start the demo from Steam, on a hole press `F10` and throw
-  a few real gamepad/mouse throws, then `Ctrl+F9`. Expected: the sample log shows
-  the pull→flick curve, and the scripted stream produces a disc flight. If the
-  scripted throw works, the Tech Disc side is pure engineering from there.
+  mapped, injection proven, plugin skeleton in `src/TechDiscInput/`. The shipped
+  EA build turned out to be IL2CPP rather than Mono, so the plugin that runs there is
+  `src/TechDiscInput.Il2Cpp/` (section 4b).
+* **Stage 1 — done on the shipped build** (section 4b): the plugin reaches a hole,
+  `F10` logs the samples of a submitted swing, and a scripted pull→flick released a
+  disc whose launch state was logged — including the Route C override changing it.
+  What is still open here is the *sample-rate* side: real gamepad/mouse swings from a
+  human, logged the same way, to compare against the scripted stream.
 * **Stage 2 — calibration harness.** Dump `PlayerInput` sample lists + the resulting
   `Throw` params (`launchSpeed`, `launchRPM`, hyzer, nose, penalties) to CSV from
   the Harmony postfix; define the Tech Disc → stream constants; measure the game's
@@ -491,7 +574,9 @@ What is left is measurement, not code:
   Playtest with the real disc; add a HUD line showing swing speed / mapped power.
 * **Stage 4 — Route C behind a config switch**, plus polish: per-disc-style tuning,
   run-up sync, putt mode, config file for calibration.
-* **Stage 5 — re-check against the live EA build** (and any new demo), then talk to
+* **Stage 5 — re-check against the live EA build** — partly done: the build studied
+  here *is* the live EA build (0.4.0 / 4744, IL2CPP), and re-dump proxies with
+  `tools/gen-proxies.ps1` whenever it updates. Then talk to
   the devs in Discord before publishing — they list only "Partial Controller
   Support" today, and official custom-device support would beat a mod.
 
@@ -521,3 +606,23 @@ For the mod itself, `tools/build-deploy.ps1` (build + stage) and
 `tools/install-mod.ps1` / `tools/uninstall-mod.ps1` (two files in the game folder,
 nothing else) are the current reproduction path; they were run against the sandbox
 copy and the log above is their output.
+
+For the shipped IL2CPP build the path is:
+
+```bat
+:: proxies from the install's metadata (Cpp2IL + Il2CppInterop CLI, fetched by the script)
+powershell tools\gen-proxies.ps1 -GameDir "G:\Games\steam_joe\steamapps\common\Disc Golf Masters"
+
+:: BepInEx 6 Unity.IL2CPP deploy folder + staged plugin
+powershell tools\build-deploy-il2cpp.ps1
+
+:: two files into a copy of the game, so the Steam install is never touched
+copy /E /I "G:\Games\steam_joe\steamapps\common\Disc Golf Masters" _sandbox\game-full
+powershell tools\install-mod.ps1 -GameDir "G:\work\git\DiscGolfMasters_TechDiscMod\_sandbox\game-full"
+"_sandbox\game-full\Disc Golf Masters.exe"
+:: read _sandbox\deploy-il2cpp\BepInEx\LogOutput.log
+```
+
+`tools/drive-to-hole.sh` is the scripted end-to-end run (launch, menus,
+throw) that produced the throw log in section 4b; the screenshot/click scripts it
+calls live in the `drive-game-from-screenshots` skill.

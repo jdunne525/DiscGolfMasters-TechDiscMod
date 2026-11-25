@@ -5,22 +5,66 @@ controller) into **Disc Golf Masters** on Steam as the input to a throw.
 
 * Task started: 2026-11-24
 * Game: Disc Golf Masters, Steam app **2819400** (Spin Off Games / Bonus Stage Publishing)
-* Local build studied: **Disc Golf Masters Demo**, Steam app **4196270**, build **22567959**,
-  installed at `G:\Games\steam_joe\steamapps\common\Disc Golf Masters Demo`
+* Local build studied: the **shipped EA build**, version **0.4.0**, buildNumber **4744**,
+  Unity **6000.3.27f1**, scripting backend **IL2CPP**,
+  installed at `G:\Games\steam_joe\steamapps\common\Disc Golf Masters`
+* Also studied: **Disc Golf Masters Demo**, Steam app **4196270**, build **22567959**,
+  installed at `G:\Games\steam_joe\steamapps\common\Disc Golf Masters Demo` — that one
+  is **Mono**, which is why there are two plugin projects
 
 Everything about modding this game, and the proof that a mod can reach the throw
 code, is in **[plans/techdisc-input-feasibility.md](plans/techdisc-input-feasibility.md)**.
+Section **4b** is the shipped-game work: the mod loads, drives the menus to a hole,
+and a scripted throw releases a disc there with the launch override applied.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
 | `plans/techdisc-input-feasibility.md` | The findings: Steam/store evidence, engine + scripting backend, the throw input pipeline, three mod routes, risks, staged plan |
-| `src/TechDiscInput/` | BepInEx plugin (proof-of-concept): logs the game's throw input and each throw's launch state, can fire a scripted throw, and can override spin / nose angle / wobble / speed |
-| `tools/install-mod.ps1`, `tools/uninstall-mod.ps1`, `tools/build-deploy.ps1` | Install / remove / rebuild the mod against a game install |
-| `_sandbox/` | Local scratch: a copy of the demo + the BepInEx deploy folder (not in git) |
+| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override |
+| `src/TechDiscInput/` | The plugin for the **Mono demo**: same idea, BepInEx 5, reflection into the game's `Managed/*.dll` |
+| `tools/gen-proxies.ps1` | Generate Il2CppInterop proxy assemblies from an IL2CPP install (compile-time types) |
+| `tools/build-deploy-il2cpp.ps1` | Fetch + stage the BepInEx 6 Unity.IL2CPP deploy folder, build and stage the IL2CPP plugin |
+| `tools/build-deploy.ps1`, `tools/install-mod.ps1`, `tools/uninstall-mod.ps1` | Same for the Mono demo; `install-mod.ps1` picks BepInEx 5 or 6 by looking for `GameAssembly.dll` |
+| `_sandbox/` | Local scratch: copies of the installs + the deploy folders and logs (not in git) |
 
-## Build and run the proof-of-concept
+## Build and run against the shipped game (IL2CPP)
+
+```powershell
+# proxy assemblies for the install you are targeting (regenerate after every game update)
+tools\gen-proxies.ps1 -GameDir "G:\Games\steam_joe\steamapps\common\Disc Golf Masters"
+
+# BepInEx 6 Unity.IL2CPP deploy folder + the staged plugin
+tools\build-deploy-il2cpp.ps1
+
+# point a *copy* of the game at the mod (2 files added, nothing removed)
+robocopy "G:\Games\steam_joe\steamapps\common\Disc Golf Masters" _sandbox\game-full /E
+tools\install-mod.ps1 -GameDir "G:\work\git\DiscGolfMasters_TechDiscMod\_sandbox\game-full"
+_sandbox\game-full\"Disc Golf Masters.exe"
+# read _sandbox\deploy-il2cpp\BepInEx\LogOutput.log
+```
+
+In game — only F9, F10 and F12 reach Unity here, so each key carries a tap and a
+hold action (injected Ctrl/Shift/Alt read as unpressed, and injected mouse input
+never reaches Unity's Input System, which is why menus are pressed from inside the
+mod):
+
+| key | tap | hold (≥ 0.6 s) |
+|---|---|---|
+| F9 | UI driver: step the button pointer | one scripted throw (on a hole) |
+| F10 | log every throw-input sample | toggle the launch override (nose / spin / wobble / speed, from `BepInEx/config/com.techdisc.input.cfg`) |
+| F12 | UI driver on/off, dumping every `Button` with its path and screen rect | the game's own debug UI: speed, RPM, hyzer, nose, input count |
+
+The EA build shows a "game modification identified" dialog on launch; Enter
+dismisses it and only online play is lost. Launch parameters are edited in the
+config file and picked up on the next start (interop assemblies are cached, so a
+restart is ~20 s). Close the game before rebuilding — the loader holds the dll.
+
+`tools/drive-to-hole.sh` is the scripted end-to-end run: launch, walk
+`SOLO → CANON PARK → PLAY` with the UI driver, throw, and print the launch line.
+
+## Build and run the proof-of-concept (Mono demo)
 
 ```powershell
 # build the plugin and stage it next to the sandbox deploy folder

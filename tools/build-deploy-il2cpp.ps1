@@ -1,0 +1,117 @@
+# Builds src\TechDiscInput.Il2Cpp (the IL2CPP build of the mod) and stages it into
+# the BepInEx 6 deploy folder that install-mod.ps1 points the game at.
+#
+#   powershell -File tools\build-deploy-il2cpp.ps1
+#
+# Needs: .NET SDK (dotnet), the proxy assemblies for the install you are targeting
+# (tools\gen-proxies.ps1 produces them), and Windows' bsdtar (System32\tar.exe),
+# which handles zips on this machine where Expand-Archive's module does not load.
+#
+# The deploy folder holds BepInEx 6 Unity.IL2CPP plus the .NET 6 coreclr it loads the
+# game's IL2CPP domain with. BepInEx 6 has no stable release, so this fetches the
+# CI bleeding-edge build from the BepInEx master workflow through nightly.link (no
+# GitHub login needed) and pins the run it came from in BepInEx\.bepinex_build.
+
+param(
+    [string]$RepoDir = (Split-Path -Parent $PSScriptRoot),
+    [string]$DeployDir = "$RepoDir\_sandbox\deploy-il2cpp",
+    [string]$ProxyDir = "$RepoDir\_sandbox\dump\proxies",
+    # only used to report where the proxies came from; the compile reads ProxyDir
+    [string]$GameDir = 'G:\Games\steam_joe\steamapps\common\Disc Golf Masters',
+    # a BepInEx-Unity.IL2CPP-win-x64 zip (or the CI bundle of them) to use instead of downloading
+    [string]$BepInExZip = ''
+)
+
+$ErrorActionPreference = 'Stop'
+
+$tar = "${env:SystemRoot}\System32\tar.exe"
+
+# ---- 1. proxy assemblies ---------------------------------------------------------
+$proxy = Join-Path $ProxyDir 'Assembly-CSharp.dll'
+if (-not (Test-Path $proxy)) {
+    throw "No proxies in $ProxyDir - run tools\gen-proxies.ps1 -GameDir `"$GameDir`" first."
+}
+
+# ---- 2. BepInEx 6 Unity.IL2CPP ---------------------------------------------------
+$core = Join-Path $DeployDir 'BepInEx\core\BepInEx.Unity.IL2CPP.dll'
+if (-not (Test-Path $core)) {
+    New-Item -ItemType Directory -Force -Path $DeployDir | Out-Null
+
+    if (-not $BepInExZip) {
+        $BepInExZip = "$RepoDir\_sandbox\bepinex_il2cpp_ci.zip"
+        Write-Host 'Fetching the BepInEx 6 bleeding-edge CI build (BepInEx master, Build workflow)...'
+        $runs = (Invoke-RestMethod 'https://api.github.com/repos/BepInEx/BepInEx/actions/workflows/build.yml/runs?status=success&branch=master&per_page=5').workflow_runs
+        $picked = $null
+        foreach ($run in $runs) {
+            $arts = (Invoke-RestMethod $run.artifacts_url).artifacts |
+                Where-Object { $_.name -like 'BepInEx_CI_BleedingEdge_*' }
+            if ($arts) { $picked = [pscustomobject]@{ run = $run; art = $arts[0] }; break }
+        }
+        if (-not $picked) { throw 'No BepInEx_CI_BleedingEdge artifact on the master Build workflow.' }
+        $url = "https://nightly.link/BepInEx/BepInEx/actions/runs/$($picked.run.id)/$($picked.art.name).zip"
+        Write-Host "  $url"
+        Invoke-WebRequest $url -OutFile $BepInExZip
+        Set-Content -Path (Join-Path $DeployDir 'BepInEx\.bepinex_build') -Value "$($picked.art.name)`n$url" -Encoding ASCII
+    }
+
+    # the CI bundle carries one zip per runtime/platform; take the win-x64 IL2CPP one
+    $tmp = Join-Path $env:TEMP ("bepinex-il2cpp-" + [guid]::NewGuid().ToString('n'))
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    & $tar -xf $BepInExZip -C $tmp '*Unity.IL2CPP-win-x64*'
+    if ($LASTEXITCODE -ne 0) { throw "tar failed ($LASTEXITCODE) extracting $BepInExZip" }
+    $inner = Get-ChildItem $tmp -Filter '*Unity.IL2CPP-win-x64*.zip' | Select-Object -First 1
+    if (-not $inner) { throw "no Unity.IL2CPP win-x64 zip inside $BepInExZip" }
+    & $tar -xf $inner.FullName -C $DeployDir
+    if ($LASTEXITCODE -ne 0) { throw "tar failed ($LASTEXITCODE) extracting $($inner.FullName)" }
+    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+
+    # doorstop's own config belongs in the game folder, not in the deploy folder
+    Remove-Item (Join-Path $DeployDir 'doorstop_config.ini') -Force -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $DeployDir 'changelog.txt') -Force -ErrorAction SilentlyContinue
+}
+
+if (-not (Test-Path $core)) { throw "BepInEx 6 Unity.IL2CPP not in $DeployDir\BepInEx\core" }
+$bepInExDir = Join-Path $DeployDir 'BepInEx\core'
+
+# ---- 2b. let BepInEx build proxies without Unity's base libraries ----------------
+# Inside the game, BepInEx rebuilds the same proxy assemblies the plugin was compiled
+# against. To do that it wants Unity's managed base libraries, downloaded from
+# unity.bepinex.dev/libraries/<version>.zip - and that URL is a 404 for Unity
+# 6000.3.27, which this build ships, so generation fails and no plugin loads.
+# An empty UnityBaseLibrariesSource means "don't fetch, don't unstrip": the proxies
+# come from the game's own metadata alone, exactly like tools\gen-proxies.ps1 output,
+# so compile-time and runtime proxies agree.
+$cfg = Join-Path $DeployDir 'BepInEx\config\BepInEx.cfg'
+New-Item -ItemType Directory -Force -Path (Split-Path $cfg) | Out-Null
+$text = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { '' }
+if ($text -match '(?m)^\s*UnityBaseLibrariesSource\s*=') {
+    $text = [regex]::Replace($text, '(?m)^\s*UnityBaseLibrariesSource\s*=.*$', 'UnityBaseLibrariesSource =')
+}
+elseif ($text -match '(?m)^\s*\[IL2CPP\]\s*$') {
+    $text = [regex]::Replace($text, '(?m)^(\s*\[IL2CPP\]\s*)$', "`$1`r`nUnityBaseLibrariesSource =")
+}
+else {
+    $text = $text.TrimEnd() + "`r`n[IL2CPP]`r`nUnityBaseLibrariesSource =`r`n"
+}
+Set-Content -Path $cfg -Value $text -Encoding ASCII
+# a half-finished download leaves an empty unity-libs folder, and the generator then
+# looks for Unity assemblies in it and finds none
+$unityLibs = Join-Path $DeployDir 'BepInEx\unity-libs'
+if (Test-Path $unityLibs) { Remove-Item $unityLibs -Recurse -Force }
+
+# ---- 3. build --------------------------------------------------------------------
+dotnet build "$RepoDir\src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj" -c Release `
+    -p:ProxyDir="$ProxyDir" -p:BepInExDir="$bepInExDir" | Out-Host
+# bin/ keeps the previous build's dll, so staging only what the build just produced is
+# what stops a failed compile from being run as if it had succeeded
+if ($LASTEXITCODE -ne 0) { throw "plugin build failed ($LASTEXITCODE) - nothing staged" }
+
+$dll = "$RepoDir\src\TechDiscInput.Il2Cpp\bin\Release\net6.0\TechDiscInput.Il2Cpp.dll"
+if (-not (Test-Path $dll)) { throw "build produced no $dll" }
+
+New-Item -ItemType Directory -Force -Path (Join-Path $DeployDir 'BepInEx\plugins') | Out-Null
+Copy-Item $dll (Join-Path $DeployDir 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll') -Force
+Write-Host "staged $dll -> $DeployDir\BepInEx\plugins\TechDiscInput.Il2Cpp.dll"
+Write-Host ''
+Write-Host 'Next: tools\install-mod.ps1 -GameDir "<Disc Golf Masters install>"'
+Write-Host '      (it detects the IL2CPP build by GameAssembly.dll and uses this deploy folder)'
