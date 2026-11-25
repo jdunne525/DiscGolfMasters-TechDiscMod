@@ -8,6 +8,24 @@ starting-point document for whoever picks this up next, not a summary of the who
 project — [techdisc-input-feasibility.md](techdisc-input-feasibility.md) is that, and
 section 4b there covers the shipped-build work in full.
 
+## Since this file was written: the TechDisc API side
+
+The next step the task asked for — read speed, spin, hyzer and launch angle from the
+TechDisc V2 API — is implemented and checked: `plans/techdisc-api-v2.md` is the contract,
+`src/TechDiscReader` is it at the command line, and `TechDiscLink.cs` is it inside the game,
+writing a throw's numbers onto the same launch seam as above. Measured in play against a
+stub of the API: `launch: mph=58.3 rpm=1120.0 hyzer=10.0 nose=4.0 elev=7.0`, landed 278.6 ft
+(`_sandbox\run-T4.out`). The play token is deliberately outside the plugin, in
+`%LOCALAPPDATA%\Low\Spinoff Games\Disc Golf Masters\TechDiscInput\play-token.txt`, rotated
+with `tools\techdisc-token.ps1` while the game runs.
+
+**One thing is still open:** no play token ever reached the task, so nothing has been read
+from the person's real account — no real throw has been compared with the game's, and the
+sign conventions (`TechDisc.InvertSpin`, `TechDisc.InvertHyzer`) are still unsettled. The
+first real read is `tools\techdisc-token.ps1 -Token "<token>"` and then
+`dotnet run --project src\TechDiscReader -- latest`; the checks to run are in
+[techdisc-api-v2.md](techdisc-api-v2.md), "What has been run, and what has not".
+
 ## Prompt for the next session
 
 ```

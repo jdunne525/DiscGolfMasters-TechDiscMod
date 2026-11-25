@@ -1,0 +1,240 @@
+# TechDisc V2 API — what it gives us, and how we read it
+
+Written 2026-11-25 from the published documentation, checked against the live service.
+This is the contract `src/TechDiscReader` and the plugin's `TechDiscLink` implement, and
+the answer to the question the task asked: *can the plug-in read speed, spin, hyzer and
+launch angle from Tech Disc, and how does it tell a throw is new?*
+
+## Where the documentation is
+
+| | |
+|---|---|
+| `https://api.techdisc.com/v2/docs/` | the reference (Swagger UI over the schema) |
+| `https://api.techdisc.com/v2/docs/getting-started.md` | the prose guide: auth, discs, throws, low-speed rule, simulation, the wait loop, rate limits |
+| `https://api.techdisc.com/v2/docs/throw-disc-v2-openapi.yaml` | the OpenAPI schema (fetched 2026-11-25, 60,639 bytes) |
+| `https://api.techdisc.com/v2/docs/physics.html` | units, measured vs corrected angles, flight data |
+
+All three are public — no token is needed to read them. `GET https://api.techdisc.com/v2/time`
+without a token answers `401 {"error":"auth token missing"}`, which is how the service was
+confirmed reachable from this machine; every documented endpoint sits under
+`https://api.techdisc.com`. The guide's own change log is dated November 13th 2026
+("Documented low-speed throw handling"), initial beta November 9th 2026.
+
+## The four numbers, and what comes with them
+
+The throw object (`#/components/schemas/Throw`) is what both `GET /v2/throws/latest` and
+`GET /v2/throws/latest/wait` return. Only `id` and `throwTime` are required; everything
+else is present when it was stored and valid, and the API omits a field rather than
+sending `null`.
+
+| field | type | meaning, as the schema states it |
+|---|---|---|
+| `speedMph` | number | launch speed |
+| `spinRpm` | number | **signed** spin: positive clockwise, negative counterclockwise, looking from the disc-local +Z (flight-plate side) toward the centre, inverted releases included |
+| `hyzerAngle` | number | hyzer angle in degrees — the *corrected* value for display |
+| `noseAngle` | number | nose angle in degrees — likewise corrected |
+| `launchAngle` | number | launch (elevation) angle in degrees |
+| `wobble` | number | wobble in degrees |
+| `upsideDown` | boolean | released upside down |
+| `releaseState` | object | instantaneous measured `releaseHyzerAngle`, `releaseNoseAngle`, `gamma`, `wx`, `wy`; omitted if any component is missing, nonfinite or out of range — no zero defaults are manufactured |
+| `throwTime` | int64 | throw time in **epoch milliseconds** |
+| `discPresetId`, `flightNumbers`, `deviceUid`, `deviceSoftware`, `client`, `handedness`, `primaryType`, `secondaryType`, `tags`, `hidden`, `warningStatus`, `videoUri` | | metadata; `flightNumbers` are the numbers recorded with that throw, `weight` in grams |
+
+So the four values the throw interface already takes — `Launch.SpeedMph`, `Launch.SpinRpm`,
+`Launch.HyzerAngleDeg`, `Launch.LaunchAngleDeg` — map to `speedMph`, `spinRpm`,
+`hyzerAngle`, `launchAngle`, and `noseAngle` maps to `Launch.NoseAngleDeg`. Nothing else
+has to be derived: they arrive as plain numbers in one response.
+
+Sign conventions are the first thing the manual test has to settle, so both are config
+switches rather than assumptions: the API's `spinRpm` for a right-hand backspin throw is
+negative in its own example (`-1071.56`), while the game's `Throw.launchRPM` is positive
+(the game welds spin to speed at 20.3 RPM per mph, `Huckit.MPHtoRPM`). `TechDisc.InvertSpin`
+defaults to **false**, which writes the magnitude — positive, matching what the game
+produces on its own. `TechDisc.InvertHyzer` defaults to false too, because the game's
+hyzer input already takes the disc-angle sign.
+
+## Reading it
+
+`src/TechDiscReader` is the command-line client, and it shares its parsing, clock and
+token store with the plugin by compiling those files directly
+(`MiniJson.cs`, `ServerClock.cs`, `TechDiscPayload.cs`, `TechDiscTokenStore.cs`), so what
+the tests exercise is what runs in the game.
+
+```powershell
+dotnet run --project src\TechDiscReader -- time            # server clock + the drift line
+dotnet run --project src\TechDiscReader -- discs           # the account's disc presets
+dotnet run --project src\TechDiscReader -- latest          # newest eligible throw, 204 = none
+dotnet run --project src\TechDiscReader -- throw <id>      # one throw by id - the only way back
+dotnet run --project src\TechDiscReader -- watch           # the documented new-throw loop
+dotnet run --project src\TechDiscReader -- token           # where the token is, and its expiry
+```
+
+There is no list endpoint: `GET /v2/throws/{id}` is the only way to reach an older throw,
+and `latest` / `latest/wait` return only the newest eligible one. Old throw data therefore
+comes either from ids the TechDisc app shows, or by leaving `watch` running.
+
+## The time rules — the part the task called out
+
+The guide is explicit, and the implementation follows it:
+
+1. **`GET /v2/time` is the clock.** It answers `{"status":"ok","time":<epoch ms>}` and is
+   the connection heartbeat. The wait cursor is built from it: *"Never build the boundary
+   from the client's clock."* `ServerClock` anchors on that reading and advances it with
+   `Stopwatch` (a monotonic elapsed measure, so a wrong or re-synced local clock cannot
+   make a throw look new or old). `DateTime.UtcNow` appears in exactly one place, the
+   reported drift figure, and nothing branches on it.
+2. **Arm, then long-poll.** `GET /v2/throws/latest/wait?after_time=<time>`. A newer
+   eligible throw returns immediately; otherwise the request holds ~60 s and returns
+   `204 No Content`. The HTTP timeout must be longer than the hold — both clients use 95 s.
+3. **After `204`, repeat with the same cursor.**
+4. **After a throw, advance the cursor to `after_time=<that throw's throwTime>`** —
+   exclusive, covering the whole millisecond, so the same throw never comes back.
+   `after_id=<id>` is equivalent (the server resolves it to the same `throwTime`); sending
+   both is a `400`, so the client enforces the mutual exclusion the schema cannot express.
+5. **The cursor has a horizon:** it must sit between 30 days ago and the current server
+   time. Older or future cursors return `400`; a `400` or `404` from the wait means
+   re-arm from `GET /v2/time`.
+6. **Device clock skew is named explicitly.** *"A throw whose `throwTime` is ahead of
+   server time (device clock skew) is rejected as a future cursor with `400`: re-arm from
+   `GET /v2/time` and let `seen` skip that throw when it comes back."* Implemented:
+   `ServerClock.IsAhead` marks a throw more than `SkewToleranceMs` (2 s) ahead as untrustworthy
+   — its timestamp never becomes a cursor, the cursor is re-armed from server time, and the
+   `seen` set keeps it handled once. A stamp a fraction ahead is only the round trip (the
+   in-game check measured ~0.1 s) and is used as the cursor.
+   The docs' loop then hands that same throw back on every re-arm: while its stamp is ahead
+   of the server's clock, every cursor the API will accept — none of them may be in the
+   future — sits below it, so it stays the newest throw after the cursor and hides the
+   throws made after it. Following the guidance literally would ask for it twice per second.
+   Both clients therefore hold until the server's clock passes that stamp — `MaxSkewWaitSec`
+   caps the hold at 300 s, so a device whose clock is hours ahead does not park the session —
+   and re-arm after it. One idle stretch instead of a request storm, and the masked throws
+   become visible again. The repeat counter still stops the loop after 8 duplicates in a row.
+7. **Retry `429`** (after `Retry-After` seconds), `5xx` and network failures **with the
+   same cursor** and a bounded backoff; `401` needs a new token — the API does not refresh
+   tokens.
+8. **Deduplicate by `id`, never order by it.** The wait returns the *newest* eligible throw
+   after the cursor, so two throws during one long poll collapse to the newer one.
+
+"Is this throw recent" is therefore `ServerClock.AgeSec(throwTime)` — server-now minus the
+throw's own `throwTime` — against `TechDisc.RecentWindowSec` (default 120 s). The PC clock
+is never in that comparison.
+
+## Low-speed attempts
+
+Below 10 mph the API sends an attempt, not a throw measurement: speed and metadata only,
+with `spinRpm`, `wobble`, `hyzerAngle`, `noseAngle`, `launchAngle`, `upsideDown` and
+`releaseState` omitted, because players toss the disc up and catch it to check the
+connection. The guide says to **check the number, not the warning label** (`warningStatus`
+is only forwarded when stored). Implemented in `ThrowRecord.IsLowSpeed`: acknowledged, the
+cursor still advances, no launch values written, listening continues. The flight endpoints
+answer such a throw with `422 low_speed_throw`.
+
+## Rate limits and caching
+
+| budget | |
+|---|---|
+| per account, across tokens and clients | 60 requests/minute, 1,000/hour |
+| per client IP, across the eight endpoints | 1,200 requests/minute |
+| active long polls | 3 per account |
+| active flight streams | 3 per account |
+
+Every response is `Cache-Control: no-store`, so nothing caches a body. Missing or invalid
+tokens still consume the IP budget — relevant when a token is absent, which is why the
+link makes no request at all until a token exists, and backs off 60 s when one is refused.
+The watch loop costs about one request per minute, so the account budget is not at risk.
+
+## The play token — where it is kept, and how it changes
+
+The credential is a **Play token** from the TechDisc web or mobile app, sent as
+`Authorization: Bearer <token>` on every request. The schema's security scheme describes
+it as a JWT containing `loadLastThrow: true`, signed with a **60-day lifetime**; accounts
+are checked on each request and resource endpoints do not refresh tokens, which is the
+"changes every month" the task describes.
+
+It is deliberately **not in the plug-in** — not in the dll, not in
+`BepInEx/config/com.techdisc.input.cfg` (that file gets pasted into bug reports, and
+BepInEx echoes config in its log on some setups). It lives with the game's own data:
+
+```text
+%LOCALAPPDATA%\Low\Spinoff Games\Disc Golf Masters\TechDiscInput\play-token.txt
+```
+
+That is Unity's `persistentDataPath` for this game, verified on this machine — the same
+folder holds the game's `Player.log` and `PlayerStats\round_*.json`. The mod's throw record,
+`techdisc-throws.jsonl`, goes beside it.
+
+Rotating it is overwriting that file, with no rebuild and no restart:
+
+```powershell
+powershell -File tools\techdisc-token.ps1                      # show where it lives, its expiry
+powershell -File tools\techdisc-token.ps1 -Token "<token>"     # store a new one
+powershell -File tools\techdisc-token.ps1 -FromClipboard       # copy it in the TechDisc app
+echo "<token>" | powershell -File tools\techdisc-token.ps1 -FromStdin
+powershell -File tools\techdisc-token.ps1 -Clear
+```
+
+The running plugin re-reads the file about once a second and acts only when its timestamp
+moves; a new token drops the request in flight, empties the seen set and re-arms the cursor
+from `GET /v2/time`. Writes go through a temp name and a move, so a watcher cannot read a
+half-written token. Nothing prints the token: `tools\techdisc-token.ps1` and the reader show
+its length and a fingerprint, and the JWT's own `exp` claim is decoded to say when it dies
+(warning inside 7 days). The fingerprint is the same 31-bit rolling hash on both sides —
+measured, a 274-character token reads `fingerprint 6a520788` from the reader and from the
+script — so a rotation can be confirmed against the plugin's log line. `TECHDISC_PLAY_TOKEN`
+overrides the file, for tests. Precedence: `--token` argument, then the environment
+variable, then the file.
+
+## What has been run, and what has not
+
+* `tools\techdisc-reader-test.sh` runs the reader against `tools\techdisc-stub.py`, a local
+  stand-in for the documented contract, and covers: server time and the drift line, a
+  refused token, discs (including a preset whose missing flight number makes it unusable
+  for simulation), the latest throw's four numbers, a 40-day-old throw pulled by id and
+  called not-recent, a below-10-mph attempt, the wait loop's 400 / 429 / 204 / arrival /
+  skew / re-arm / dedupe paths, that a skewed throw stops coming back once the server's
+  clock passes its stamp, and the bounded repeat when it cannot. 23 checks, all passing
+  (`_sandbox\techdisc-test\` holds the output).
+* **In the game, end to end**, with `TechDisc.Enabled = true`, `ApplyThrowToLaunch = true`
+  and `BaseUrl` pointed at the stub: connected, server time read, disc presets read, a
+  throw received and recorded in the game's data folder, and its numbers written onto the
+  launch override — the game's own launch line reads `launch: mph=58.3 rpm=1120.0
+  hyzer=10.0 nose=4.0 oatTorque=0.00 elev=7.0` and the disc landed 278.6 ft
+  (`_sandbox\run-T4.out`, `_sandbox\techdisc-test\game-throws-t4.jsonl`). The low-speed
+  attempt that followed was recorded and changed nothing. Token rotation while the game
+  runs — removed, re-added, replaced with a bad one — was run in `_sandbox\run-T3.sh` and
+  `_sandbox\run-T2b.sh`: the link stops requesting, says where to put a token, and
+  re-authenticates from `GET /v2/time` when one appears.
+* **Against the live service**, everything that is reachable without a credential
+  (2026-11-25): the three documentation pages fetch unauthenticated; `GET /v2/time`,
+  `/v2/discs`, `/v2/throws/latest`, `/v2/throws/latest/wait?after_time=…` and
+  `/v2/throws/1747170261` all answer `401 {"error":"auth token missing"}` with
+  `Cache-Control: no-store`; a garbage bearer value answers `401 {"error":"Invalid token"}`.
+  An unknown path answers `401` too, so a `401` says the token is missing rather than that
+  the path exists — the paths come from the schema, not from this probe. The server's `Date`
+  header matched this PC's clock to the second at the time of the probe; nothing in the
+  mod uses that clock either way.
+* **Not run: the account's own throw data.** The task says a play token follows, and none
+  arrived — it is absent from the task text, the portal's stored task, the environment and
+  this machine. Nothing has been read from a real account, so no real throw's numbers have
+  been compared with the game's. Everything up to the request boundary is in place and
+  tested; the first real read is two commands:
+
+  ```powershell
+  powershell -File tools\techdisc-token.ps1 -Token "<token>"
+  dotnet run --project src\TechDiscReader -- latest
+  dotnet run --project src\TechDiscReader -- throw <id>      # an older throw, by its app id
+  dotnet run --project src\TechDiscReader -- watch           # keep listening
+  ```
+
+  `throw <id>` is how an old throw is pulled: the API lists none, so `latest` and the wait
+  give only the newest eligible one, and an id is the only other address. Ids are what the
+  TechDisc app shows for a throw, and leaving `watch` running collects them as they arrive.
+
+## Not implemented (out of this task's scope)
+
+The flight endpoints (`GET /v2/flights/{throw_id}`, `POST /v2/flights`,
+`POST /v2/flights/stream`) are documented and untouched here: this task reads throws. If a
+later stage wants TechDisc's own simulated flight for comparison with the game's,
+`ThrowRecord.TrySimFlightNumbers` already checks the four `flightNumbers` fields against
+the simulator's ranges (speed 0–14, glide 1–6, turn −4–3, weight 135–180 g), which is what
+the guide says to do before sending them.

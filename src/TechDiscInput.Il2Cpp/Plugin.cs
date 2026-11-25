@@ -117,6 +117,36 @@ namespace TechDiscInput
         internal static ConfigEntry<string> _scriptMethod;
         internal static ConfigEntry<bool> _skipLineVisuals;
 
+        // The TechDisc link. Its settings are here, its behaviour in TechDiscLink.cs.
+        internal static ConfigEntry<bool> _techOn;
+        internal static ConfigEntry<string> _techBaseUrl;
+        internal static ConfigEntry<string> _techTokenFile;
+        internal static ConfigEntry<bool> _techApplyToLaunch;
+        internal static ConfigEntry<float> _techRecentWindowSec;
+        internal static ConfigEntry<float> _techTimeoutSec;
+        internal static ConfigEntry<bool> _techInvertHyzer;
+        internal static ConfigEntry<bool> _techInvertSpin;
+        internal static ConfigEntry<bool> _techDiscPresets;
+        internal static ConfigEntry<bool> _techLogThrows;
+        internal static ConfigEntry<string> _techThrowLog;
+
+        /// <summary>
+        /// The launch entries the TechDisc link writes when it puts a throw's numbers on the
+        /// disc, so the two writers share one seam (the LaunchTuner prefix) rather than
+        /// inventing a second path into the game.
+        /// </summary>
+        internal class LaunchOverrides
+        {
+            internal ConfigEntry<bool> Enabled;
+            internal ConfigEntry<float> SpeedMph;
+            internal ConfigEntry<float> HyzerDeg;
+            internal ConfigEntry<float> NoseDeg;
+            internal ConfigEntry<float> LaunchDeg;
+            internal ConfigEntry<float> SpinRpm;
+        }
+
+        internal static LaunchOverrides LaunchValues;
+
         public override void Load()
         {
             Log = base.Log;   // static handle so the patch classes can log too
@@ -148,6 +178,54 @@ namespace TechDiscInput
             _skipLineVisuals = Config.Bind("Debug", "SkipInputLineVisuals", false,
                 "Skip InputLineVisuals.OnPlayerStateChanged. That subscriber throws ArgumentOutOfRangeException when a player-state change arrives without the input lines a real swing draws, and the exception aborts PlayerBehaviour.ThrowDisc; a submitted swing draws the lines so it is not needed, but an explicit ThrowDisc/TestThrow release without one is aborted unless this is on.");
 
+            // The TechDisc link: reads this account's throws from https://api.techdisc.com
+            // and puts their release numbers on the interface above. Off by default, so a
+            // normal play session makes no requests. The play token is NOT a config key - it
+            // is a file in the game's own data folder, rotated with tools\techdisc-token.ps1.
+            _techOn = Config.Bind("TechDisc", "Enabled", false,
+                "Read this account's throws from the TechDisc API and use their speed, spin, hyzer and launch angle. Off by default: nothing is requested and nothing is changed until it is on.");
+            _techBaseUrl = Config.Bind("TechDisc", "BaseUrl", "https://api.techdisc.com",
+                "The TechDisc API's base URL. Only for testing against a local stand-in (tools\\techdisc-stub.py); the real service needs no change.");
+            _techTokenFile = Config.Bind("TechDisc", "TokenFile", "",
+                "Path of the play-token file. Empty = the default next to the game's own data: %LOCALAPPDATA%\\Low\\Spinoff Games\\Disc Golf Masters\\TechDiscInput\\play-token.txt. A bare file name is taken against that folder; a path with a separator in it is taken against the game's working folder. The token itself never goes in this file or the log.");
+            _techApplyToLaunch = Config.Bind("TechDisc", "ApplyThrowToLaunch", false,
+                "Write a received throw's numbers onto the launch override, switching Launch.Enabled on to use them. Off by default, so a throw can be read and logged without the game throwing it differently while the numbers are being checked.");
+            _techRecentWindowSec = Config.Bind("TechDisc", "RecentWindowSec", 120f,
+                "How old a throw may be, in seconds counted against TechDisc's server time, to count as recent. The PC's own clock is never used for this.");
+            _techTimeoutSec = Config.Bind("TechDisc", "RequestTimeoutSec", 95f,
+                "Seconds a request may take before it is given up on. The API holds a new-throw wait for ~60 s, so this must be above that.");
+            _techInvertHyzer = Config.Bind("TechDisc", "InvertHyzer", false,
+                "Negate the hyzer angle the API reports before writing it. Tech Disc reports positive as hyzer; the game's own sign convention is what has to be matched, so this is for the first manual test to settle.");
+            _techInvertSpin = Config.Bind("TechDisc", "InvertSpin", false,
+                "Negate the spin the API reports. Tech Disc reports backspin as negative; the game's launchRPM sign is what has to be matched, so magnitude is used unless this is on.");
+            _techDiscPresets = Config.Bind("TechDisc", "PullDiscPresets", true,
+                "Fetch the disc presets once per connection, so the disc a throw was made with can be named in the log.");
+            _techLogThrows = Config.Bind("TechDisc", "LogThrows", true,
+                "Append each received throw as a JSON line to TechDiscInput\\techdisc-throws.jsonl in the game's data folder, timestamped by the server's clock.");
+            _techThrowLog = Config.Bind("TechDisc", "ThrowLogFile", "",
+                "Where that throw log goes. Empty = TechDiscInput\\techdisc-throws.jsonl in the game's own data folder. A path with a separator in it is taken against the game's working folder, which is how a test run is pointed at a scratch file instead.");
+
+            LaunchValues = new LaunchOverrides
+            {
+                Enabled = _tuneOn,
+                SpeedMph = _speedMph,
+                HyzerDeg = _hyzerDeg,
+                NoseDeg = _noseDeg,
+                LaunchDeg = _launchDeg,
+                SpinRpm = _spinRpm,
+            };
+            TechDiscLink.Enabled = _techOn;
+            TechDiscLink.BaseUrl = _techBaseUrl;
+            TechDiscLink.TokenFile = _techTokenFile;
+            TechDiscLink.ApplyThrowToLaunch = _techApplyToLaunch;
+            TechDiscLink.RecentWindowSec = _techRecentWindowSec;
+            TechDiscLink.RequestTimeoutSec = _techTimeoutSec;
+            TechDiscLink.InvertHyzer = _techInvertHyzer;
+            TechDiscLink.InvertSpin = _techInvertSpin;
+            TechDiscLink.PullDiscNumbers = _techDiscPresets;
+            TechDiscLink.LogThrows = _techLogThrows;
+            TechDiscLink.ThrowLogFile = _techThrowLog;
+
             Log.LogInfo($"{PluginName} v{PluginVersion} awake (IL2CPP build, BepInEx 6)");
 
             var harmony = new Harmony(PluginGuid);
@@ -167,10 +245,14 @@ namespace TechDiscInput
             // An injected MonoBehaviour: Il2CppInterop builds the native side of the
             // type, Unity then calls Update() on it like any other component.
             ClassInjector.RegisterTypeInIl2Cpp<ScriptedThrow>();
+            ClassInjector.RegisterTypeInIl2Cpp<TechDiscLink>();
             var go = new GameObject("TechDiscInput_PoC");
             GameObject.DontDestroyOnLoad(go);
             go.AddComponent<ScriptedThrow>();
-            Log.LogInfo("Hotkeys: F9 tap = UI pointer step, F9 hold = scripted throw; F10 tap = sample log, F10 hold = launch override; F12 tap = UI driver mode, F12 hold = game debug UI");
+            go.AddComponent<TechDiscLink>();
+            Log.LogInfo("Hotkeys: F9 tap = UI pointer step, F9 hold = scripted throw; F10 tap = sample log, F10 hold = launch override; F12 tap = UI driver mode, F12 hold = game debug UI; Ctrl+F12 = the TechDisc link on/off");
+            Log.LogInfo($"TechDisc link: {(_techOn.Value ? "on" : "off")} (no requests while off); play token {TechDiscTokenStore.Describe(TechDiscTokenStore.ReadToken(TechDiscTokenStore.TokenPath(_techTokenFile.Value), out _))} " +
+                        $"in {TechDiscTokenStore.TokenPath(_techTokenFile.Value)} - tools\\techdisc-token.ps1 shows and changes it");
         }
 
         public override bool Unload()
@@ -434,6 +516,7 @@ namespace TechDiscInput
             private float _held9 = -1f, _held10 = -1f, _held12 = -1f;
 
             private bool _uiMode;
+            private bool _ctrlOn12;
             private string _uiScene = "";
             private readonly List<UnityEngine.UI.Button> _uiButtons = new List<UnityEngine.UI.Button>();
             private readonly List<string> _uiPaths = new List<string>();
@@ -482,8 +565,12 @@ namespace TechDiscInput
                         });
 
                     Track(kb.f12Key, ref _held12,
-                        () => ToggleUiMode(),
-                        () => ToggleDebugUI());
+                        () => { if (_ctrlOn12) ToggleTechDisc(); else ToggleUiMode(); },
+                        () => { if (_ctrlOn12) ToggleTechDisc(); else ToggleDebugUI(); });
+                    // Ctrl held during an F12 press decides what its release does, the tap and
+                    // the hold alike; this is read after Track, so the release frame still
+                    // sees what was held while the key was down.
+                    _ctrlOn12 = kb.f12Key.isPressed && kb.leftCtrlKey.isPressed;
 
                     if (kb.f9Key.isPressed && kb.leftCtrlKey.isPressed && player != null) Fire();
                 }
@@ -543,6 +630,19 @@ namespace TechDiscInput
                     if (held >= HoldThreshold) onHold(); else onTap();
                     held = -1f;
                 }
+            }
+
+            /// <summary>
+            /// Turn the TechDisc link on or off without leaving the game, for the manual
+            /// testing it is meant for. Off stops its requests and aborts the one in flight.
+            /// </summary>
+            private void ToggleTechDisc()
+            {
+                if (_techOn == null) return;
+                _techOn.Value = !_techOn.Value;
+                Log.LogInfo($"TechDisc link: {(_techOn.Value ? "on" : "off")} " +
+                            $"(throw numbers from TechDisc onto the launch override: {(_techApplyToLaunch.Value ? "on" : "off")}; " +
+                            $"recent window {(_techRecentWindowSec != null ? _techRecentWindowSec.Value : 120f):0.#} s against TechDisc's clock)");
             }
 
             private void ToggleUiMode()

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    TechDiscReader: the TechDisc V2 API, at the command line.
+
+    It is the piece that answers "can we read the numbers" and "can we pull throw data"
+    without touching the game, and it is what the plugin's own polling is checked against:
+    MiniJson.cs, ServerClock.cs, TechDiscTokenStore.cs and TechDiscPayload.cs are compiled
+    into both projects, so the parsing, the server clock and the token location are one
+    implementation tested here and used there.
+
+    Run it through dotnet, e.g.:
+      dotnet run -project src\TechDiscReader -time            (see Program.cs Usage for the form)
+
+    See plans\techdisc-api-v2.md for the API contract it follows, and
+    tools\techdisc-reader-test.sh for the offline run of it against a local stub.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>TechDiscReader</AssemblyName>
+    <RootNamespace>TechDiscReader</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- the plugin's own files, so this tool exercises the same code the game runs -->
+    <Compile Include="..\TechDiscInput.Il2Cpp\MiniJson.cs" />
+    <Compile Include="..\TechDiscInput.Il2Cpp\ServerClock.cs" />
+    <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscTokenStore.cs" />
+    <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscPayload.cs" />
+  </ItemGroup>
+
+</Project>

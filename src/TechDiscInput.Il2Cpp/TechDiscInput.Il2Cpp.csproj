@@ -79,6 +79,15 @@
       <HintPath>$(ProxyDir)\Unity.InputSystem.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- UnityWebRequest: the TechDisc link's HTTP. The shipped build ships this module
+         (its metadata uses UnityWebRequestTexture for remote textures, and
+         RemoteConfigCache.json is a downloaded config), and it is the only HTTP that is
+         safe to call from Unity's frame loop here - System.Net.Http is not in the
+         shipped Il2Cppmscorlib metadata. -->
+    <Reference Include="UnityEngine.UnityWebRequestModule">
+      <HintPath>$(ProxyDir)\UnityEngine.UnityWebRequestModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="Il2Cppmscorlib">
       <HintPath>$(ProxyDir)\Il2Cppmscorlib.dll</HintPath>
       <Private>false</Private>

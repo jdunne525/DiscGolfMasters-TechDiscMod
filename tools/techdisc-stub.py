@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""techdisc-stub.py - a local stand-in for https://api.techdisc.com/v2, for testing.
+
+The play token is the person's and it was not supplied with this task, so no real throw
+data can be pulled yet. What can be verified without it is the part that is easy to get
+wrong: the cursor rules. This stub serves the documented contract closely enough to
+exercise it -
+
+  GET  /v2/time                  {"status":"ok","time":<epoch ms>}   the server clock
+  GET  /v2/discs                 the presets, one of them missing a flight number
+  GET  /v2/throws/latest         newest eligible throw, or 204
+  GET  /v2/throws/<id>           a throw by id, with no eligibility filter - the only way
+                                 the API reaches an old throw, since it lists none
+  GET  /v2/throws/latest/wait    long poll; after_time or after_id, at most one; the cursor
+                                 must sit between 30 days ago and server now, else 400;
+                                 204 when nothing newer arrives within --wait-sec
+
+and it reproduces the three cases the documentation calls out: a 429 with Retry-After, a
+throw whose throwTime is ahead of the server's clock (device skew, which makes the cursor
+that is built from it a future cursor and earns a 400), and a low-speed attempt under
+10 mph that carries speed and metadata but no release measurements.
+
+The throws it serves are invented numbers, clearly labelled as stub data by their
+deviceUid. They are there to move the contract through the reader, not to imitate anyone's
+throwing.
+
+Run it:
+  python tools/techdisc-stub.py --port 8091 --token stub-token --wait-sec 2 \
+         --inject-after 5 --inject-skew-after 12 --rate-once
+Then:
+  dotnet run --project src/TechDiscReader -c Release --no-build -- watch \
+         --base-url http://127.0.0.1:8091 --token stub-token --max-throws 3
+"""
+
+import argparse
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+DAY_MS = 86_400_000
+THIRTY_DAYS_MS = 30 * DAY_MS
+
+
+def throw(throw_ms, **fields):
+    """One throw record, id derived from its timestamp the way the API's examples show."""
+    t = {
+        "id": str(int(throw_ms / 1000)),
+        "throwTime": int(throw_ms),
+        "deviceUid": "TD-STUB-0001",
+        "deviceSoftware": "0.16.35",
+        "client": "stub",
+        "handedness": "RIGHT",
+        "primaryType": "RHBH",
+        "discPresetId": "stub-driver",
+        "flightNumbers": {"speed": 9, "glide": 5, "turn": -1, "weight": 175},
+    }
+    t.update(fields)
+    # the API omits a field rather than sending null when it has no valid value
+    return {k: v for k, v in t.items() if v is not None}
+
+
+def measured(speed, spin, hyzer, nose, launch, wobble=2.0, **extra):
+    return throw(
+        extra.pop("at_ms"),
+        speedMph=speed,
+        spinRpm=spin,
+        hyzerAngle=hyzer,
+        noseAngle=nose,
+        launchAngle=launch,
+        wobble=wobble,
+        upsideDown=False,
+        releaseState={
+            "releaseHyzerAngle": hyzer + 0.5,
+            "releaseNoseAngle": nose + 0.4,
+            "gamma": -0.8093636014071313,
+            "wx": -4.2,
+            "wy": 13.705045591296123,
+        },
+        **extra,
+    )
+
+
+class State:
+    def __init__(self, args):
+        self.args = args
+        self.lock = threading.Lock()
+        now_ms = int(time.time() * 1000)
+        # Old throws, in the order an account would really have them.
+        self.throws = [
+            measured(at_ms=now_ms - 90 * DAY_MS, speed=62.4, spin=-1150.6, hyzer=14.0,
+                     nose=3.0, launch=9.0, wobble=1.7, secondaryType="Hyzer flip",
+                     tags=["distance-driver", "field-work"]),
+            measured(at_ms=now_ms - 40 * DAY_MS, speed=48.2, spin=-905.4, hyzer=-6.5,
+                     nose=-2.0, launch=14.0, wobble=3.4, primaryType="RHFH",
+                     discPresetId="stub-midrange",
+                     flightNumbers={"speed": 5, "glide": 4, "turn": 0, "weight": 172}),
+            # 30-day cursor horizon: this one is inside it, so a cursor may sit on it.
+            measured(at_ms=now_ms - 3 * DAY_MS, speed=55.0, spin=-1071.5, hyzer=12.5,
+                     nose=3.5, launch=8.0, wobble=2.1),
+            # A low-speed attempt: speed and metadata only, exactly as the API sends it.
+            throw(now_ms - 20 * 60_000, speedMph=7.4, warningStatus="LOW_SPEED",
+                  primaryType="putt", tags=["connection-check"]),
+            measured(at_ms=now_ms - 30_000, speed=51.8, spin=-1005.2, hyzer=8.0,
+                     nose=1.0, launch=11.0, wobble=2.6),
+        ]
+        self.throws.sort(key=lambda t: t["throwTime"])
+        self.injected = []
+        self.rate_left = 1 if args.rate_once else 0
+        self.refuse_left = args.refuse_waits
+
+    def all_throws(self):
+        with self.lock:
+            return list(self.throws) + list(self.injected)
+
+    def server_now_ms(self):
+        return int(time.time() * 1000)
+
+    def inject(self, skew_sec, low_speed=False):
+        now_ms = self.server_now_ms()
+        at_ms = now_ms + skew_sec * 1000
+        if low_speed:
+            # Below 10 mph: the API sends speed and metadata only, no release numbers.
+            t = throw(at_ms, speedMph=6.8, warningStatus="LOW_SPEED", primaryType="putt",
+                      tags=["connection-check"], flightNumbers=None)
+        else:
+            t = measured(at_ms=at_ms, speed=58.3, spin=-1120.0, hyzer=10.0,
+                         nose=4.0, launch=7.0, wobble=2.2, discPresetId="stub-driver")
+        with self.lock:
+            self.injected.append(t)
+        return t
+
+
+def eligible(t):
+    """Latest/wait eligibility, per the API: a throwTime, and either finite nonzero spin
+    or a finite speed below 10 mph (a low-speed attempt still reaches the client)."""
+    if not isinstance(t.get("throwTime"), int):
+        return False
+    spin = t.get("spinRpm")
+    speed = t.get("speedMph")
+    if isinstance(spin, (int, float)) and spin != 0:
+        return True
+    return isinstance(speed, (int, float)) and speed < 10
+
+
+class Handler(BaseHTTPRequestHandler):
+    state = None  # set on the class before serving
+
+    def log_message(self, fmt, *args):  # keep the console clean; the log file has the calls
+        pass
+
+    def _send(self, code, body=None, headers=None):
+        payload = b"" if body is None else (body if isinstance(body, bytes)
+                       else json.dumps(body, separators=(",", ":")).encode())
+        self.send_response(code)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if payload:
+            self.wfile.write(payload)
+        with self.state.lock:
+            if self.state.args.log:
+                with open(self.state.args.log, "a", encoding="utf-8") as f:
+                    f.write(f"{self.state.server_now_ms()} {self.command} {self.path} -> {code}\n")
+
+    def _unauthorized(self, msg):
+        self._send(401, {"error": msg})
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        path = url.path
+        q = parse_qs(url.query)
+
+        auth = self.headers.get("Authorization", "")
+        if not auth:
+            return self._unauthorized("auth token missing")
+        if auth != f"Bearer {self.state.args.token}":
+            return self._unauthorized("Invalid token")
+
+        if path == "/v2/time":
+            if q:
+                return self._send(400, {"error": "Unsupported query parameter"})
+            return self._send(200, {"status": "ok", "time": self.state.server_now_ms()})
+
+        if path == "/v2/discs":
+            return self._send(200, [
+                {"id": "stub-driver", "name": "Stub Driver", "mold": "Force", "plastic": "Star",
+                 "manufacturer": "Discraft", "wear": "seasoned", "class": "distance",
+                 "flightNumbers": {"speed": 12, "glide": 5, "turn": -1, "weight": 175}},
+                # Stored numbers are not range-checked, and a field can be absent: this
+                # preset cannot be used for a simulation, which is what the reader says.
+                {"id": "stub-midrange", "name": "Stub Midrange", "mold": "Mako", "plastic": "DX",
+                 "manufacturer": "Discraft", "wear": "worn", "class": "midrange",
+                 "flightNumbers": {"speed": 5, "glide": 4, "turn": 0}},
+            ])
+
+        if path == "/v2/throws/latest":
+            newest = [t for t in self.state.all_throws() if eligible(t)]
+            if not newest:
+                return self._send(204)
+            return self._send(200, max(newest, key=lambda t: t["throwTime"]))
+
+        if path.startswith("/v2/throws/latest/wait"):
+            return self._wait(q)
+
+        if path.startswith("/v2/throws/"):
+            tid = path[len("/v2/throws/"):]
+            for t in self.state.all_throws():
+                if t["id"] == tid:
+                    return self._send(200, t)
+            return self._send(404, {"error": "Throw not found", "code": "throw_not_found"})
+
+        return self._send(404, {"error": "Not found"})
+
+    def _wait(self, q):
+        st = self.state
+        if "after_id" in q and "after_time" in q:
+            return self._send(400, {"error": "Use only one of after_id or after_time"})
+
+        now_ms = st.server_now_ms()
+        cursor_ms = None
+        if "after_time" in q:
+            raw = q["after_time"][0]
+            if not raw.isdigit():
+                return self._send(400, {"error": "after_time must be decimal digits only"})
+            cursor_ms = int(raw)
+        elif "after_id" in q:
+            tid = q["after_id"][0]
+            match = [t for t in st.all_throws() if t["id"] == tid]
+            if not match:
+                return self._send(404, {"error": "after_id was not found"})
+            cursor_ms = match[0]["throwTime"]
+        else:
+            # No cursor: the request establishes an exclusive boundary at its start.
+            cursor_ms = now_ms
+
+        if cursor_ms < now_ms - THIRTY_DAYS_MS or cursor_ms > now_ms:
+            return self._send(400, {"error": "cursor is outside the 30-day horizon"})
+
+        if st.refuse_left > 0:
+            st.refuse_left -= 1
+            return self._send(400, {"error": "cursor is outside the 30-day horizon"})
+
+        if st.rate_left > 0:
+            st.rate_left -= 1
+            return self._send(429, {"error": "Rate limit exceeded, try again later"},
+                              {"Retry-After": str(st.args.retry_after)})
+
+        deadline = time.monotonic() + st.args.wait_sec
+        while time.monotonic() < deadline:
+            newer = [t for t in st.all_throws() if eligible(t) and t["throwTime"] > cursor_ms]
+            if newer:
+                return self._send(200, max(newer, key=lambda t: t["throwTime"]))
+            time.sleep(0.2)
+        return self._send(204)
+
+
+def injector(st):
+    """Throws appear on the stub's clock while a test is running, so the wait loop's 204,
+    arrival, skew and dedupe paths all get exercised in one run."""
+    if st.args.inject_after > 0:
+        threading.Timer(st.args.inject_after, lambda: st.inject(0)).start()
+    if st.args.inject_low_speed_after > 0:
+        threading.Timer(st.args.inject_low_speed_after, lambda: st.inject(0, low_speed=True)).start()
+    if st.args.inject_skew_after > 0:
+        threading.Timer(st.args.inject_skew_after, lambda: st.inject(st.args.skew_sec)).start()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8091)
+    ap.add_argument("--token", default="stub-token")
+    ap.add_argument("--wait-sec", type=float, default=2.0, help="how long a wait holds before 204")
+    ap.add_argument("--inject-after", type=float, default=0, help="seconds until a new throw appears")
+    ap.add_argument("--inject-low-speed-after", type=float, default=0,
+                    help="seconds until a below-10-mph attempt appears")
+    ap.add_argument("--inject-skew-after", type=float, default=0,
+                    help="seconds until a throw with a throwTime ahead of server time appears")
+    ap.add_argument("--skew-sec", type=float, default=60, help="how far ahead of server time it sits")
+    ap.add_argument("--rate-once", action="store_true", help="answer the first wait with 429")
+    ap.add_argument("--refuse-waits", type=int, default=0,
+                    help="answer the first n waits with 400, as an aged-out cursor does")
+    ap.add_argument("--retry-after", type=int, default=2)
+    ap.add_argument("--log", default="")
+    args = ap.parse_args()
+
+    st = State(args)
+    Handler.state = st
+    injector(st)
+    srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    now = st.server_now_ms()
+    print(f"stub TechDisc API on http://127.0.0.1:{args.port} (token {args.token}); "
+          f"{len(st.throws)} seeded throws, oldest {int(now - st.throws[0]['throwTime']) / DAY_MS:.1f} d", flush=True)
+    for t in st.throws:
+        age_days = (now - t["throwTime"]) / DAY_MS
+        print(f"seed id={t['id']} ageDays={age_days:.1f} speed={t.get('speedMph')} "
+              f"low={'yes' if (t.get('speedMph') or 0) < 10 else 'no'}", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        srv.shutdown()
+
+
+if __name__ == "__main__":
+    main()
