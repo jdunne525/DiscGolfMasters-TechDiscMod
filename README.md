@@ -16,7 +16,7 @@ code, is in **[plans/techdisc-input-feasibility.md](plans/techdisc-input-feasibi
 | Path | What it is |
 |---|---|
 | `plans/techdisc-input-feasibility.md` | The findings: Steam/store evidence, engine + scripting backend, the throw input pipeline, three mod routes, risks, staged plan |
-| `src/TechDiscInput/` | BepInEx plugin (proof-of-concept): logs the game's throw input and can fire a scripted throw |
+| `src/TechDiscInput/` | BepInEx plugin (proof-of-concept): logs the game's throw input and each throw's launch state, can fire a scripted throw, and can override spin / nose angle / wobble / speed |
 | `tools/install-mod.ps1`, `tools/uninstall-mod.ps1`, `tools/build-deploy.ps1` | Install / remove / rebuild the mod against a game install |
 | `_sandbox/` | Local scratch: a copy of the demo + the BepInEx deploy folder (not in git) |
 
@@ -29,14 +29,19 @@ tools\build-deploy.ps1
 # point the game install at the mod (adds 2 files to the game folder, removes nothing)
 tools\install-mod.ps1 -GameDir "G:\Games\steam_joe\steamapps\common\Disc Golf Masters Demo"
 # launch from Steam (the Steam client must be logged in — the game exits if Steamworks init fails)
-# in game:  F10 = log every throw-input sample,  Ctrl+F9 = fire one scripted throw
+# in game:
+#   F10      log every throw-input sample
+#   Ctrl+F9  fire one scripted throw (while on a hole)
+#   Ctrl+F8  toggle the launch override (spin / nose angle / wobble / speed)
+#   Ctrl+F11 the game's own debug UI: speed, RPM, hyzer, nose, aim angle
 tools\uninstall-mod.ps1 -GameDir "G:\Games\steam_joe\steamapps\common\Disc Golf Masters Demo"
 ```
 
 What has already been run and recorded: BepInEx injects into this build, Harmony
-patches attach to `Dgm.InputHandler` / `Dgm.PlayerBehaviour`, and the plugin's
-frame loop runs. Gameplay verification (an actual throw) needs the demo launched
-from Steam, which needs a logged-in Steam client — see the plan's Stage 1.
+patches attach to `Dgm.InputHandler`, `Dgm.PlayerBehaviour` and `Dgm.DiscBehaviour`,
+and the plugin's frame loop runs. Gameplay verification (an actual throw, and the
+launch override changing flight) needs the demo launched from Steam, which needs a
+logged-in Steam client — see the plan's Stage 1.
 
 The plugin compiles against the game's own `Managed/*.dll`. On a fresh clone there
 is no `_sandbox` copy yet, so either make one:

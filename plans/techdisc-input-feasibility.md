@@ -197,7 +197,68 @@ so **power 0..1 ≈ 20..60 mph** plus penalties. Putts go through `PlayerPutt`
 Latitude, Discmania, Westside, Kastaplast, Dynamic Discs and innova — nothing about
 flight has to be reimplemented by the mod.
 
-### 3.4 Multiplayer path (relevant to safety, not to feasibility)
+### 3.4 What shapes a throw, and who controls each one
+
+The disc is a **rigid body simulated per fixed step** (`Dgm.DiscFlightBehaviour`),
+not a canned curve, so a throw is fully described by the launch state plus the
+mold's aerodynamics. Verified per parameter:
+
+| Parameter | Where it is set | Input today? | How a mod supplies it |
+|---|---|---|---|
+| **Speed** (mph) | `PlayerDrive`: `20 + power*40`, then `× GetPenaltyToPowerMultiplier()` (0.96 shank / 0.98 decent, −0.2·runupDev) | yes — right-stick magnitude, or right-button mouse drag | Route B: magnitude in the stream; Route C: real swing speed |
+| **Launch (elevation) angle** | `aimHolder.forward.y` clamped to ±0.5 (= ±30°) plus `PlayerDrive.launchAngleModifier`; putts use `angleDistanceCurve × maxAngle(30°)` | yes — `Look` (left stick / mouse delta) aim up/down | Route B: aim first, then throw; Route C: set `direction.y` |
+| **Aim azimuth** | `aimHolder` yaw from `Look` | yes | same as above |
+| **Hyzer at release** | `virtualAimingObject` Z, written by `PlayerInput.OnHyzerAngleChanged` from the `DiscAngle` action (same right stick) as `clamp((90 + atan2(y,x)·57.29578)/45, −1, 1)` → `hyzerChangeCurve` → `× MaxAllowedHyzerAngle(45°)`; only while `input.y ≤ 0`, and the value stamped on the pull-back sample is what ships | **yes** — `onHyzerAngleInputChanged` | raise that event with the disc's tilt during the pull-back |
+| **Nose angle** | passed as `virtualAimingObject` **X**, which no handler ever writes (stays 0), plus the per-style `PlayerThrow.noseAngleModifier` | **no** | set `Throw.initialNoseAngle` (Route C) |
+| **Spin** | `launchRPM = Huckit.MPHtoRPM(mph) = mph·2682.24/66·spinRate(0.5)` ≈ **20.3 RPM per mph** (60 mph ≈ 1220 RPM); putts `× spinMod(0.5)`; sign from `lefty`/`forehand`/`inverseSpin` | **no** — welded to speed | set `Throw.launchRPM` (Route C). `DiscFlightBehaviour.UpdateThrowData` back-fills `launchRPM` from the measured RPM if it is 0 |
+| **Wobble / off-axis torque** | `DiscFlightBehaviour.AccelerateDisc` does `rb.AddTorque(transform.right * throwPenalties.offAxisTorque)`; that value = `(|lineDev| + |runupDev|) × PlayerThrow.offAxisPenalties(2)` (+ `PlayerPutt.alwaysAddedOffAxis`), with each deviation zeroed below 0.25 | indirectly — from how straight the stick path was | set `throwPenalties.offAxisTorque` from measured OAT (Route C) |
+| **Extra hyzer from a bad throw** | `ThrowPenalty.GetPenaltyToHyzer() = |lineDev|·10°`, used only by `PlayerInput.ForceFailedRunupThrow`; `DiscBehaviour.ApplyImmediateHyzerAngle` exists | run-up timing only | — |
+| **Forehand / lefty** | `Throw.forehand`, `Throw.lefty` flip the spin sign | yes — `ForhandToggle` (F / buttonWest), `SettingsManager.LeftyMode` | set directly |
+| **Run-up** | `runupDeviation` from `GetTimeLeftForPerfectThrow()` over a 0.4 s window | yes — `StartRunup` (shift / right shoulder) | Route B trigger event, or Route C |
+| **Disc** | `DiscMold`: `mass, diameter, jxy, jz` (→ `rb.inertiaTensor`) and `DiscFlightCurves` `cl/cd/cm` vs angle of attack; ratings `speed/glide/turn/fade` | yes — bag: `ChangeDisc` (A/D, dpad), `ChangeDiscCategory` (W/S) | pick the disc that matches the real one |
+| **Wind** | `WeatherManager.windSpeed` (**public field**) + direction from the `WindZone` forward, gusts from a mask texture; per-course `CourseCondition.windSpeed` via `SetCourseConditions` | no player input; the course sets it | a mod can push real wind into it — `AirSpeed()` and `WindPushForce()` both use it |
+
+The aerodynamics each step, which is what makes hyzer-flip and high-speed turn
+emerge instead of being scripted:
+
+```csharp
+lift   = 0.59f * airspeed² * area * flightCurves.GetCl(angleOfAttack);   // up
+ drag   = 0.59f * airspeed² * area * flightCurves.GetCd(angleOfAttack);
+pitch  = 0.59f * airspeed² * area * disc.diameter * flightCurves.GetCm(angleOfAttack); // torque about right
+// angular drag: wobble components ×(1 − 0.05·step) per fixed step, spin −0.02 rad/s per step
+```
+
+`angleOfAttack = Vector3.Angle(rb.linearVelocity, transform.up) − 90°`, air density
+1.18, area from the mold diameter. Pitch torque about the *right* axis precesses
+into roll — that is the hyzer flip — and the launch OAT torque is applied the same
+way, so **wobble fed in honestly will produce real turn and fade**.
+
+Two more things that matter for calibration:
+
+* **`AimAssist` in the settings is cosmetic.** `SettingsManager.UseAimAssist` only
+  hides the flight chart / input lines (`FlightChartVisuals`, `InputLineVisuals`);
+  it does not change deviations or penalties.
+* **The game already computes predicted trajectories.** `Huckit.SetValues(DiscMold,
+  inverseSpin, isPutt, launchSpeed, launchAngle, hyzerAngle, stopWhenBelowBase,
+  noseAngle)` integrates a flight outside the game loop — the same math as the
+  flight chart. A TechDisc calibration screen can call it to preview where a given
+  swing lands. `Dgm.MetricsUI` also prints launch speed, RPM, initial RPM, hyzer,
+  nose, aim-up angle and input count; it lives in `globalgamemanagers.assets` with
+  `InGameViewController.ToggleDebugUI()` and is off in the shipped build, so a mod
+  can switch it on by calling that method.
+
+**Best single hook for all of it:** a Harmony **prefix on the public
+`DiscBehaviour.Throw(Throw t)`** — it receives the whole `Throw` right before the
+disc is launched, so one patch can rewrite `direction` (speed + elevation),
+`launchSpeed`, `launchRPM`, `initialHyzerAngle`, `initialNoseAngle`,
+`throwPenalties.offAxisTorque`, `forehand`, `lefty`, `isPutt`. Those fields are
+`internal` rather than public, so the patch touches them by reflection (Mono, no
+problem). A narrower alternative that needs no reflection is a prefix on
+`DiscFlightBehaviour.AccelerateDisc(float launchSpeed, Vector3 direction, float
+penaltyOffAxisTorque)` — that covers speed, direction and wobble but not spin,
+nose or hyzer.
+
+### 3.5 Multiplayer path (relevant to safety, not to feasibility)
 
 `MultiplayerThrowData` serializes `position, playerLiePosition, rotation, direction,
 launchSpeed, launchRPM, hyzerAngle, noseAngle, isPutt, forehand, lefty, runup,
@@ -285,10 +346,11 @@ frame-accurate stream built from the swing, plus `onLeftTriggerChanged` for run-
   devs rename things in an update.
 
 ### Route C — Harmony patch on the throw itself
-Patch `PlayerInput.OnPowerInputChanged` / `PlayerBehaviour.ThrowDisc` and write the
-launch parameters straight from the disc: swing speed → power, attitude at release
-→ hyzer/nose, azimuth → direction, spin rate → `launchRPM`, and optionally override
-`ThrowPenalty`.
+Patch the public `DiscBehaviour.Throw(Throw t)` (prefix, mutate `t` by reflection)
+and write the launch state straight from the disc: swing speed → `launchSpeed`,
+attitude at release → `initialHyzerAngle` / `initialNoseAngle`, azimuth +
+elevation → `direction`, spin rate → `launchRPM`, off-axis torque →
+`throwPenalties.offAxisTorque`.
 
 * Pros: highest fidelity — you throw the disc you actually throw, and the licensed
   disc physics does the rest.
@@ -319,12 +381,69 @@ bridge app ──UDP or named pipe on 127.0.0.1, ≥100 Hz frames──▶ BepIn
   **straightness of the path** carries the accuracy of the real swing, so the
   game's own `lineAimdeviationPercentage` still judges you; speed maps to power via
   `power = 0.5 + 0.5 * magnitude`-style curve, tunable per disc style.
-* Mapping to the game (Route C): swing speed → `power` (20–60 mph window), release
-  attitude → `hyzerAngle` (clamped ±45°) and `noseAngle`, azimuth → direction,
-  spin → `launchRPM`.
+* Mapping to the game (Route C): swing speed → `launchSpeed` (mph), release
+  attitude → `initialHyzerAngle` and `initialNoseAngle`, azimuth + elevation →
+  `direction`, measured spin → `launchRPM` (the game would otherwise weld spin to
+  speed at ~20.3 RPM per mph), measured off-axis torque →
+  `throwPenalties.offAxisTorque` — one prefix patch on `DiscBehaviour.Throw`.
+* Wind is a separate axis worth keeping honest: `WeatherManager.windSpeed` is a
+  public field and the sim uses it, so a real forecast can be pushed in rather
+  than pretending the course is calm.
 * Calibration needs: sample-rate normalization (the game prunes history at 0.2 s),
   a dead zone, and the min/max swing speeds for the 20–60 mph band. Measured in
   Stage 2 with the logging the plugin already emits.
+
+### 6.1 Spin and nose angle: already wired, calibration is the work
+
+Neither has an input, and both are worth supplying honestly:
+
+* **Nose angle** — `PlayerInput` passes `virtualAimingObject`'s X euler as the nose
+  angle, but no handler ever writes that X value, so in play it is 0 plus the
+  per-style `PlayerThrow.noseAngleModifier`. The sim reads nose through
+  `angleOfAttack`, so nose-down genuinely costs lift and the disc dives sooner.
+* **Spin** — welded to speed: `RPM = mph · 2682.24 / 66 · spinRate(0.5)` ≈ **20.3 RPM
+  per mph**, so 20 mph ≈ 406 RPM and 60 mph ≈ 1219 RPM. Real drivers come out of a
+  hand at roughly 300–600 RPM, so the game's numbers are high; feeding true spin
+  changes stability and therefore turn/fade. Spin decays about 9.5 RPM/s in the sim
+  (`−0.02 rad/s` per 0.02 s step) and the wobble components decay 5% per step, so
+  release spin is a lever that lasts through the flight.
+
+The plumbing is done in `src/TechDiscInput`: `LaunchTuner` is a Harmony prefix on
+`DiscBehaviour.Throw(Throw)` that rewrites `initialNoseAngle`, `launchRPM`,
+`throwPenalties.offAxisTorque` and `launchSpeed` before the disc is released
+(`ThrowFields` reflects over the `internal` fields). Config keys in
+`BepInEx/config/com.techdisc.input.cfg`:
+
+| Key | Meaning |
+|---|---|
+| `Launch.Enabled` | master switch (also toggled with Ctrl+F8) |
+| `Launch.NoseAngleDeg` | nose angle; `float.MinValue` = keep the game's value |
+| `Launch.SpinRpm` | release spin in RPM |
+| `Launch.OffAxisTorque` | wobble torque about the disc's right axis |
+| `Launch.SpeedScale` | multiplier on launch mph |
+
+Ctrl+F12 / Ctrl+Shift+F12 nudge nose by ±1°, Ctrl+Alt+1 / Ctrl+Alt+2 nudge spin by
+±50 RPM, so calibration happens between throws without restarting. `Ctrl+F11` turns
+on the game's own debug UI (`InGameViewController.ToggleDebugUI`) which prints
+launch speed, RPM, hyzer, nose, aim-up angle and input count, and every throw is
+also logged as one `launch:` line.
+
+What is left is measurement, not code:
+
+1. One reference throw with the override off, to read the game's own numbers off
+   the `launch:` line and the debug UI.
+2. Nose: map measured nose at release straight in — degrees are already degrees.
+   Start here; it is the safest realism win because it cannot destabilize the disc.
+3. Spin: two choices. Honest (`SpinRpm` = measured RPM — discs will turn and fade
+   more than the game expects, and that is arguably correct), or scaled
+   (`SpinRpm = 20.3 · mph · measuredRPM / expectedGameRpm`) to keep the game's disc
+   balance while still letting a low-spin throw feel undervalued. Try scaled first,
+   then honest, and keep whichever reads right on the same discs.
+4. Wobble: `offAxisTorque` is applied with `AddTorque(..., ForceMode.Force)`, so its
+   effect depends on the mold's inertia (`jxy · mass`) — calibrate with one shanked
+   throw rather than guessing. For an exact wobble rate instead of a torque, patch
+   `DiscFlightBehaviour.AccelerateDisc` as a postfix and write
+   `rb.angularVelocity` directly.
 
 ## 7. Risks and unknowns
 
