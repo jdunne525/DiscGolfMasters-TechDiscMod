@@ -3,8 +3,9 @@
 Feasibility study, plan and working mod for feeding a **Tech Disc** (a thrown
 disc-shaped controller) into **Disc Golf Masters** on Steam as the input to a throw.
 The mod loads into the shipped build, reads your throws from Tech Disc, and throws
-them in the game: `tools\mod.cmd install` and `tools\mod.cmd enable` set it up, and
-"Play with it" below says what is on screen while you play.
+them in the game: `tools\mod-gui.cmd` opens a window that installs it, turns it on and
+off and holds the Tech Disc API key, or `tools\mod.cmd install` and `tools\mod.cmd enable`
+do the same from a prompt, and "Play with it" below says what is on screen while you play.
 
 * Task started: 2026-11-24
 * Game: Disc Golf Masters, Steam app **2819400** (Spin Off Games / Bonus Stage Publishing)
@@ -30,6 +31,7 @@ and a scripted throw releases a disc there with the launch override applied.
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id, and the documented new-throw wait loop. It compiles the plugin's `MiniJson.cs`, `ServerClock.cs`, `TechDiscTokenStore.cs` and `TechDiscPayload.cs`, so what it tests is what the game runs |
 | `src/TechDiscInput/` | The plugin for the **Mono demo**: same idea, BepInEx 5, reflection into the game's `Managed/*.dll` |
 | `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `techdisc-on`, `techdisc-off`, `status`. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
+| `src/TechDiscModGui/`, `tools/mod-gui.cmd` | The same switches in a window instead of a prompt: install, on/off, uninstall, the throw source, the API key, the log. "The control panel" below. It runs the `tools\*.ps1` above rather than re-implementing them, and it reads and writes the play token through `TechDiscTokenStore` - the plugin's own file, compiled in here as `src/TechDiscReader` compiles it |
 | `tools/gen-proxies.ps1` | Generate Il2CppInterop proxy assemblies from an IL2CPP install (compile-time types) |
 | `tools/build-deploy-il2cpp.ps1` | Fetch + stage the BepInEx 6 Unity.IL2CPP deploy folder, build and stage the IL2CPP plugin |
 | `tools/build-deploy.ps1`, `tools/install-mod.ps1`, `tools/uninstall-mod.ps1` | Same for the Mono demo; `install-mod.ps1` picks BepInEx 5 or 6 by looking for `GameAssembly.dll` |
@@ -58,6 +60,53 @@ tools\mod.cmd uninstall   :: or remove the two files entirely
 `tools\mod.cmd status` answers "what is where, and which of the two is throwing next time I
 launch?" — the game folder, whether BepInEx will load, which plugin dll and when it was
 built, where the log is, whether a play token is present, and the throw source at launch.
+
+## The control panel: the same switches in a window
+
+For someone who does not want a prompt at all:
+
+```bat
+tools\mod-gui.cmd
+```
+
+One window, five groups, no tabs:
+
+| group | what it is for |
+|---|---|
+| Where it is | the game folder and its backend, the deploy folder, the plugin dll and when it was built, the mod's config file, the log — each said as present or missing, never assumed |
+| The mod's switch | `Install`, `Turn ON`, `Turn OFF`, `Uninstall`, `Rebuild plugin`, `Refresh`, and starting the game directly or through Steam |
+| Throw source | Tech Disc or the game's own controls, plus `TechDisc.AutoThrow` and `Debug.ShowStatusHud` |
+| Tech Disc API key | paste a Play token, save it, see its length/fingerprint/expiry, remove it, and "Check it works" against the API the game will call |
+| What happened | the output of whatever just ran, and the tail of `LogOutput.log` |
+
+Two rules hold it together. **The window decides nothing the command line decides
+differently** — every switch runs the repo's own `tools\*.ps1`, so the panel and `tools\mod.cmd`
+cannot drift apart, and the token goes through the plugin's own `TechDiscTokenStore`, which is
+why the fingerprint the panel prints is the fingerprint in the plugin's log line. **Nothing
+destructive happens quietly**: `Uninstall` asks first, and `Install`, `Uninstall` and `Rebuild`
+refuse while the game is running, because the loader holds the plugin dll and the shim.
+`Turn ON` and `Turn OFF` stay available while it runs — they only edit
+`doorstop_config.ini`, and take effect on the next launch. The key box is masked and its
+content is never written to the log pane: that pane is what gets pasted into a bug report.
+
+The same exe answers without a window, which is how a script reads it:
+
+```bat
+tools\mod-gui.cmd --status      the state, as text (the panel's "Where it is")
+tools\mod-gui.cmd --check-key   the stored key, asked against the API: 200/204 or the error
+tools\mod-gui.cmd --selftest    its own checks — no game, no network, no real files touched
+```
+
+`--selftest` prints `== N passed, M failed` like `tools\techdisc-reader-test.sh`. It covers the
+parts a mistake in would silently get wrong: a key read from the right section (the plugin has
+`Enabled` in both `[Launch]` and `[TechDisc]`), a key written back inside its own section, the
+deploy folder read out of the doorstop ini rather than assumed, and no report ever containing
+the token.
+
+Needs the .NET SDK; the wrapper builds it on the first start. With no argument it opens
+`src\TechDiscModGui\bin\Release\net8.0-windows\TechDiscModGui.exe`; with an argument it runs the
+same dll through `dotnet`, because a prompt does not wait for a windowed exe and the lines would
+land after the prompt came back.
 
 **What the two switches actually are.** `enable` / `disable` change one line in the game
 folder's `doorstop_config.ini`: `enabled = true` hands the process to BepInEx, `enabled =
@@ -183,6 +232,10 @@ tools\techdisc-token.ps1 -Clear                # forget it
 (`tools\techdisc-token.cmd` is the same, for a machine where PowerShell scripts are
 "running scripts is disabled" — the default, and why every `.cmd` wrapper here passes
 `-ExecutionPolicy Bypass`.)
+
+The control panel writes and reads the same file through the same class: paste a key, save
+it, and its length, fingerprint and expiry appear (`tools\mod-gui.cmd`, "The control panel"
+above). Neither the panel nor these scripts ever print the key itself.
 
 The command-line reader is the same code without the game, and is how the API is checked
 before a session:

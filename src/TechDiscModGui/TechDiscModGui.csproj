@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    TechDiscModGui: the mod's control panel - one window for install, on/off, the throw
+    source, the play token (the Tech Disc API key) and the log, so a person who does not
+    mod games never has to read a PowerShell script to use it.
+
+    It is a front end, not a second implementation of the mod's switches: install,
+    uninstall and the plugin build run the same tools\*.ps1 that tools\mod.cmd runs, and
+    the token file is read and written through TechDiscTokenStore - the plugin's own code,
+    compiled in here exactly as src\TechDiscReader compiles it, so all three sides agree
+    on where the key lives and what "expired" means.
+
+    Build:  dotnet build -c Release -project src\TechDiscModGui
+    Run:    tools\mod-gui.cmd          (double-clickable wrapper)
+            TechDiscModGui.exe with no argument opens the window; with a first argument of
+            status, selftest or check-key it does that one thing and exits.
+  -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>TechDiscModGui</AssemblyName>
+    <RootNamespace>TechDiscModGui</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- One window, one font; the panel is laid out in code so there is no designer file
+         to merge-conflict over and nothing here needs a .resx. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- WinForms is Windows-only by construction here, and net8.0-windows without a version
+         number makes the platform analyzer warn on every control it sees (CA1416). Nothing in
+         this project is meant to run anywhere else. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- the plugin's own files, so the panel describes the token and the API the same way
+         the game and the command-line reader do -->
+    <Compile Include="..\TechDiscInput.Il2Cpp\MiniJson.cs" />
+    <Compile Include="..\TechDiscInput.Il2Cpp\ServerClock.cs" />
+    <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscTokenStore.cs" />
+    <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscPayload.cs" />
+    <Compile Include="..\TechDiscReader\TechDiscClient.cs" />
+  </ItemGroup>
+
+</Project>

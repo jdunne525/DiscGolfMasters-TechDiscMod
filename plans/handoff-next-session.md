@@ -95,6 +95,67 @@ re-check of the gauge on screen needs an unlocked machine; `_sandbox/run-aim.sh`
 is the run that would do it, and it also nudges the aim with relative mouse deltas to watch
 the thrown elevation follow.
 
+## Since this file was written: the control panel
+
+Added 2026-11-26 (task `SsAFIxX-Pjdf`): the mod's switches in a window, so the person who
+just wants to play does not have to read a PowerShell script.
+
+* **`src/TechDiscModGui`** (WinForms, `net8.0-windows`) with **`tools\mod-gui.cmd`** as its
+  double-clickable wrapper — the wrapper builds it on the first start, then runs the exe.
+  One window: *Where it is* / *The mod's switch* / *Throw source* / *Tech Disc API key* /
+  *What happened*. Buttons: `Install`, `Turn ON`, `Turn OFF`, `Uninstall`, `Rebuild plugin`,
+  `Refresh`, start the game directly or through `steam://rungameid/…`, open the deploy folder,
+  open the log, show the log's tail. Radios choose the throw source; checkboxes write
+  `TechDisc.AutoThrow` and `Debug.ShowStatusHud`. The key group takes a Play token
+  (masked box, Paste, Save, Remove) and shows length, fingerprint and expiry.
+* **A front end, not a second implementation.** Install, uninstall, the build and the two
+  switches run `tools\mod.ps1` / `tools\build-deploy-il2cpp.ps1` through
+  `powershell -NoProfile -ExecutionPolicy Bypass -File`-equivalent `-Command` (so the script
+  can set its own UTF-8 output encoding under redirection), and the token goes through
+  `TechDiscTokenStore` + `TechDiscClient` — the plugin's and the reader's own files, compiled
+  in exactly as `src\TechDiscReader` compiles them. That is why the panel's fingerprint matches
+  the plugin's log line: `245f0c48` on this machine, from both.
+* **What the window reads rather than assumes**: `doorstop_config.ini` is read for `enabled`,
+  and the deploy folder is read out of `target_assembly` / `coreclr_path` rather than guessed,
+  so `_sandbox\game-full` (which points at the same deploy folder) reports honestly. The
+  install is only "ours" if the ini carries `install-mod.ps1`'s marker — someone else's
+  doorstop config is left alone, as `uninstall-mod.ps1` already does.
+* **`IniFile.cs` is the one reader for both ini-format files**, and it is section-scoped on
+  purpose: the plugin has `Enabled` in `[Launch]` and in `[TechDisc]`, and BepInEx writes
+  `# Setting type:` / `# Default value:` comment lines that look like assignments. Writing a
+  missing key puts it inside its own section — appending at the end of the file would file it
+  under whichever section came last, and BepInEx would read it as that section's.
+* **Refusals that prevent a bad afternoon**: `Install`, `Uninstall` and `Rebuild` say no while
+  `Disc Golf Masters` is running (the loader holds the dll and the shim), while `Turn ON` and
+  `Turn OFF` stay available because they only edit `doorstop_config.ini` and take effect on the
+  next launch. `Uninstall` asks first, and the key never reaches the log pane.
+  `TECHDISC_PLAY_TOKEN` is reported as set when it is, because it overrides the file.
+* **Verified, not asserted.** `TechDiscModGui.exe --selftest` → `51 passed, 0 failed` (ini
+  section scoping and section-preserving writes, deploy-folder derivation, token round trip and
+  `exp` parsing in a temp folder, settings round trip, log tail, and "the report never contains
+  the token"). `--status` matches `tools\mod.cmd status` line for line. `--check-key` against
+  the live API: `GET /v2/time` 200, `GET /v2/discs` 200 with 11 presets, `GET /v2/throws/latest`
+  200 with `id=1795136250 mph=53.5 rpm=972.1 hyzer=13.8 nose=6.6 launch=9.2` — the same throw
+  the last task measured in game. The buttons' own code path was driven without a window by
+  `_sandbox\gui-action-test.ps1` (scratch): 19 passed, covering install→off, enable→
+  `enabled = true`, disable→`false`, `techdisc-off`/`on` on the config file, the missing-script
+  and rejected-argument failure paths, and leaving the machine as found — mod ON, source
+  TECH DISC, which is its state now. `Rebuild plugin` was deliberately not run (it would
+  restage a working dll): it is the same `RunToolAsync` call as the four switches that were,
+  with `-RepoDir`, `-GameDir` and `-DeployDir` added, and those paths have spaces in them, so
+  the quoting that could break is the quoting the runs that were made already cover.
+* **Machine notes for anyone who runs it here**: the exe is Windows-only by construction, so
+  `CA1416` is suppressed rather than the TFM being padded out; `Add-Type` from Windows
+  PowerShell 5.1 cannot load a `net8.0` assembly (use `pwsh`, and `LoadFrom` rather than
+  `Add-Type` so the WinForms types are only resolved if used); and loading the assembly into
+  another process makes `AppContext.BaseDirectory` that process's folder, so "find the repo by
+  walking up from the exe" only works when the exe is run in place — which is what
+  `tools\mod-gui.cmd` does. Close the panel before rebuilding it: it holds its own exe, and
+  the build fails on the copy step with "being used by another process", exactly as the plugin
+  dll does while the game loads it. And a prompt does not wait for a windowed exe:
+  `tools\mod-gui.cmd --status` prints only because that branch runs the dll through `dotnet`, a
+  console host the prompt does wait for — pointing `cmd` straight at the exe prints nothing.
+
 ## Prompt for the next session
 
 ```

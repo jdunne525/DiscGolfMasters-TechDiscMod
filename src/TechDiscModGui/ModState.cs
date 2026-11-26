@@ -1,0 +1,262 @@
+// A snapshot of everything the panel shows, read from the files on disk. Read-only: the
+// panel changes state by running the same tools\*.ps1 that tools\mod.cmd runs (see
+// ModTasks), so this class never writes and cannot drift from what the scripts do.
+//
+// What it answers, in the order a person asks:
+//   which game, which backend, where BepInEx and the plugin dll are,
+//   are the two files in the game folder (installed),
+//   will BepInEx load at the next launch (doorstop enabled),
+//   which source throws at the next launch (TechDisc.Enabled in the plugin's config),
+//   is there a play token, how big it is, when it dies - never what it says.
+
+using System;
+using System.Globalization;
+using System.IO;
+using TechDiscInput;
+using TechDiscReader;
+
+namespace TechDiscModGui
+{
+    public sealed class ModState
+    {
+        public const string PluginConfigName = "com.techdisc.input.cfg";
+
+        public string RepoDir;
+        public string ToolsDir;
+        public string GameDir;
+        public string GameExe;
+        public string DeployDir;
+        public string IniPath;
+        public string ShimPath;
+        public string PluginDllPath;
+        public string BepInExCorePath;
+        public string LogPath;
+        public string ConfigPath;
+        public string TokenPath;
+        public string BaseUrl;
+
+        public bool HasRepo;
+        public bool HasGame;
+        public bool IsIl2Cpp;
+        public bool ShimPresent;
+        public bool IniPresent;
+        public bool IniIsOurs;
+        public bool Installed;
+        public bool DeployPresent;
+        public bool BepInExPresent;
+        public bool PluginPresent;
+        public bool LogPresent;
+        public bool ConfigPresent;
+        public bool GameRunning;
+
+        /// "true", "false", or null when the ini has no enabled line.
+        public string DoorstopEnabled;
+        /// The value of TechDisc.Enabled in the plugin's config, or null with no config file.
+        public string ThrowSourceEnabled;
+        public bool AutoThrow;
+        public bool ShowStatusHud;
+
+        public DateTime PluginBuiltUtc;
+        public DateTime LogLastWriteUtc;
+        public long LogBytes;
+
+        public string TokenSource;        // "env", "file", or "" for none
+        public string TokenDescribe;      // length and fingerprint, never the token
+        public string TokenExpiryText;    // from the token's own exp claim
+        public DateTime TokenExpiryUtc;
+        public bool TokenExpiryKnown;
+        public bool EnvTokenSet;
+        public DateTime TokenFileUtc;
+
+        public static ModState Read(string configuredGameDir)
+        {
+            var s = new ModState();
+
+            s.RepoDir = ModPaths.FindRepoDir();
+            s.HasRepo = !string.IsNullOrEmpty(s.RepoDir) && Directory.Exists(s.RepoDir);
+            s.ToolsDir = s.HasRepo ? Path.Combine(s.RepoDir, "tools") : null;
+
+            s.GameDir = ModPaths.FindGameDir(configuredGameDir);
+            s.HasGame = !string.IsNullOrEmpty(s.GameDir);
+            if (s.HasGame)
+            {
+                s.GameExe = Path.Combine(s.GameDir, ModPaths.ExeName);
+                s.IsIl2Cpp = ModPaths.IsIl2Cpp(s.GameDir);
+            }
+
+            if (s.HasGame)
+            {
+                s.IniPath = Path.Combine(s.GameDir, "doorstop_config.ini");
+                s.ShimPath = Path.Combine(s.GameDir, "winhttp.dll");
+                s.IniPresent = File.Exists(s.IniPath);
+                s.ShimPresent = File.Exists(s.ShimPath);
+
+                string iniText = null;
+                if (s.IniPresent)
+                {
+                    try { iniText = File.ReadAllText(s.IniPath); } catch (Exception) { iniText = null; }
+                }
+                s.IniIsOurs = iniText != null && iniText.Contains(ModPaths.DoorstopMarker);
+                s.Installed = s.IniIsOurs && s.ShimPresent;
+                s.DoorstopEnabled = iniText == null ? null : IniFile.Read(iniText, "General", "enabled");
+
+                s.DeployDir = ModPaths.DeployDirFromIni(iniText)
+                              ?? ModPaths.DefaultDeployDir(s.RepoDir, s.IsIl2Cpp);
+            }
+            else
+            {
+                s.DeployDir = ModPaths.DefaultDeployDir(s.RepoDir, true);
+            }
+
+            if (!string.IsNullOrEmpty(s.DeployDir))
+            {
+                s.DeployPresent = Directory.Exists(s.DeployDir);
+                s.BepInExCorePath = Path.Combine(s.DeployDir, "BepInEx", "core");
+                s.BepInExPresent = Directory.Exists(s.BepInExCorePath);
+                s.LogPath = Path.Combine(s.DeployDir, "BepInEx", "LogOutput.log");
+                s.ConfigPath = Path.Combine(s.DeployDir, "BepInEx", "config", PluginConfigName);
+                s.ConfigPresent = File.Exists(s.ConfigPath);
+                s.LogPresent = File.Exists(s.LogPath);
+
+                // the shipped build and the Mono demo ship different dll names; look for
+                // either so the panel describes what is actually staged
+                var il2cppDll = Path.Combine(s.DeployDir, "BepInEx", "plugins", "TechDiscInput.Il2Cpp.dll");
+                var monoDll = Path.Combine(s.DeployDir, "BepInEx", "plugins", "TechDiscInput.dll");
+                s.PluginDllPath = File.Exists(il2cppDll) ? il2cppDll : (File.Exists(monoDll) ? monoDll : null);
+                s.PluginPresent = s.PluginDllPath != null;
+                if (s.PluginPresent)
+                {
+                    try { s.PluginBuiltUtc = File.GetLastWriteTimeUtc(s.PluginDllPath); }
+                    catch (Exception) { s.PluginBuiltUtc = DateTime.MinValue; }
+                }
+                if (s.LogPresent)
+                {
+                    try
+                    {
+                        var fi = new FileInfo(s.LogPath);
+                        s.LogLastWriteUtc = fi.LastWriteTimeUtc;
+                        s.LogBytes = fi.Length;
+                    }
+                    catch (Exception) { }
+                }
+            }
+
+            string cfgText = null;
+            if (s.ConfigPresent)
+            {
+                try { cfgText = File.ReadAllText(s.ConfigPath); } catch (Exception) { cfgText = null; }
+            }
+            s.ThrowSourceEnabled = cfgText == null ? null : IniFile.Read(cfgText, "TechDisc", "Enabled");
+            // the plugin's own defaults, so an absent config file still shows the truth about
+            // the next launch rather than an empty box
+            s.AutoThrow = cfgText == null || !IsFalse(IniFile.Read(cfgText, "TechDisc", "AutoThrow"));
+            s.ShowStatusHud = cfgText == null || !IsFalse(IniFile.Read(cfgText, "Debug", "ShowStatusHud"));
+            s.BaseUrl = cfgText == null ? TechDiscClient.DefaultBaseUrl : NonEmpty(IniFile.Read(cfgText, "TechDisc", "BaseUrl"), TechDiscClient.DefaultBaseUrl);
+
+            s.TokenPath = TechDiscTokenStore.DefaultTokenPath();
+            s.EnvTokenSet = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(TechDiscTokenStore.EnvVar));
+            var token = TechDiscTokenStore.ReadToken(s.TokenPath, out var source);
+            s.TokenSource = source ?? "";
+            s.TokenDescribe = TechDiscTokenStore.Describe(token);
+            s.TokenFileUtc = TechDiscTokenStore.LastWriteUtc(s.TokenPath);
+            if (TechDiscTokenStore.TryReadExpiryMs(token, out var expMs))
+            {
+                s.TokenExpiryKnown = true;
+                s.TokenExpiryUtc = DateTimeOffset.FromUnixTimeMilliseconds(expMs).UtcDateTime;
+                var days = (s.TokenExpiryUtc - DateTime.UtcNow).TotalDays;
+                s.TokenExpiryText = string.Format(CultureInfo.InvariantCulture,
+                    "{0:yyyy-MM-dd HH:mm}Z ({1:+0.0;-0.0} days from now{2})",
+                    s.TokenExpiryUtc, days, days < 7 ? " - rotate it soon, the API does not refresh tokens" : "");
+            }
+            else
+            {
+                s.TokenExpiryText = token.Length == 0
+                    ? "no key stored"
+                    : "not readable from the key (it is not a JWT with an exp claim)";
+            }
+
+            try
+            {
+                foreach (var p in System.Diagnostics.Process.GetProcessesByName(ModPaths.ProcessName))
+                {
+                    p.Dispose();
+                    s.GameRunning = true;
+                }
+            }
+            catch (Exception) { }
+
+            return s;
+        }
+
+        public bool ModOn => string.Equals(DoorstopEnabled, "true", StringComparison.OrdinalIgnoreCase);
+        public bool SourceIsTechDisc => string.Equals(ThrowSourceEnabled, "true", StringComparison.OrdinalIgnoreCase);
+        public bool TokenPresent => TokenSource == "env" || TokenSource == "file";
+        public bool TokenExpiresSoon => TokenExpiryKnown && (TokenExpiryUtc - DateTime.UtcNow).TotalDays < 7;
+
+        /// The banner the panel leads with - the one thing the person came here to know.
+        public string Banner()
+        {
+            if (!HasGame) return "No Disc Golf Masters install found. Pick the game folder.";
+            if (!Installed) return "NOT INSTALLED - the game folder holds none of the mod's files.";
+            if (ModOn)
+                return "MOD IS ON - BepInEx loads at the next launch. Throw source: " +
+                       (SourceIsTechDisc ? "TECH DISC" : "IN GAME CONTROLS") + ".";
+            return "MOD IS OFF - the game starts exactly as shipped. The mod's files are in place, ready to re-enable.";
+        }
+
+        /// The same state as text, for --status and for the panel's log pane.
+        public string Report()
+        {
+            var t = new System.Text.StringBuilder();
+            void Line(string k, string v) => t.Append(k.PadRight(14)).Append(v).Append('\n');
+
+            Line("repo", s0(RepoDir, "(this exe is not inside the repo - run tools\\mod-gui.cmd)"));
+            Line("game", s0(GameDir, "(none found)") + (HasGame ? (IsIl2Cpp ? "  [IL2CPP, shipped build]" : "  [Mono, demo]") : ""));
+            Line("game process", GameRunning ? "RUNNING - close it before install, uninstall or a rebuild" : "not running");
+            Line("deploy", s0(DeployDir, "(unknown)") + (DeployPresent ? "" : "  (missing)"));
+            Line("bepinex", BepInExPresent ? s0(BepInExCorePath) : "(not staged - run a build)");
+            Line("plugin", PluginPresent
+                ? $"{s0(PluginDllPath)}  built {Local(PluginBuiltUtc)}"
+                : "(none staged - run tools\\build-deploy-il2cpp.ps1)");
+            if (HasGame)
+            {
+                Line("game files", Installed
+                    ? $"installed: winhttp.dll + doorstop_config.ini{((DoorstopEnabled ?? "") == "" ? ", doorstop has no enabled line" : ", doorstop enabled = " + DoorstopEnabled)}"
+                    : (IniPresent && !IniIsOurs
+                        ? "a doorstop_config.ini that is not ours - left alone"
+                        : "not installed: no winhttp.dll + doorstop_config.ini of ours"));
+            }
+            Line("mod switch", ModOn ? "ON for the next launch" : (Installed ? "OFF (files present, game untouched)" : "not installed"));
+            Line("throw source", SourceIsTechDisc
+                ? "TECH DISC"
+                : (ThrowSourceEnabled == null
+                    ? "IN GAME CONTROLS (no plugin config file yet - the plugin writes its defaults on the first launch)"
+                    : "IN GAME CONTROLS") + (ModOn ? "" : ", and the mod is not loaded at all"));
+            Line("auto-release", s_AutoThrow());
+            Line("status panel", ShowStatusHud ? "shown in game" : "hidden (Debug.ShowStatusHud = false)");
+            Line("config", s0(ConfigPath, "(none)") + (ConfigPresent ? "" : "  (none yet)"));
+            Line("log", s0(LogPath, "(none)") + (LogPresent ? $"  ({LogBytes} bytes, {Local(LogLastWriteUtc)})" : "  (none yet)"));
+            Line("api base", s0(BaseUrl));
+            Line("token file", s0(TokenPath) + (File.Exists(TokenPath) ? $"  ({Local(TokenFileUtc)})" : "  (no file)"));
+            Line("api key", $"{TokenDescribe}{(TokenSource == "" ? "" : " from " + TokenSource)}");
+            Line("key expiry", TokenExpiryText);
+            Line("env key", $"{TechDiscTokenStore.EnvVar} set: {EnvTokenSet}  (an env key wins over the file)");
+            return t.ToString();
+        }
+
+        private static string s0(string v) => v ?? "";
+        private static string s0(string v, string whenMissing) => string.IsNullOrEmpty(v) ? whenMissing : v;
+        private string s_AutoThrow() => AutoThrow
+            ? "the disc releases when a Tech Disc throw arrives (TechDisc.AutoThrow)"
+            : "you release with the game's controls; only the numbers come from Tech Disc";
+
+        private static string Local(DateTime utc) =>
+            utc == DateTime.MinValue ? "unknown" : utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+
+        private static bool IsFalse(string v) =>
+            v != null && v.Trim().Equals("false", StringComparison.OrdinalIgnoreCase);
+
+        private static string NonEmpty(string v, string fallback) =>
+            string.IsNullOrWhiteSpace(v) ? fallback : v;
+    }
+}

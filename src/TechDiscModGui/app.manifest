@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <!--
+    asInvoker, not requireAdministrator: the panel edits files in the game folder and in
+    %LOCALAPPDATA%, both of which the user owns. Running it elevated would put the files it
+    writes under a different integrity level for no benefit.
+  -->
+  <assemblyIdentity version="1.0.0.0" name="TechDiscModGui.app"/>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
+    <security>
+      <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+</assembly>
