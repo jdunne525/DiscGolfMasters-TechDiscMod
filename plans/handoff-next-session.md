@@ -156,6 +156,46 @@ just wants to play does not have to read a PowerShell script.
   `tools\mod-gui.cmd --status` prints only because that branch runs the dll through `dotnet`, a
   console host the prompt does wait for — pointing `cmd` straight at the exe prints nothing.
 
+## Since this file was written: the throw's inputs on screen
+
+Added 2026-11-27 (task `8tLyryhSpisw`): a Tech Disc throw is shown once it is registered,
+with every input the game takes from it.
+
+* **`src/TechDiscInput.Il2Cpp/TechDiscThrowState.cs`** is the new state: the throw the link
+  has registered, its `throwTime` (Tech Disc's clock), its inputs as reported, what was
+  written onto the game's launch values, and why not if nothing was. `ApplyInputs` is the
+  one mapping — API value to `Throw` field, including the `spinRpm` magnitude, the
+  `InvertSpin` / `InvertHyzer` sign switches and the Add/Replace launch-angle wording — and
+  `Plugin.cs`'s `LaunchTuner.Prefix` records which throw id actually flew, so the panel can
+  tell "armed" from "thrown". `PanelBlock` is the text.
+* **`TechDiscLink`** registers a throw the moment it reads one — play path and the
+  `Debug.LoadLatestThrowOnConnect` path, which the block labels as debug — and marks the
+  cases that read numbers without writing them: a below-10 mph attempt, and
+  `TechDisc.ApplyThrowToLaunch = false`. `ApplyToLaunch` now hands the game's config entries
+  to `ApplyInputs` rather than doing the mapping itself.
+* **`StatusHud`** grew a third text block under the angle line, rebuilt about four times a
+  second (the throw's age moves on its own), printing `PanelBlock`. It is empty when the
+  throw source is in-game controls, and the panel is 340 tall with a 190-high stats rect
+  because a `Text` clips to its rect and the block is a line per input.
+* **Checked by `tools\panel-test.cmd`** → `63 passed, 0 failed`, from
+  `src\TechDiscPanelCheck`, which compiles the plugin's own `TechDiscThrowState.cs`,
+  `TechDiscPayload.cs`, `MiniJson.cs` and `ServerClock.cs` the way `src\TechDiscReader` and
+  `src\TechDiscModGui` compile theirs. It covers the five inputs and their written values,
+  both sign switches, Add vs Replace, a missing value printed as none rather than 0, the
+  low-speed attempt, `ApplyThrowToLaunch` off, the debug path, armed vs thrown, a newer
+  throw replacing an older one, invariant decimal points, and that no line is longer than
+  the panel's 630 px can hold (a `Text` clips to its rect). `--print` prints the block.
+  The other offline checks were re-run: reader `24 passed`, GUI selftest `51 passed`,
+  plugin builds clean and stages.
+* **Not yet seen on screen**: the workstation was again at its lock screen (`LockApp`), so
+  the game cannot be foregrounded and the Canvas cannot be photographed. `_sandbox\run-stats.sh`
+  (scratch) is that run — stub API, `TechDisc.AutoThrow = false`, three shots: no throw yet,
+  registered and armed, thrown. It needs an unlocked machine, like the gauge re-check above.
+* Two things the block says deliberately, because they are the questions the person asks:
+  `wobble … arrives, unused` (the API sends it, the game's `OffAxisTorque` is not written
+  from a Tech Disc throw) and `disc thrown: <name> - the game flies its own disc` (the
+  account's disc presets are read for the name; the hole's disc is what flies).
+
 ## Prompt for the next session
 
 ```
@@ -314,6 +354,9 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
    real numbers onto the launch state on the shipped build — but a throw made on the Tech
    Disc *during* a round is the person's to make. `tools\mod.cmd enable`, `tools\reader.cmd
    watch` in another window, then play; `_sandbox\run-mode.sh` shows how the log lines look.
+   Photograph the panel while you do: the throw-stats block (`README.md`, "The throw's
+   numbers on screen") has only been checked offline so far, and `_sandbox\run-stats.sh`
+   is the scripted version of the same look.
 2. **Stage 2 — calibration.** Log real human gamepad/mouse swings the same way (F10 tap
    logs every sample) to get the game's sample rate and the Tech Disc → sample-stream
    constants; decide whether the bridge drives `SubmitPowerInput` (faithful: the game's

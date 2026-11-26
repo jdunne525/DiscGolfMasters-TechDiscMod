@@ -255,6 +255,7 @@ namespace TechDiscInput
             TechDiscLink.ThrowLogFile = _techThrowLog;
             TechDiscLink.AutoThrow = _techAutoThrow;
             TechDiscLink.DebugLoadLatestOnConnect = _debugLoadLatest;
+            TechDiscLink.LaunchMode = _launchMode;
 
             StatusHud.TechOn = _techOn;
             StatusHud.LaunchOn = _tuneOn;
@@ -449,6 +450,11 @@ namespace TechDiscInput
             internal static void Prefix(Throw t)
             {
                 LaunchState.Source = ThrowSourceLabel();
+                // Which registered Tech Disc throw this disc is leaving with, so the panel can
+                // say "these numbers flew" rather than "these numbers are armed".
+                LaunchState.ThrownThrowId = LaunchState.Source.StartsWith("techdisc throw ")
+                    ? TechDiscLink.LastThrowWritten
+                    : null;
                 if (t == null || _tuneOn == null || !_tuneOn.Value) return;
 
                 var changed = "";

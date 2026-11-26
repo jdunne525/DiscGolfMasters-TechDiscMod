@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    TechDiscPanelCheck: the on-screen throw stats, checked without the game.
+
+    The panel's lines are the person's evidence that a Tech Disc throw reached the game, so
+    the mapping they report - API value to game value - and the words around it are worth a
+    check that runs without Unity, without the network and without a play token.
+
+    It compiles the plugin's own files (MiniJson.cs, ServerClock.cs, TechDiscPayload.cs,
+    TechDiscThrowState.cs) exactly as src\TechDiscReader and src\TechDiscModGui compile
+    theirs, so this is the code the game runs rather than a copy of it. The launch-override
+    entries the link writes are replaced by a dictionary: TechDiscThrowState.ApplyInputs
+    decides the mapping and hands the values to whoever supplies the writer, which is what
+    makes the mapping reachable here.
+
+    Build:  dotnet build -c Release src\TechDiscPanelCheck
+    Run:    tools\panel-test.cmd      (== N passed, M failed ==, exit 1 on any failure)
+            tools\panel-test.cmd --print   (also prints the block a complete throw produces)
+
+    What it cannot reach from here is the pixels: the panel is a Unity Canvas, so the
+    screenshot run is the check that they are drawn. plans\handoff-next-session.md says how.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>TechDiscPanelCheck</AssemblyName>
+    <RootNamespace>TechDiscPanelCheck</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- the plugin's own files, so this checks the code the game runs -->
+    <Compile Include="..\TechDiscInput.Il2Cpp\MiniJson.cs" />
+    <Compile Include="..\TechDiscInput.Il2Cpp\ServerClock.cs" />
+    <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscPayload.cs" />
+    <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscThrowState.cs" />
+  </ItemGroup>
+
+</Project>

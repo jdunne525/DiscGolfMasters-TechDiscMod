@@ -54,6 +54,9 @@ namespace TechDiscInput
         internal static ConfigEntry<string> ThrowLogFile;
         internal static ConfigEntry<bool> AutoThrow;
         internal static ConfigEntry<bool> DebugLoadLatestOnConnect;
+        /// Launch.LaunchAngleMode, so the panel can say whether the throw's launch angle is
+        /// added to the player's aim or replaces it.
+        internal static ConfigEntry<string> LaunchMode;
 
         /// <summary>
         /// The throw whose numbers are on the launch override, or null when nothing from
@@ -80,6 +83,9 @@ namespace TechDiscInput
         private string _cursor = "";
         private string _path = "/v2/time";   // the request this phase is waiting for
         private readonly HashSet<string> _seen = new HashSet<string>();
+        // The account's disc presets by id, so the panel can name the disc a throw was made
+        // with instead of printing a preset id. Read once per connection (PullDiscNumbers).
+        private readonly Dictionary<string, DiscPreset> _presets = new Dictionary<string, DiscPreset>();
         private int _repeats;
         private string _token = "";
         private string _tokenSource = "none";
@@ -221,6 +227,9 @@ namespace TechDiscInput
                 case Phase.Discs:
                 {
                     var discs = DiscPreset.FromJson(body);
+                    _presets.Clear();
+                    foreach (var d in discs)
+                        if (!string.IsNullOrEmpty(d.Id)) _presets[d.Id] = d;
                     Log.LogInfo($"techdisc: {discs.Count} disc preset(s); " +
                                 (discs.Count > 0 ? "first: " + discs[0].Summary() : "none"));
                     // The debug pull of a throw already in the history, then the shipping
@@ -330,18 +339,24 @@ namespace TechDiscInput
             Log.LogInfo($"techdisc throw: {t.Summary()} | age {AgeText(age)} | recent={recent}");
             if (LogThrows != null && LogThrows.Value) Record(t, age, recent);
 
+            // The panel shows what this throw registers: what the Tech Disc reported, what
+            // goes onto the disc, and what the game keeps for itself.
+            TechDiscThrowState.Register(t, false, DiscLabelOf(t));
+
             if (t.IsLowSpeed)
             {
                 // Under 10 mph the API sends an attempt, not a throw measurement: say so and
                 // keep listening. The cursor already advanced, so it is not repeated.
                 Log.LogInfo("techdisc: below 10 mph - acknowledged as an attempt, no launch values, waiting for another throw");
                 _status = $"listening ({BaseUrlSafe()}) - the last one was a {t.SpeedMph:0.0} mph attempt, not a throw";
+                TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenLowSpeed);
                 Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
                 return;
             }
 
             if (ApplyThrowToLaunch != null && ApplyThrowToLaunch.Value) ApplyToLaunch(t);
-            _status = $"listening ({BaseUrlSafe()}) - throw of {AgeText(age)} ago: {Numbers(t)}";
+            else TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenSwitch);
+            _status = $"listening ({BaseUrlSafe()}) - throw received, waiting for your next one";
             // The shipping path: a throw you made with your Tech Disc while playing releases
             // the disc in the game. The recent window is what keeps a throw that arrives late
             // - or a stale one - from firing into whatever screen the game is on.
@@ -372,64 +387,85 @@ namespace TechDiscInput
                 RecentWindowSec == null ? 120 : RecentWindowSec.Value);
             Log.LogInfo($"techdisc (debug, not the play path): your latest throw | {t.Summary()} | age {AgeText(age)} | recent={recent}");
             if (LogThrows != null && LogThrows.Value) Record(t, age, recent);
+            TechDiscThrowState.Register(t, true, DiscLabelOf(t));
             if (t.IsLowSpeed)
+            {
                 Log.LogInfo("techdisc (debug): that throw is a below-10-mph attempt, so there are no launch values to write");
+                TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenLowSpeed);
+            }
             else if (ApplyThrowToLaunch != null && ApplyThrowToLaunch.Value) ApplyToLaunch(t);
-            else Log.LogInfo("techdisc (debug): ApplyThrowToLaunch is off, so the game's own launch values stand");
+            else
+            {
+                Log.LogInfo("techdisc (debug): ApplyThrowToLaunch is off, so the game's own launch values stand");
+                TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenSwitch);
+            }
 
             if (t.HasThrowTime && !ServerClock.IsAhead(t.ThrowTimeMs))
                 _cursor = "after_time=" + t.ThrowTimeMs.ToString(CultureInfo.InvariantCulture);
-            _status = $"listening ({BaseUrlSafe()}) - debug-loaded throw {t.Id}, {AgeText(age)} old";
+            _status = $"listening ({BaseUrlSafe()}) - debug-loaded throw {t.Id}, {AgeText(age)} old; waiting for your next one";
             Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
         }
 
-        /// <summary>The numbers the HUD prints for the throw in use; a value the throw did not carry prints as none.</summary>
-        private static string Numbers(ThrowRecord t)
+        /// <summary>
+        /// The disc a throw was made with, named from the account's presets when they were
+        /// read: "Explorer (Innova Star) 12.5/6/-1.5/175". The throw's own flightNumbers win
+        /// over the preset's, because they are the numbers recorded with that throw. When no
+        /// preset matches - or none were pulled - the preset id is printed rather than a guess.
+        /// </summary>
+        private string DiscLabelOf(ThrowRecord t)
         {
-            return $"{Num(t.SpeedMph)} mph, {Num(t.SpinRpm)} rpm, hyzer {Num(t.HyzerDeg)}, nose {Num(t.NoseDeg)}, elev {Num(t.LaunchDeg)}";
-        }
+            var id = t.DiscPresetId;
+            DiscPreset p = null;
+            if (!string.IsNullOrEmpty(id) && _presets.TryGetValue(id, out var found)) p = found;
 
-        private static string Num(double? v) =>
-            v.HasValue ? v.Value.ToString("0.0", CultureInfo.InvariantCulture) : "none";
+            var name = p == null
+                ? (string.IsNullOrEmpty(id) ? "unknown" : id)
+                : (string.IsNullOrEmpty(p.Name) ? p.Id : p.Name);
+
+            var bits = new List<string>();
+            if (p != null && !string.IsNullOrEmpty(p.Manufacturer)) bits.Add(p.Manufacturer);
+            if (p != null && !string.IsNullOrEmpty(p.Plastic)) bits.Add(p.Plastic);
+            var made = bits.Count == 0 ? "" : " (" + string.Join(" ", bits) + ")";
+
+            var numbers = ThrowRecord.Numbers(t.FlightNumbers ?? p?.FlightNumbers, "/").TrimEnd('/');
+            return name + made + (numbers == "none" ? "" : " " + numbers);
+        }
 
         /// <summary>
         /// Put the throw's numbers on the launch override, on the same seam LaunchTuner
         /// writes (DiscBehaviour.Throw). Only the values the throw actually carries are set;
         /// a missing one keeps the game's value rather than inventing one.
+        ///
+        /// The mapping from an API value to a game value is TechDiscThrowState's, not this
+        /// file's: the link hands it the launch-override entries as a writer. That is why the
+        /// numbers the panel prints are the numbers on the disc - one mapping, read by both.
         /// </summary>
         private void ApplyToLaunch(ThrowRecord t)
         {
             var plugin = TechDiscInputPlugin.LaunchValues;
             if (plugin == null) return;
 
-            var what = "";
-            if (t.SpeedMph.HasValue)
-            {
-                plugin.SpeedMph.Value = (float)t.SpeedMph.Value;
-                what += $" mph={plugin.SpeedMph.Value:0.0}";
-            }
-            if (t.HyzerDeg.HasValue)
-            {
-                var h = (float)t.HyzerDeg.Value * (InvertHyzer != null && InvertHyzer.Value ? -1f : 1f);
-                plugin.HyzerDeg.Value = h;
-                what += $" hyzer={h:0.0}";
-            }
-            if (t.NoseDeg.HasValue)
-            {
-                plugin.NoseDeg.Value = (float)t.NoseDeg.Value;
-                what += $" nose={plugin.NoseDeg.Value:0.0}";
-            }
-            if (t.LaunchDeg.HasValue)
-            {
-                plugin.LaunchDeg.Value = (float)t.LaunchDeg.Value;
-                what += $" elev={plugin.LaunchDeg.Value:0.0}";
-            }
-            if (t.SpinRpm.HasValue)
-            {
-                var rpm = (float)Math.Abs(t.SpinRpm.Value) * (InvertSpin != null && InvertSpin.Value ? -1f : 1f);
-                plugin.SpinRpm.Value = rpm;
-                what += $" rpm={rpm:0.0}";
-            }
+            var replace = LaunchMode != null &&
+                          LaunchMode.Value.Trim().StartsWith("Replace", StringComparison.OrdinalIgnoreCase);
+
+            var what = TechDiscThrowState.ApplyInputs(
+                t,
+                InvertHyzer != null && InvertHyzer.Value,
+                InvertSpin != null && InvertSpin.Value,
+                replace,
+                (name, v) =>
+                {
+                    switch (name)
+                    {
+                        case "speedMph": plugin.SpeedMph.Value = v; return true;
+                        case "hyzerAngle": plugin.HyzerDeg.Value = v; return true;
+                        case "noseAngle": plugin.NoseDeg.Value = v; return true;
+                        case "launchAngle": plugin.LaunchDeg.Value = v; return true;
+                        case "spinRpm": plugin.SpinRpm.Value = v; return true;
+                        default: return false;
+                    }
+                });
+
             if (what == "")
             {
                 Log.LogInfo("techdisc: this throw carried none of the four numbers, so the game's own launch values stand");
@@ -499,6 +535,8 @@ namespace TechDiscInput
             _path = "/v2/time";
             _status = "";
             LastThrowWritten = null;
+            TechDiscThrowState.Clear();
+            _presets.Clear();
             Log.LogInfo($"techdisc link stopped: {why}");
         }
 
@@ -581,7 +619,11 @@ namespace TechDiscInput
 
         private string PathOf() => TechDiscTokenStore.TokenPath(TokenFile == null ? "" : TokenFile.Value);
 
-        private static string AgeText(double ageSec)
+        /// <summary>
+        /// How old a throw is, said for a log line and for the panel: "3.2 s", "4.1 min",
+        /// and the two ways a stamp can sit ahead of the server's clock told apart.
+        /// </summary>
+        internal static string AgeText(double ageSec)
         {
             if (double.IsNaN(ageSec)) return "unknown (no server time read yet)";
             if (ageSec < 0)

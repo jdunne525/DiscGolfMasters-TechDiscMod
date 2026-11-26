@@ -1,7 +1,7 @@
-// The on-screen status line: which throw source is in use, and the launch angle
-// compared to 0.
+// The on-screen status line: which throw source is in use, the launch angle compared to
+// 0, and the Tech Disc throw that is registered - every input it gave the game.
 //
-// Two things the person asked for, both visible in the game rather than only in the log:
+// Three things the person asked for, all visible in the game rather than only in the log:
 //
 //   * which source is throwing - TECH DISC or IN GAME CONTROLS - named on screen, in a
 //     colour, so there is no guessing whether the mod is driving the throw or not;
@@ -9,6 +9,11 @@
 //     a marker shows the game's own launch angle (the aim you set, which starts at 0),
 //     and a second marker shows the angle the disc will actually leave at once the Tech
 //     Disc's launch angle is added. Both numbers are printed beside it.
+//   * the throw stats the Tech Disc sent, shown as soon as the throw is registered - not
+//     only once a disc has flown with them. One line per input: what the Tech Disc
+//     reported and what went onto the disc, so the panel says what the disc will leave
+//     with while you stand on the tee. What a throw did not report, and what the mod does
+//     not take from it, is said rather than left blank.
 //
 // It is UGUI (Canvas + Text + RawImage) built from code, because the game has no HUD slot
 // a mod can fill and injected mouse input cannot reach its own UI. The legacy Text needs a
@@ -16,9 +21,9 @@
 // shipped build the HUD falls back to IMGUI (GUI.Label + GUI.DrawTexture), which needs no
 // font asset at all. Which path it took is logged, so a blank HUD is diagnosable.
 //
-// Everything it prints is read from the config entries and from LaunchState - it changes
-// nothing. With Debug.ShowStatusHud = false the canvas is disabled and the mod draws
-// nothing.
+// Everything it prints is read from the config entries, from LaunchState and from
+// TechDiscThrowState - it changes nothing. With Debug.ShowStatusHud = false the canvas is
+// disabled and the mod draws nothing.
 
 using BepInEx.Configuration;
 using Dgm;
@@ -46,6 +51,10 @@ namespace TechDiscInput
         internal static float TotalDeg = float.NaN;
         /// "game" or "techdisc <id>" - which launch state the last throw used.
         internal static string Source = "game controls";
+        /// The Tech Disc throw the last released disc flew with, null when it flew with the
+        /// game's own values. The panel uses it to say "these numbers flew" rather than
+        /// "these numbers are armed".
+        internal static string ThrownThrowId;
     }
 
     public class StatusHud : MonoBehaviour
@@ -62,19 +71,29 @@ namespace TechDiscInput
         // Everything sits in a bottom-left panel: the game's own UI owns the top-left (the
         // hole card and the teepad markers) and the bottom-right (the shot telemetry), so the
         // panel goes where nothing else is, and it has its own dark backing so the text stays
-        // readable over the 3D scene.
+        // readable over the 3D scene. It is tall enough for the throw stats as well as the
+        // angle line: three stacked texts to the right of the gauge, the gauge column left.
         private const float GaugeHalfDeg = 30f;
         private const float GaugeHalfPx = 120f;
         private const float PanelX = 30f;
         private const float PanelY = 40f;
         private const float PanelW = 760f;
-        private const float PanelH = 250f;
+        // Tall enough for the throw stats as well as the angle line: the stats block is one
+        // line per input - nine at most - and a Text clips to its rect, so the rect is sized
+        // for the whole block rather than left to whatever the component defaults to.
+        private const float PanelH = 340f;
         private const float GaugeY = PanelY + PanelH * 0.5f;   // the 0 degree line
         private const float GaugeX = PanelX + 30f;
         private const float MarkX = GaugeX + 30f;
+        // The text column, clear of the gauge marks (the widest reaches MarkX + 12 + 22).
+        private const float TextX = PanelX + 120f;
+        private const float TitleY = PanelY + PanelH - 10f;
+        private const float DetailY = PanelY + PanelH - 42f;
+        private const float StatsY = PanelY + PanelH - 120f;
+        private const float TextW = 630f;
 
         private static GameObject _root;
-        private static Text _title, _detail;
+        private static Text _title, _detail, _stats;
         private static RectTransform _trackRt, _zeroRt, _gameRt, _totalRt;
         private static GameObject _gameGo, _totalGo;
         // Whether a hole is loaded right now: the panel says what is throwing a disc, so it
@@ -82,7 +101,11 @@ namespace TechDiscInput
         private static bool _havePlayer;
         private static bool _imgui;
         private static Texture2D _white;
-        private static string _lastTitle = "", _lastDetail = "";
+        private static string _lastTitle = "", _lastDetail = "", _lastStats = "";
+        // The stats block carries the throw's age, which moves on its own. Re-read it a few
+        // times a second rather than every frame, so a registered throw does not rebuild the
+        // text mesh for a number that changes once a second.
+        private static float _nextStatsRead;
 
         public StatusHud(IntPtr ptr) : base(ptr) { }
 
@@ -95,6 +118,7 @@ namespace TechDiscInput
         {
             var title = Title();
             var detail = Detail();
+            var stats = Stats();
             LiveAim();
 
             // Only while a hole is actually loaded. The panel sits bottom-left, which is
@@ -110,6 +134,13 @@ namespace TechDiscInput
                 _lastDetail = detail;
                 if (_title != null) _title.text = title;
                 if (_detail != null) _detail.text = detail;
+            }
+
+            if (stats != _lastStats && Time.unscaledTime >= _nextStatsRead)
+            {
+                _nextStatsRead = Time.unscaledTime + 0.25f;
+                _lastStats = stats;
+                if (_stats != null) _stats.text = stats;
             }
 
             if (!_imgui) MoveGauge();
@@ -157,9 +188,30 @@ namespace TechDiscInput
                 sb.Append("the mod changes nothing: your swing gives the game its own speed, spin, hyzer, nose and angle");
 
             if (!float.IsNaN(LaunchState.TotalDeg))
-                sb.Append($"\nlast throw: {LaunchState.Source} at {LaunchState.TotalDeg:+0.0;-0.0;0.0}°");
+                sb.Append($"\nlast disc: {LaunchState.Source} at {LaunchState.TotalDeg:+0.0;-0.0;0.0}°");
 
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// The throw stats the Tech Disc registered - every input the game takes from it -
+        /// printed by TechDiscThrowState.PanelBlock, which is where those lines are written
+        /// and where tools\panel-test.cmd checks them. They show as soon as the throw is
+        /// registered, before any disc has flown with them, because the question on the tee
+        /// is "what will this disc leave with", not "what flew last".
+        /// </summary>
+        private static string Stats()
+        {
+            if (TechOn == null || !TechOn.Value) return "";
+
+            var age = TechDiscThrowState.HasTime && ServerClock.HasAnchor
+                ? TechDiscLink.AgeText(Math.Round(ServerClock.AgeSec(TechDiscThrowState.ThrowTimeMs)))
+                : null;
+
+            return TechDiscThrowState.PanelBlock(
+                TechDiscLink.AutoThrow != null && TechDiscLink.AutoThrow.Value,
+                age,
+                LaunchState.ThrownThrowId != null && LaunchState.ThrownThrowId == TechDiscThrowState.ThrowId);
         }
 
         /// <summary>
@@ -253,9 +305,15 @@ namespace TechDiscInput
                 _lastDetail = detail;
             }
             GUI.color = (TechOn != null && TechOn.Value) ? new Color(0.2f, 1f, 0.45f) : new Color(0.85f, 0.85f, 0.85f);
-            GUI.Label(new Rect(PanelX + 90, UnityEngine.Screen.height - 268, 640, 30), title);
+            GUI.Label(new Rect(TextX, UnityEngine.Screen.height - TitleY, TextW, 28), title);
             GUI.color = Color.white;
-            GUI.Label(new Rect(PanelX + 90, UnityEngine.Screen.height - 232, 640, 110), detail);
+            GUI.Label(new Rect(TextX, UnityEngine.Screen.height - DetailY, TextW, 80), detail);
+            // The throw stats, in the same pale blue the UGUI panel uses. Update() keeps
+            // _lastStats current at four reads a second, which is more than enough for a
+            // number that moves once a second.
+            GUI.color = new Color(0.8f, 0.92f, 1f);
+            GUI.Label(new Rect(TextX, UnityEngine.Screen.height - StatsY, TextW, 190), _lastStats);
+            GUI.color = Color.white;
 
             if (_white == null)
             {
@@ -304,10 +362,14 @@ namespace TechDiscInput
                 MakeBar("panel", new Color(0f, 0f, 0f, 0.5f), PanelX, PanelW, PanelH,
                         new Vector2(0, 0), PanelY);
 
-                _title = MakeText("title", font, 22, new Color(0.2f, 1f, 0.45f), TextAnchor.UpperLeft,
-                                  new Vector2(PanelX + 90, PanelY + PanelH - 12), new Vector2(620, 30));
-                _detail = MakeText("detail", font, 15, Color.white, TextAnchor.UpperLeft,
-                                   new Vector2(PanelX + 90, PanelY + PanelH - 46), new Vector2(620, 110));
+                _title = MakeText("title", font, 21, new Color(0.2f, 1f, 0.45f), TextAnchor.UpperLeft,
+                                  new Vector2(TextX, TitleY), new Vector2(TextW, 28));
+                _detail = MakeText("detail", font, 13, Color.white, TextAnchor.UpperLeft,
+                                   new Vector2(TextX, DetailY), new Vector2(TextW, 80));
+                // The throw stats, in pale blue: what the Tech Disc reported and what the
+                // game took from it, one line per input.
+                _stats = MakeText("tech-disc-stats", font, 13, new Color(0.8f, 0.92f, 1f), TextAnchor.UpperLeft,
+                                  new Vector2(TextX, StatsY), new Vector2(TextW, 190));
 
                 _trackRt = MakeBar("track", new Color(0.55f, 0.55f, 0.55f, 0.8f), GaugeX, 10, GaugeHalfPx * 2,
                                    new Vector2(0.5f, 0.5f), GaugeY);
@@ -315,7 +377,7 @@ namespace TechDiscInput
                 _gameRt = MakeBar("game-angle", new Color(0.4f, 0.8f, 1f, 0.95f), MarkX, 36, 3, out _gameGo);
                 _totalRt = MakeBar("total-angle", new Color(1f, 0.85f, 0.2f, 0.95f), MarkX + 12, 44, 4, out _totalGo);
 
-                Log("status HUD built (UGUI text with the build's own font, gauge neutral at 0°)");
+                Log("status HUD built (UGUI text with the build's own font, gauge neutral at 0°, throw stats block)");
             }
             catch (Exception e)
             {
