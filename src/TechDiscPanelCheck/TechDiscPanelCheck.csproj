@@ -8,15 +8,19 @@
     check that runs without Unity, without the network and without a play token.
 
     It compiles the plugin's own files (MiniJson.cs, ServerClock.cs, TechDiscPayload.cs,
-    TechDiscThrowState.cs) exactly as src\TechDiscReader and src\TechDiscModGui compile
-    theirs, so this is the code the game runs rather than a copy of it. The launch-override
-    entries the link writes are replaced by a dictionary: TechDiscThrowState.ApplyInputs
-    decides the mapping and hands the values to whoever supplies the writer, which is what
-    makes the mapping reachable here.
+    TechDiscThrowState.cs, LaunchOverride.cs) exactly as src\TechDiscReader and
+    src\TechDiscModGui compile theirs, so this is the code the game runs rather than a copy
+    of it. The launch override a throw arms is a dictionary here: TechDiscThrowState
+    decides the mapping and hands the values to whoever supplies the writer - in the game
+    that writer is LaunchOverride, which is why LaunchOverride is compiled in too: the two
+    rules that say whether the mod touches a throw at all (the throw source, and a putt swing
+    taking only a putt's numbers) are checked here rather than by throwing a disc.
 
     Build:  dotnet build -c Release src\TechDiscPanelCheck
     Run:    tools\panel-test.cmd      (== N passed, M failed ==, exit 1 on any failure)
-            tools\panel-test.cmd --print   (also prints the block a complete throw produces)
+            tools\panel-test.cmd plus its print argument, which also prints the block a
+            complete throw produces. (That line is worded that way because an XML comment
+            may not hold two hyphens together, and the .NET 10 SDK enforces it.)
 
     What it cannot reach from here is the pixels: the panel is a Unity Canvas, so the
     screenshot run is the check that they are drawn. plans\handoff-next-session.md says how.
@@ -39,6 +43,7 @@
     <Compile Include="..\TechDiscInput.Il2Cpp\ServerClock.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscPayload.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscThrowState.cs" />
+    <Compile Include="..\TechDiscInput.Il2Cpp\LaunchOverride.cs" />
   </ItemGroup>
 
 </Project>

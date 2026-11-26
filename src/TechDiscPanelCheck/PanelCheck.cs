@@ -5,8 +5,13 @@
 // here - TechDiscThrowState.ApplyInputs, which is the mapping from an API value to a game
 // value (the magnitude of a signed spin, the two sign switches, "added to your aim" versus
 // "the whole angle"), and PanelBlock, the text the HUD prints. They are the plugin's own
-// files compiled in, not a copy: TechDiscLink hands the game's config entries to the same
-// ApplyInputs, and StatusHud prints the same PanelBlock.
+// files compiled in, not a copy: TechDiscLink hands the same ApplyInputs a writer over
+// LaunchOverride, and StatusHud prints the same PanelBlock.
+//
+// LaunchOverride is here too, because that is where the two rules that decide whether the
+// mod touches a throw at all live - the throw source, and a putt swing taking only a putt's
+// numbers. They need no Unity to state, and a person playing with the mouse should never
+// have to find out by throwing a disc.
 //
 // The five values are what "all the inputs from the Tech Disc that we use in game" means,
 // so the check that all five lines appear - and that an absent one is said rather than
@@ -53,6 +58,9 @@ namespace TechDiscPanelCheck
             SpeedOnlyThrowStillThrows();
             LowSpeedAttempt();
             ApplySwitchOff();
+            SwitchedBackToTheGamesControls();
+            LateThrowArmsNothing();
+            PuttDropsWhatWasArmed();
             BeforeAnyThrow();
             HeaderLines();
             DiscAndWobble(body);
@@ -60,13 +68,16 @@ namespace TechDiscPanelCheck
             ReRegistered();
             Cleared();
             InvariantNumbers();
+            TheThrowSourceDecidesWhetherTheModWrites();
+            APuttIsTheGamesOwnThrow();
+            ArmedValueBeatsTheConfig();
 
             // --print: the block a complete throw produces, for reading against a
             // screenshot of the panel without running the game.
             if (Array.IndexOf(args, "--print") >= 0)
             {
                 var shown = ThrowRecord.FromJson(body);
-                TechDiscThrowState.Register(shown, false, "Explorer (Innova Star) 12.5/6/-1.5/175");
+                TechDiscThrowState.Register(shown, "Explorer (Innova Star) 12.5/6/-1.5/175");
                 TechDiscThrowState.ApplyInputs(shown, false, false, false, Writer);
                 Console.WriteLine("\n--- the panel's stats block, for a throw with all five inputs ---");
                 Console.WriteLine(TechDiscThrowState.PanelBlock(true, "4 s", false));
@@ -82,7 +93,7 @@ namespace TechDiscPanelCheck
         private static void CompleteThrowShowsEveryInput(string body)
         {
             var t = ThrowRecord.FromJson(body);
-            TechDiscThrowState.Register(t, false, "Explorer (Innova Star) 12.5/6/-1.5/175");
+            TechDiscThrowState.Register(t, "Explorer (Innova Star) 12.5/6/-1.5/175");
             TechDiscThrowState.ApplyInputs(t, false, false, false, Writer);
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
 
@@ -105,7 +116,7 @@ namespace TechDiscPanelCheck
         private static void ValuesTheDiscActuallyTakes(string body)
         {
             var t = ThrowRecord.FromJson(body);
-            TechDiscThrowState.Register(t, false, null);
+            TechDiscThrowState.Register(t, null);
             Written.Clear();
             var line = TechDiscThrowState.ApplyInputs(t, false, false, false, Writer);
 
@@ -129,7 +140,7 @@ namespace TechDiscPanelCheck
                 "{\"id\":\"2\",\"throwTime\":1763000000000,\"speedMph\":55,\"spinRpm\":-1000," +
                 "\"hyzerAngle\":12,\"noseAngle\":5,\"launchAngle\":8}");
 
-            TechDiscThrowState.Register(t, false, null);
+            TechDiscThrowState.Register(t, null);
             Written.Clear();
             TechDiscThrowState.ApplyInputs(t, true, false, false, Writer);
             var block = TechDiscThrowState.PanelBlock(false, "4 s", false);
@@ -138,7 +149,7 @@ namespace TechDiscPanelCheck
             Check("a source that does not auto-release says you release it",
                   Has(block, "release: you release with the game's controls, with these numbers"));
 
-            TechDiscThrowState.Register(t, false, null);
+            TechDiscThrowState.Register(t, null);
             Written.Clear();
             TechDiscThrowState.ApplyInputs(t, false, true, false, Writer);
             block = TechDiscThrowState.PanelBlock(true, "4 s", false);
@@ -151,7 +162,7 @@ namespace TechDiscPanelCheck
             var t = ThrowRecord.FromJson(
                 "{\"id\":\"3\",\"throwTime\":1763000000000,\"speedMph\":55,\"spinRpm\":-1000," +
                 "\"hyzerAngle\":12,\"noseAngle\":5,\"launchAngle\":8}");
-            TechDiscThrowState.Register(t, false, null);
+            TechDiscThrowState.Register(t, null);
             Written.Clear();
             TechDiscThrowState.ApplyInputs(t, false, false, true, Writer);
             Check("Replace mode says the launch angle is the whole angle",
@@ -166,7 +177,7 @@ namespace TechDiscPanelCheck
             var t = ThrowRecord.FromJson(
                 "{\"id\":\"4\",\"throwTime\":1763000000000,\"speedMph\":55,\"hyzerAngle\":12," +
                 "\"noseAngle\":5,\"launchAngle\":8}");
-            TechDiscThrowState.Register(t, false, null);
+            TechDiscThrowState.Register(t, null);
             Written.Clear();
             var line = TechDiscThrowState.ApplyInputs(t, false, false, false, Writer);
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
@@ -184,7 +195,7 @@ namespace TechDiscPanelCheck
             // The API can omit a value that was not stored or not valid; a throw that
             // carried none of the five is the case where the game's own launch state stands.
             var t = ThrowRecord.FromJson("{\"id\":\"5\",\"throwTime\":1763000000000}");
-            TechDiscThrowState.Register(t, false, null);
+            TechDiscThrowState.Register(t, null);
             Written.Clear();
             var line = TechDiscThrowState.ApplyInputs(t, false, false, false, Writer);
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
@@ -202,7 +213,7 @@ namespace TechDiscPanelCheck
             // onto the disc and the other four stay the game's. This is why "none" must be
             // per input rather than a whole-throw state.
             var t = ThrowRecord.FromJson("{\"id\":\"13\",\"throwTime\":1763000000000,\"speedMph\":11.2}");
-            TechDiscThrowState.Register(t, false, null);
+            TechDiscThrowState.Register(t, null);
             Written.Clear();
             var line = TechDiscThrowState.ApplyInputs(t, false, false, false, Writer);
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
@@ -217,7 +228,7 @@ namespace TechDiscPanelCheck
             var t = ThrowRecord.FromJson(
                 "{\"id\":\"6\",\"throwTime\":1763000000000,\"speedMph\":6.8,\"warningStatus\":\"LOW_SPEED\"," +
                 "\"primaryType\":\"putt\"}");
-            TechDiscThrowState.Register(t, false, null);
+            TechDiscThrowState.Register(t, null);
             // The link's play path stops here: an attempt is acknowledged and never applied,
             // so nothing is written and the reason is what the panel gets.
             TechDiscThrowState.MarkNotWritten("below 10 mph: the API sends an attempt with its speed only, so there are no numbers to put on the disc");
@@ -236,7 +247,7 @@ namespace TechDiscPanelCheck
             var t = ThrowRecord.FromJson(
                 "{\"id\":\"7\",\"throwTime\":1763000000000,\"speedMph\":55,\"spinRpm\":-1000," +
                 "\"hyzerAngle\":12,\"noseAngle\":5,\"launchAngle\":8}");
-            TechDiscThrowState.Register(t, false, null);
+            TechDiscThrowState.Register(t, null);
             TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenSwitch);
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
 
@@ -248,6 +259,95 @@ namespace TechDiscPanelCheck
                   Count(block, "not written, the game's own value throws") == 5);
             Check("so the reason is not repeated on every line, which would overflow the panel",
                   Count(block, "ApplyThrowToLaunch") == 1 && MaxLine(block) <= 100);
+        }
+
+        /// <summary>
+        /// The throw source switched back to IN GAME CONTROLS while a throw was armed - the
+        /// person pressed Ctrl+F12 between a throw arriving and the next swing. The panel says
+        /// whose controls are throwing, and stops pointing at values the disc did not take.
+        /// </summary>
+        private static void SwitchedBackToTheGamesControls()
+        {
+            var t = ThrowRecord.FromJson(
+                "{\"id\":\"91\",\"throwTime\":1763000000000,\"throw_type\":\"drive\",\"speedMph\":58.3,\"spinRpm\":-1120," +
+                "\"hyzerAngle\":10,\"noseAngle\":4,\"launchAngle\":7}");
+            TechDiscThrowState.Register(t, null);
+            Written.Clear();
+            TechDiscThrowState.ApplyInputs(t, false, false, false, Writer);
+            Check("while the source is the Tech Disc, the armed values are on the disc",
+                  Written.Count == 5);
+
+            // What the source switch and LaunchTuner do on the next swing.
+            LaunchOverride.Clear();
+            Written.Clear();
+            TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenSource);
+            var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
+
+            Check("the panel says the game's own controls throw",
+                  Has(block, "read, not written: the throw source is the game's controls"));
+            Check("and still names the throw the link brought back",
+                  Has(block, "speed 58.3 mph") && Has(block, "hyzer 10.0 deg"));
+            Check("but nothing claims the numbers reached the disc",
+                  !Has(block, "on the disc's launch values") && !Has(block, "the disc's release speed"));
+            Check("said once, so the block stays inside its rect",
+                  Count(block, "the throw source is the game's controls") == 1 && MaxLine(block) <= 100);
+        }
+
+        /// <summary>
+        /// A throw outside TechDisc.RecentWindowSec: the link shows it and arms nothing. This
+        /// is the "replaying my last throw" case - a throw from the account's history must
+        /// not become the launch state of the disc you are about to throw.
+        /// </summary>
+        private static void LateThrowArmsNothing()
+        {
+            var t = ThrowRecord.FromJson(
+                "{\"id\":\"77\",\"throwTime\":1763000000000,\"speedMph\":58.3,\"spinRpm\":-1120," +
+                "\"hyzerAngle\":10,\"noseAngle\":4,\"launchAngle\":7}");
+            TechDiscThrowState.Register(t, null);
+            TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenStale);
+            Written.Clear();
+            var block = TechDiscThrowState.PanelBlock(true, "2 h", false);
+
+            Check("a late throw is shown, so the link says what arrived", Has(block, "TECH DISC THROW 77, 2 h ago"));
+            Check("and says nothing is armed for this lie",
+                  Has(block, "read, not written: outside the recent window"));
+            Check("so no line claims a number went onto the disc", !Has(block, "the disc's release speed"));
+            Check("every input line says the game's own value throws",
+                  Count(block, "not written, the game's own value throws") == 5);
+            Check("and the reason is said once, so the block stays inside its rect",
+                  Count(block, "recent window") == 1 && MaxLine(block) <= 100);
+        }
+
+        /// <summary>
+        /// The game threw a putt after a throw was armed: the numbers are dropped, and the
+        /// panel must stop pointing at values the disc did not take.
+        /// </summary>
+        private static void PuttDropsWhatWasArmed()
+        {
+            var t = ThrowRecord.FromJson(
+                "{\"id\":\"78\",\"throwTime\":1763000000000,\"throw_type\":\"drive\",\"speedMph\":58.3,\"spinRpm\":-1120," +
+                "\"hyzerAngle\":10,\"noseAngle\":4,\"launchAngle\":8}");
+            TechDiscThrowState.Register(t, null);
+            Written.Clear();
+            TechDiscThrowState.ApplyInputs(t, false, false, false, Writer);
+            Check("the throw's numbers are on the override before the disc leaves",
+                  Written.Count == 5 && Has(TechDiscThrowState.PanelBlock(true, "4 s", false),
+                                            "on the disc's launch values now"));
+
+            // What LaunchTuner does on a putt: clear the armed values, mark why.
+            LaunchOverride.Clear();
+            Written.Clear();
+            TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenPutt);
+            var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
+
+            Check("the panel says the game threw the putt",
+                  Has(block, "read, not written: the game threw a putt"));
+            Check("the numbers the Tech Disc reported are still shown",
+                  Has(block, "speed 58.3 mph") && Has(block, "hyzer 10.0 deg"));
+            Check("but nothing any longer says they reached the disc",
+                  !Has(block, "the disc's release speed") && !Has(block, "on the disc's launch values"));
+            Check("and the drop leaves no armed value behind", LaunchOverride.SpeedMph == LaunchOverride.Unset);
+            Check("and the block still fits the panel's rect", MaxLine(block) <= 100);
         }
 
         // ---- the states around a throw -------------------------------------------------
@@ -267,22 +367,19 @@ namespace TechDiscPanelCheck
                 "{\"id\":\"1795136250\",\"throwTime\":1763000000000,\"speedMph\":55,\"spinRpm\":-1000," +
                 "\"hyzerAngle\":12,\"noseAngle\":5,\"launchAngle\":8,\"primaryType\":\"RHBH\"," +
                 "\"secondaryType\":\"Hyzer\"}");
-            TechDiscThrowState.Register(t, false, null);
+            TechDiscThrowState.Register(t, null);
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
             Check("the header names the throw and its age", Has(block, "TECH DISC THROW 1795136250, 4 s ago"));
             Check("the header names the throw type", Has(block, "(RHBH / Hyzer)"));
-
-            TechDiscThrowState.Register(t, true, null);
-            Check("a debug-loaded throw is labelled as not the play path",
-                  Has(TechDiscThrowState.PanelBlock(true, "4 s", false), "[debug: your latest, not this round]"));
-            Check("even with that label the block stays inside the panel's width",
-                  MaxLine(TechDiscThrowState.PanelBlock(true, "4 s", false)) <= 100);
+            Check("no debug or history label is on it: the only throw the panel can show is one the link waited for",
+                  !Has(block, "[debug"));
+            Check("and the block stays inside the panel's width", MaxLine(block) <= 100);
         }
 
         private static void DiscAndWobble(string body)
         {
             var t = ThrowRecord.FromJson(body);
-            TechDiscThrowState.Register(t, false, "Explorer (Innova Star) 12.5/6/-1.5/175");
+            TechDiscThrowState.Register(t, "Explorer (Innova Star) 12.5/6/-1.5/175");
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
             Check("the disc the throw was made with is named",
                   Has(block, "disc thrown: Explorer (Innova Star) 12.5/6/-1.5/175 - the game flies its own disc"));
@@ -293,7 +390,7 @@ namespace TechDiscPanelCheck
             var noExtras = ThrowRecord.FromJson(
                 "{\"id\":\"8\",\"throwTime\":1763000000000,\"speedMph\":55,\"spinRpm\":-1000," +
                 "\"hyzerAngle\":12,\"noseAngle\":5,\"launchAngle\":8}");
-            TechDiscThrowState.Register(noExtras, false, null);
+            TechDiscThrowState.Register(noExtras, null);
             var b2 = TechDiscThrowState.PanelBlock(true, "4 s", false);
             Check("no disc line when nothing is known about the disc", !Has(b2, "disc thrown:"));
             Check("no wobble line when the throw did not report one", !Has(b2, "wobble "));
@@ -304,7 +401,7 @@ namespace TechDiscPanelCheck
             var t = ThrowRecord.FromJson(
                 "{\"id\":\"9\",\"throwTime\":1763000000000,\"speedMph\":55,\"spinRpm\":-1000," +
                 "\"hyzerAngle\":12,\"noseAngle\":5,\"launchAngle\":8}");
-            TechDiscThrowState.Register(t, false, null);
+            TechDiscThrowState.Register(t, null);
             TechDiscThrowState.ApplyInputs(t, false, false, false, Writer);
             Check("registered numbers show before any disc has flown",
                   Has(TechDiscThrowState.PanelBlock(true, "4 s", false),
@@ -320,11 +417,11 @@ namespace TechDiscPanelCheck
                 "{\"id\":\"10\",\"throwTime\":1763000000000,\"speedMph\":55,\"spinRpm\":-1000," +
                 "\"hyzerAngle\":12,\"noseAngle\":5,\"launchAngle\":8,\"wobble\":2.5," +
                 "\"discPresetId\":\"a\",\"primaryType\":\"RHBH\",\"secondaryType\":\"Hyzer\"}");
-            TechDiscThrowState.Register(full, false, "Force (Discraft Star) 12/5/-1/175");
+            TechDiscThrowState.Register(full, "Force (Discraft Star) 12/5/-1/175");
             TechDiscThrowState.ApplyInputs(full, false, false, false, Writer);
 
             var next = ThrowRecord.FromJson("{\"id\":\"11\",\"throwTime\":1763000000001,\"speedMph\":45}");
-            TechDiscThrowState.Register(next, false, null);
+            TechDiscThrowState.Register(next, null);
             var block = TechDiscThrowState.PanelBlock(true, "1 s", false);
 
             Check("the newer throw replaces the older one's id", Has(block, "TECH DISC THROW 11, 1 s ago"));
@@ -349,11 +446,93 @@ namespace TechDiscPanelCheck
             var t = ThrowRecord.FromJson(
                 "{\"id\":\"12\",\"throwTime\":1763000000000,\"speedMph\":53.4,\"spinRpm\":-972.1," +
                 "\"hyzerAngle\":13.8,\"noseAngle\":6.6,\"launchAngle\":9.2}");
-            TechDiscThrowState.Register(t, false, null);
+            TechDiscThrowState.Register(t, null);
             TechDiscThrowState.ApplyInputs(t, false, false, false, Writer);
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
             Check("numbers keep the decimal point, whatever the machine's culture is",
                   Has(block, "53.4") && !Has(block, "53,4") && !Has(block, "972,1"));
+        }
+
+        // ---- whether the mod touches the throw at all -----------------------------------
+
+        /// <summary>
+        /// The rule that decides whether the launch override is written: the throw source.
+        /// A person playing with the mouse or gamepad - IN GAME CONTROLS - gets the game's own
+        /// throw whatever the config file holds, which is what a stale test config used to
+        /// break.
+        /// </summary>
+        private static void TheThrowSourceDecidesWhetherTheModWrites()
+        {
+            LaunchOverride.Clear();
+            Check("with the source on the game's controls and the override off, nothing is written",
+                  !LaunchOverride.Writes(false, false, false, false, false));
+            Check("and the override being on - a config file a test run left behind - does not change that",
+                  !LaunchOverride.Writes(false, false, true, false, false));
+            Check("an armed Tech Disc throw does not change it either",
+                  armed(() => LaunchOverride.Writes(false, false, true, false, false)) == false);
+            Check("the harness switch is the only way to write with the source off",
+                  LaunchOverride.Writes(false, true, true, false, false));
+            Check("and even it writes nothing while the override is off",
+                  !LaunchOverride.Writes(false, true, false, false, false));
+            Check("with the Tech Disc as the source, the override applies",
+                  LaunchOverride.Writes(true, false, true, false, false));
+            Check("and a throw that armed its own numbers applies even with Launch.Enabled off",
+                  armed(() => LaunchOverride.Writes(true, false, false, false, false)) == true);
+            Check("clearing the armed throw takes it off the disc",
+                  !LaunchOverride.Writes(true, false, false, false, false));
+        }
+
+        private static void APuttIsTheGamesOwnThrow()
+        {
+            LaunchOverride.Clear();
+            Check("a swing the game is putting with is left to the game",
+                  LaunchOverride.LeftToTheGame(true, false));
+            Check("a drive swing is not", !LaunchOverride.LeftToTheGame(false, false));
+            Check("and a Tech Disc putt thrown on the game's putt swing keeps its own numbers",
+                  !LaunchOverride.LeftToTheGame(true, true));
+            Check("so a drive's numbers cannot be written on a putt",
+                  !LaunchOverride.Writes(true, false, true, true, false));
+            Check("even when a drive armed them",
+                  armed(() => LaunchOverride.Writes(true, false, false, true, false)) == false);
+            Check("and a putt's numbers go onto a putt swing",
+                  armed(() => LaunchOverride.Writes(true, false, false, true, true)) == true);
+        }
+
+        /// <summary>
+        /// Which value goes onto the disc when both a Tech Disc throw and the config file hold
+        /// one. The throw wins; a value neither holds stays unset, which means the game's own.
+        /// </summary>
+        private static void ArmedValueBeatsTheConfig()
+        {
+            LaunchOverride.Clear();
+            Check("nothing armed: the config value is what throws",
+                  LaunchOverride.Effective(LaunchOverride.Unset, 55f) == 55f);
+            Check("neither holds one: the game's own value throws",
+                  LaunchOverride.Effective(LaunchOverride.Unset, LaunchOverride.Unset) == LaunchOverride.Unset);
+
+            LaunchOverride.Arm("speedMph", 53.4f);
+            Check("armed: the throw's speed wins over the config's",
+                  LaunchOverride.Effective(LaunchOverride.SpeedMph, 55f) == 53.4f);
+            Check("a value the throw did not report is still the config's or the game's",
+                  LaunchOverride.Effective(LaunchOverride.NoseAngle, 6f) == 6f);
+            LaunchOverride.Clear();
+            LaunchOverride.Arm("wobble", 2.2f);
+            Check("wobble has no game field, so it arms nothing", !LaunchOverride.Armed);
+            LaunchOverride.Clear();
+            Check("and after clearing, the config value is what throws again",
+                  LaunchOverride.Effective(LaunchOverride.SpeedMph, 55f) == 55f);
+        }
+
+        /// <summary>Run an action with a throw armed on the override, then clear it, so the
+        /// static state does not leak into the checks around it.</summary>
+        private static T armed<T>(Func<T> f)
+        {
+            LaunchOverride.Clear();
+            LaunchOverride.Arm("speedMph", 53.4f);
+            LaunchOverride.ThrowId = "1795136250";
+            var r = f();
+            LaunchOverride.Clear();
+            return r;
         }
 
         // ---- harness --------------------------------------------------------------------

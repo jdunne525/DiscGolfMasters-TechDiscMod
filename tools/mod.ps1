@@ -10,6 +10,9 @@
 #   tools\mod.cmd uninstall           delete those two files again (nothing else is deleted)
 #   tools\mod.cmd techdisc-off        mod stays in, but throws come from the game's controls
 #   tools\mod.cmd techdisc-on         and back to the Tech Disc, without relaunching twice
+#   tools\mod.cmd play-normal         the plugin's config back to the game's own play: the
+#                                     source off, the launch override off, the harness keys
+#                                     off. What a test run left in the file goes with it.
 #
 # Two switches, in the order they matter:
 #   1. doorstop_config.ini in the game folder: does BepInEx load at all?  enable/disable.
@@ -37,7 +40,7 @@
 #   powershell -File tools\mod.ps1 -Action enable -Build
 
 param(
-    [ValidateSet('status', 'install', 'uninstall', 'enable', 'disable', 'techdisc-on', 'techdisc-off')]
+    [ValidateSet('status', 'install', 'uninstall', 'enable', 'disable', 'techdisc-on', 'techdisc-off', 'play-normal')]
     [string]$Action = 'status',
     [string]$GameDir = '',
     [string]$RepoDir = (Split-Path -Parent $PSScriptRoot),
@@ -118,6 +121,41 @@ function Set-TechDiscConfig([string]$on) {
     Set-Content -Path $pluginCfg -Value $t -Encoding ASCII
 }
 
+# What the plugin's config holds for the launch override and the harness keys. BepInEx saves
+# the file when something changes in game, so a test run can leave the override on, a drive's
+# numbers in the value keys and the menu driver allowed - all three are play changes, and the
+# person who only wants to play should be able to see and undo that in one line.
+function Plugin-Config-Notes {
+    if (-not (Test-Path $pluginCfg)) { return @() }
+    $t = Get-Content $pluginCfg -Raw
+    $notes = @()
+    if ($t -match '(?ms)\[Launch\].*?^\s*Enabled\s*=\s*(\w+)') {
+        if ($Matches[1] -eq 'true') { $notes += 'Launch.Enabled is ON (the launch override is armed at launch)' }
+    }
+    $sentinel = '-3.4028235E+38'
+    foreach ($k in @('SpeedMph', 'HyzerAngleDeg', 'NoseAngleDeg', 'LaunchAngleDeg', 'SpinRpm', 'OffAxisTorque')) {
+        if ($t -match ("(?ms)\[Launch\].*?^\s*" + $k + '\s*=\s*([^\r\n]+)')) {
+            $v = $Matches[1].Trim()
+            if ($v -ne $sentinel) { $notes += "Launch.$k is $v, not the game's own value" }
+        }
+    }
+    if ($t -match '(?ms)\[Launch\].*?^\s*SpeedScale\s*=\s*([^\r\n]+)') {
+        if ($Matches[1].Trim() -notmatch '^1(\.0+)?$') { $notes += "Launch.SpeedScale is $($Matches[1].Trim())" }
+    }
+    if ($t -match '(?ms)\[Debug\].*?^\s*EnableUIDriver\s*=\s*(\w+)') {
+        if ($Matches[1] -eq 'true') { $notes += "Debug.EnableUIDriver is ON (F12 drives the game's menus: a harness feature)" }
+    }
+    if ($t -match '(?ms)\[Debug\].*?^\s*LaunchOverrideInGameControls\s*=\s*(\w+)') {
+        if ($Matches[1] -eq 'true') { $notes += "Debug.LaunchOverrideInGameControls is ON (the override applies with the source on the game's controls)" }
+    }
+    if ($t -match '(?ms)\[TechDisc\].*?^\s*BaseUrl\s*=\s*([^\r\n]+)') {
+        if ($Matches[1].Trim() -ne 'https://api.techdisc.com') {
+            $notes += "TechDisc.BaseUrl is $($Matches[1].Trim()) - not the real service (a stub a test run left?)"
+        }
+    }
+    return $notes
+}
+
 # ---- actions -------------------------------------------------------------------------
 
 if ($Build) {
@@ -184,6 +222,30 @@ switch ($Action) {
         Set-TechDiscConfig 'false'
         Write-Host "throw source: IN GAME CONTROLS, from the next launch. $(if ((Enabled-State) -eq 'true') { 'The mod is still loaded (its status panel still shows on screen): tools\mod.cmd disable takes it out.' } else { 'The mod is not loaded anyway.' })"
         Write-Host '  Ctrl+F12 in game switches back to the Tech Disc.'
+        $notes = Plugin-Config-Notes
+        if ($notes.Count -gt 0) {
+            Write-Host '  the plugin config still holds play changes a test run left behind:'
+            foreach ($n in $notes) { Write-Host "    - $n" }
+            Write-Host "  tools\mod.cmd play-normal puts that file back to the game's own play."
+        }
+    }
+
+    'play-normal' {
+        $template = Join-Path $PSScriptRoot 'normal-play.cfg'
+        if (-not (Test-Path $template)) { throw "no normal-play template at $template" }
+        if (-not (Test-Path $pluginCfg)) {
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $pluginCfg) | Out-Null
+        }
+        Copy-Item -Path $template -Destination $pluginCfg -Force
+        Write-Host "the plugin's config is the normal-play one: $pluginCfg"
+        Write-Host '  throw source IN GAME CONTROLS, the launch override off, every Launch value unset,'
+        Write-Host '  the menu driver and the other harness keys off, the API at its real address.'
+        Write-Host "  a putt swing takes only a putt's numbers, whatever those keys say."
+        Write-Host "  $(if ((Enabled-State) -eq 'true') { 'The mod is still loaded, so its status panel shows on screen (it says IN GAME CONTROLS). tools\mod.cmd disable takes the mod out altogether, and the game then starts exactly as shipped.' } else { 'The mod is not loaded: the game starts exactly as shipped.' })"
+        Write-Host "  The play token is untouched: it lives with the game's own data, not in this file."
+        Write-Host '  tools\mod.cmd techdisc-on brings the Tech Disc source back.'
+        $notes = Plugin-Config-Notes
+        if ($notes.Count -gt 0) { Write-Host '  still holding something:'; foreach ($n in $notes) { Write-Host "    - $n" } }
     }
 
     'status' {
@@ -206,7 +268,13 @@ switch ($Action) {
         Write-Host "log:    $log $(if (Test-Path $log) { '' } else { '(none yet)' })"
         $t = TechDisc-ConfigState
         Write-Host "throw source at the next launch: $(if ($t -eq 'true') { 'TECH DISC' } elseif ($t -eq 'false') { 'IN GAME CONTROLS' } else { 'IN GAME CONTROLS (no config file yet - the plugin writes its defaults on the first launch)' })$(if ((Enabled-State) -ne 'true') { ', and the mod is not loaded at all' } else { '' })"
-        Write-Host '  tools\mod.cmd techdisc-on | techdisc-off changes it, or Ctrl+F12 in game'
+        Write-Host "  tools\mod.cmd techdisc-on | techdisc-off changes it, or Ctrl+F12 in game"
+        $notes = Plugin-Config-Notes
+        if ($notes.Count -gt 0) {
+            Write-Host '  the plugin config holds play changes beyond that switch:'
+            foreach ($n in $notes) { Write-Host "    - $n" }
+            Write-Host "  tools\mod.cmd play-normal puts that file back to the game's own play"
+        }
         # Unity's persistentDataPath: LocalLow is the sibling of Local, not under it,
         # so this comes from %APPDATA%'s parent - the same rule tools\techdisc-token.ps1 uses.
         $appData = Split-Path -Parent $env:APPDATA.TrimEnd('\')

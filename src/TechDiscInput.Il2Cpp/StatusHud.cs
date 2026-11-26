@@ -62,6 +62,10 @@ namespace TechDiscInput
         // Handed to the HUD by TechDiscInputPlugin.Load. It reads them; it never writes.
         internal static ConfigEntry<bool> TechOn;
         internal static ConfigEntry<bool> LaunchOn;
+        /// Debug.LaunchOverrideInGameControls: the harness's permission to write while the
+        /// source is IN GAME CONTROLS. It only moves what the gauge may say is armed; with it
+        /// off and the source on the game's controls, nothing is armed and nothing is written.
+        internal static ConfigEntry<bool> HarnessLaunch;
         internal static ConfigEntry<bool> ShowHud;
         internal static ConfigEntry<float> TechLaunchDeg;
         internal static ConfigEntry<bool> KeepCourseAngle;
@@ -232,15 +236,24 @@ namespace TechDiscInput
         }
 
         /// <summary>
-        /// The Tech Disc launch angle sitting on the override now: the value the link wrote,
-        /// or the one in the config file. NaN when nothing is armed, which the HUD prints as
-        /// "not armed" rather than as 0, because 0 is a real angle someone could throw.
+        /// The launch angle sitting on the override now: what a Tech Disc throw armed (in
+        /// memory, for the disc that flies with it), or the config value a harness run set.
+        /// NaN when nothing is armed - which the HUD prints as "not armed" rather than as 0,
+        /// because 0 is a real angle someone could throw. With the throw source on IN GAME
+        /// CONTROLS nothing is ever armed here, which is the panel saying the game throws its
+        /// own angle.
         /// </summary>
         private static float ArmedTechDeg()
         {
-            var on = (TechOn != null && TechOn.Value) || (LaunchOn != null && LaunchOn.Value);
-            if (!on || TechLaunchDeg == null || TechLaunchDeg.Value == float.MinValue) return float.NaN;
-            return TechLaunchDeg.Value;
+            var techOn = TechOn != null && TechOn.Value;
+            var harness = HarnessLaunch != null && HarnessLaunch.Value;
+            var tuneOn = LaunchOn != null && LaunchOn.Value;
+            // The two putt arguments are false: the gauge says what a throw would go to, and
+            // whether the next swing is a putt is only known when the disc leaves.
+            if (!LaunchOverride.Writes(techOn, harness, tuneOn, false, false)) return float.NaN;
+            var deg = LaunchOverride.Effective(LaunchOverride.LaunchAngle,
+                                               tuneOn && TechLaunchDeg != null ? TechLaunchDeg.Value : LaunchOverride.Unset);
+            return deg == LaunchOverride.Unset ? float.NaN : deg;
         }
 
         /// <summary>

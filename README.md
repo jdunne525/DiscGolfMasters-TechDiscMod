@@ -30,7 +30,7 @@ and a scripted throw releases a disc there with the launch override applied.
 | `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, and `StatusHud`, the on-screen panel that says which source is throwing, shows the launch angle against 0 and lists that throw's inputs |
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id, and the documented new-throw wait loop. It compiles the plugin's `MiniJson.cs`, `ServerClock.cs`, `TechDiscTokenStore.cs` and `TechDiscPayload.cs`, so what it tests is what the game runs |
 | `src/TechDiscInput/` | The plugin for the **Mono demo**: same idea, BepInEx 5, reflection into the game's `Managed/*.dll` |
-| `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `techdisc-on`, `techdisc-off`, `status`. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
+| `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `techdisc-on`, `techdisc-off`, `play-normal`, `status`. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
 | `src/TechDiscModGui/`, `tools/mod-gui.cmd` | The same switches in a window instead of a prompt: install, on/off, uninstall, the throw source, the API key, the log. "The control panel" below. It runs the `tools\*.ps1` above rather than re-implementing them, and it reads and writes the play token through `TechDiscTokenStore` - the plugin's own file, compiled in here as `src/TechDiscReader` compiles it |
 | `tools/gen-proxies.ps1` | Generate Il2CppInterop proxy assemblies from an IL2CPP install (compile-time types) |
 | `tools/build-deploy-il2cpp.ps1` | Fetch + stage the BepInEx 6 Unity.IL2CPP deploy folder, build and stage the IL2CPP plugin |
@@ -60,7 +60,22 @@ tools\mod.cmd uninstall   :: or remove the two files entirely
 
 `tools\mod.cmd status` answers "what is where, and which of the two is throwing next time I
 launch?" — the game folder, whether BepInEx will load, which plugin dll and when it was
-built, where the log is, whether a play token is present, and the throw source at launch.
+built, where the log is, whether a play token is present, and the throw source at launch. It
+also lists any play change the plugin's config file still holds — a launch override left on,
+a drive's numbers in a `Launch.*` key, the menu driver allowed — because BepInEx saves that
+file and a test run's values survive it.
+
+### Playing with the mouse or gamepad
+
+`tools\mod.cmd techdisc-off` (or `Ctrl+F12` in play) leaves the mod loaded but throws come
+from the game's own controls, and then **the mod writes nothing on a throw**: your swing,
+and the game's own speed, spin, hyzer, nose and angle, whatever the config file holds. A
+putt is the game's own throw in either source — a drive's numbers are never put on a putt
+swing, so putting cannot be made to fly like a drive. `tools\mod.cmd play-normal` puts the
+plugin's config file back to that play state in one command (`tools/normal-play.cfg` is the
+file it copies), and the play token is deliberately not in it.
+
+What the game ships is `tools\mod.cmd disable`: BepInEx does not load at all.
 
 ## The control panel: the same switches in a window
 
@@ -129,6 +144,13 @@ launch: mph=53.5 rpm=972.1 hyzer=13.8 nose=6.6 elev=9.1 ... source=techdisc thro
 launch: mph=53.1 rpm=1079.3 hyzer=0.0 nose=0.0 elev=5.3 ... source=game controls
 ```
 
+With the source on the game's own controls the panel and the log say the same thing twice:
+the gauge line reads `tech disc not armed -> throwing at the game's own angle` and the line
+under it is `the mod changes nothing: your swing gives the game its own speed, spin, hyzer,
+nose and angle`. Measured from Canon Park 1's tee with that source, after a test run's config
+file had been cleared with `tools\mod.cmd play-normal`: `mph=53.1 rpm=1079.3 hyzer=0.0
+nose=0.0 elev=4.8`, 275.0 ft, 38.6 ft left of the aim line — the game's own throw.
+
 With `TechDisc.Enabled` on and the token stored, a round plays like this: you throw your
 Tech Disc, the mod reads that throw from the API within a second or two, and the disc in
 the game releases with your speed, spin, hyzer, nose angle and launch angle
@@ -183,11 +205,15 @@ be new, is [plans/techdisc-api-v2.md](plans/techdisc-api-v2.md).
 
 **Only throws that arrive while you play are thrown.** The shipping path is the long-poll
 `GET /v2/throws/latest/wait`, armed with a server-time cursor, and `RecentWindowSec` (120 s
-against Tech Disc's clock) says whether a throw is yours-now or history. Throws already in
-the account's history are not replayed into the game; `Debug.LoadLatestThrowOnConnect` is
-the one exception, a harness switch that reads `GET /v2/throws/latest` once so a past
-throw's four numbers can be thrown once and measured. It is off by default and the log says
-"debug, not the play path" whenever it is the source.
+against Tech Disc's clock) says whether a throw is yours-now or history. Nothing reads the
+account's history into the game: a throw outside that window is shown on the panel and never
+armed, and the one harness switch that used to `GET /v2/throws/latest` on connect
+(`Debug.LoadLatestThrowOnConnect`) is gone. A throw's four numbers are held in memory
+(`LaunchOverride`) for the one disc that flies with them and are dropped when it does — they
+are never written to the `Launch.*` config entries, which BepInEx saves, so no past throw
+survives into the next session. Measured: a stub throw armed `mph=58.3 rpm=1120.0
+hyzer=10.0 nose=4.0 elev=6.7` and flew 271.9 ft; the very next swing, nothing armed, flew
+`mph=53.1 rpm=1079.3 ... source=game controls` at 181.0 ft.
 
 ### The launch angle: added to the game's, on a 0-degree base
 

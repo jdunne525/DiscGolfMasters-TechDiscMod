@@ -69,9 +69,6 @@ namespace TechDiscInput
         internal static string ThrowId;
         internal static long ThrowTimeMs;
         internal static bool HasTime;
-        /// Read with GET /v2/throws/latest under Debug.LoadLatestThrowOnConnect - a throw from
-        /// the account's history, not one made while playing. The panel says so on its own line.
-        internal static bool DebugPath;
         /// The API's low-speed rule: under 10 mph it sends an attempt with speed only.
         internal static bool LowSpeed;
         internal static double? LowSpeedMph;
@@ -81,6 +78,9 @@ namespace TechDiscInput
         internal static string WhyNotWritten;
         /// primaryType / secondaryType, e.g. "RHBH / Hyzer".
         internal static string ThrowType;
+        /// Whether the throw the Tech Disc reported is a putt. A putt swing takes a putt's
+        /// numbers and refuses a drive's, and this is what tells the two apart at the release.
+        internal static bool IsPutt;
         /// The disc the throw was made with, named from the account's presets when they were read.
         internal static string Disc;
         /// Wobble arrives with every throw; the game's off-axis torque is left to the game, so
@@ -89,12 +89,12 @@ namespace TechDiscInput
         internal static readonly List<Input> Inputs = new List<Input>();
 
         /// <summary>
-        /// Take the throw as the API sent it. Called once per throw the link handles - the
-        /// play path and the harness's debug read alike - before anything is written.
+        /// Take the throw as the API sent it. Called once per throw the link handles, before
+        /// anything is written.
         /// <paramref name="disc"/> is the disc the throw was made with, named by the link
         /// from the account's presets; it may be null when nothing is known.
         /// </summary>
-        internal static void Register(ThrowRecord t, bool debugPath, string disc)
+        internal static void Register(ThrowRecord t, string disc)
         {
             Clear();
             if (t == null) return;
@@ -103,12 +103,12 @@ namespace TechDiscInput
             ThrowId = t.Id;
             HasTime = t.HasThrowTime;
             ThrowTimeMs = t.ThrowTimeMs;
-            DebugPath = debugPath;
             LowSpeed = t.IsLowSpeed;
             LowSpeedMph = t.SpeedMph;
             WobbleDeg = t.WobbleDeg;
             Disc = disc;
             ThrowType = TypeOf(t);
+            IsPutt = string.Equals(t.PrimaryType, "putt", StringComparison.OrdinalIgnoreCase);
 
             Inputs.Add(new Input
             {
@@ -207,14 +207,35 @@ namespace TechDiscInput
         /// it read the one string, and so a line stays short enough for the panel's width.
         internal const string NotWrittenSwitch =
             "TechDisc.ApplyThrowToLaunch is off: the game's own values throw";
+        /// The throw source is IN GAME CONTROLS: the mod writes nothing on a throw made with
+        /// the game's own controls, so a throw the link brought back is read, not thrown.
+        internal const string NotWrittenSource =
+            "the throw source is the game's controls: the mod writes nothing";
         internal const string NotWrittenLowSpeed =
             "below 10 mph: an attempt with its speed only, nothing to put on the disc";
+        /// A throw older than TechDisc.RecentWindowSec: it arrived late, it is not a throw
+        /// made at this lie, and its numbers are never armed for one.
+        internal const string NotWrittenStale =
+            "outside the recent window: a throw that arrived late, nothing armed";
+        /// The game threw a putt and the Tech Disc's throw is a drive: a drive's numbers are
+        /// not put on a putt. A Tech Disc putt keeps its own numbers, so this is only said
+        /// when what was armed is a drive.
+        internal const string NotWrittenPutt =
+            "the game threw a putt: a drive's numbers were dropped";
 
         /// <summary>Say why the reported numbers did not reach the disc.</summary>
         internal static void MarkNotWritten(string why)
         {
             WrittenToDisc = false;
             WhyNotWritten = why;
+            // Numbers that were armed and are then dropped - a putt took the disc, a throw
+            // arrived outside the recent window - must not keep showing an arrow to a value
+            // the disc did not take. The reported value stays; what went onto the disc does not.
+            foreach (var i in Inputs)
+            {
+                i.Written = null;
+                i.Note = null;
+            }
         }
 
         /// <summary>Drop it: the panel goes back to "no throw from Tech Disc yet".</summary>
@@ -224,12 +245,12 @@ namespace TechDiscInput
             ThrowId = null;
             ThrowTimeMs = 0;
             HasTime = false;
-            DebugPath = false;
             LowSpeed = false;
             LowSpeedMph = null;
             WrittenToDisc = false;
             WhyNotWritten = null;
             ThrowType = null;
+            IsPutt = false;
             Disc = null;
             WobbleDeg = null;
             Inputs.Clear();
@@ -278,7 +299,6 @@ namespace TechDiscInput
             sb.Append("\nTECH DISC THROW ").Append(ThrowId ?? "?");
             if (!string.IsNullOrEmpty(ageText)) sb.Append(", ").Append(ageText).Append(" ago");
             if (!string.IsNullOrEmpty(ThrowType)) sb.Append("  (").Append(ThrowType).Append(")");
-            if (DebugPath) sb.Append("  [debug: your latest, not this round]");
 
             sb.Append('\n');
             if (LowSpeed)

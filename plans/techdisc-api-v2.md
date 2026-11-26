@@ -223,8 +223,8 @@ variable, then the file.
   returns the same throw by id. That throw is 6 days old, so the recency rule correctly
   calls it not-recent and the shipping path does not throw it.
 * **That throw thrown once in the shipped game, and measured** (`_sandbox\run-real.sh`,
-  scratch; `Debug.LoadLatestThrowOnConnect = true`, which is the harness-only read above and
-  is off for play). Canon Park 1, tee, same disc: the game's own controls give
+  scratch; `Debug.LoadLatestThrowOnConnect = true`, which was the harness-only read above).
+  Canon Park 1, tee, same disc: the game's own controls give
   `mph=53.1 rpm=1079.3 hyzer=0.0 nose=0.0 elev=5.3` and land 272-273 ft; the Tech Disc
   throw gives `launch override: nose->6.6 hyzer->13.8 elev->9.1 (game -0.2 + tech 9.2),
   course tilt 5.3 dropped mph->53.5 rpm->972.1 [source: techdisc throw 1795136250]` and
@@ -232,6 +232,14 @@ variable, then the file.
   shorter flight — and the drift is to the left, which is what an RHBH hyzer does, so
   `InvertHyzer` and `InvertSpin` stay off. The throw's raw API body lands in the plugin's
   throw log with the server's timestamp on it.
+  **That switch is gone** (task `p1hA30CiE0P9`): reading the account's history into the game
+  is how a past throw's speed ended up on a putt made with the mouse, and nothing in play
+  needs it. The same measurement is now made without a history read — take the throw's four
+  numbers from `tools\reader.cmd`, put them in the plugin config's `Launch.*` keys with
+  `Launch.Enabled = true` and `Debug.LaunchOverrideInGameControls = true` (the harness key
+  that lets the config apply while the throw source is IN GAME CONTROLS), and throw; or serve
+  the throw from `tools\techdisc-stub.py` on the shipping wait path, which is what the
+  current runs do.
 * **A throw arriving while playing, released by itself**: with the stub serving the shipping
   wait path and `AutoThrow = true`, an arrival at `age 0.16 s` armed the override and
   released the disc with no key press — `launch: mph=58.3 rpm=1120.0 hyzer=10.0 nose=4.0

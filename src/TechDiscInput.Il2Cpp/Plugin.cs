@@ -61,9 +61,15 @@
 // Which source throws is one switch: TechDisc.Enabled (Ctrl+F12 in play). On, the disc
 // leaves with the Tech Disc's numbers - and with TechDisc.AutoThrow the arrival of a
 // throw releases it, so you throw your Tech Disc and the game throws the disc. Off, the
-// game's own controls rule and the mod writes nothing. StatusHud names the source on
-// screen, and says the launch angle against a 0-degree tick, so which is in use and what
-// angle the disc will leave at are both visible while you play.
+// game's own controls rule and the mod writes nothing: LaunchOverride.Writes is the one
+// rule that says so, and it is the reason a config file a test run left behind cannot
+// change a throw someone is making by hand. Debug.LaunchOverrideInGameControls is the
+// harness's exception, for the calibration runs that measure the four values with the
+// link off. A swing the game is putting with takes only a putt's numbers in either state -
+// a drive's numbers cannot describe a 20-foot touch, and writing them was what made
+// putting broken. StatusHud names the source on screen, and says the launch angle against
+// a 0-degree tick, so which is in use and what angle the disc will leave at are both
+// visible in play.
 //
 // The launch angle is added to the game's, not swapped for it: Launch.LaunchAngleMode =
 // Add puts the game's aim angle and the Tech Disc's launchAngle together, and the game's
@@ -146,24 +152,12 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> _techLogThrows;
         internal static ConfigEntry<string> _techThrowLog;
         internal static ConfigEntry<bool> _techAutoThrow;
-        internal static ConfigEntry<bool> _debugLoadLatest;
+        internal static ConfigEntry<bool> _harnessLaunch;
 
-        /// <summary>
-        /// The launch entries the TechDisc link writes when it puts a throw's numbers on the
-        /// disc, so the two writers share one seam (the LaunchTuner prefix) rather than
-        /// inventing a second path into the game.
-        /// </summary>
-        internal class LaunchOverrides
-        {
-            internal ConfigEntry<bool> Enabled;
-            internal ConfigEntry<float> SpeedMph;
-            internal ConfigEntry<float> HyzerDeg;
-            internal ConfigEntry<float> NoseDeg;
-            internal ConfigEntry<float> LaunchDeg;
-            internal ConfigEntry<float> SpinRpm;
-        }
-
-        internal static LaunchOverrides LaunchValues;
+        // A Tech Disc throw's numbers go onto LaunchOverride (memory, for the one disc that
+        // flies with them), not onto the Launch.* config entries: BepInEx saves those, so a
+        // throw written there outlived the session and threw every later disc - including
+        // every putt - at that throw's speed.
 
         public override void Load()
         {
@@ -216,8 +210,8 @@ namespace TechDiscInput
                 "Write a received throw's numbers onto the launch override, switching Launch.Enabled on to use them. On by default: with the link on, that is what makes a Tech Disc throw fly as it was thrown. Turn it off to watch the numbers arrive without the game changing.");
             _techAutoThrow = Config.Bind("TechDisc", "AutoThrow", true,
                 "Release the disc in the game when a throw arrives from TechDisc: you throw the Tech Disc, the game throws the disc. Off = the numbers come from TechDisc but you release with the game's own controls. Only a throw inside the recent window releases, and only when the game is ready to throw.");
-            _debugLoadLatest = Config.Bind("Debug", "LoadLatestThrowOnConnect", false,
-                "Harness only: read GET /v2/throws/latest once at connect, so a throw already in your history can be put on the launch override for a check. Not a way to replay old throws while playing - the shipping path throws the throws that arrive while you play, and this stays off unless a test run turns it on.");
+            _harnessLaunch = Config.Bind("Debug", "LaunchOverrideInGameControls", false,
+                "Harness only: let the Launch.Enabled override apply while the throw source is IN GAME CONTROLS. That is what the calibration runs measured (the four values from the config file, with the link off). Off by default: playing with the mouse or gamepad then throws exactly as the game ships, whatever Launch.Enabled and the Launch.* values say.");
             _techRecentWindowSec = Config.Bind("TechDisc", "RecentWindowSec", 120f,
                 "How old a throw may be, in seconds counted against TechDisc's server time, to count as recent. The PC's own clock is never used for this.");
             _techTimeoutSec = Config.Bind("TechDisc", "RequestTimeoutSec", 95f,
@@ -233,15 +227,6 @@ namespace TechDiscInput
             _techThrowLog = Config.Bind("TechDisc", "ThrowLogFile", "",
                 "Where that throw log goes. Empty = TechDiscInput\\techdisc-throws.jsonl in the game's own data folder. A path with a separator in it is taken against the game's working folder, which is how a test run is pointed at a scratch file instead.");
 
-            LaunchValues = new LaunchOverrides
-            {
-                Enabled = _tuneOn,
-                SpeedMph = _speedMph,
-                HyzerDeg = _hyzerDeg,
-                NoseDeg = _noseDeg,
-                LaunchDeg = _launchDeg,
-                SpinRpm = _spinRpm,
-            };
             TechDiscLink.Enabled = _techOn;
             TechDiscLink.BaseUrl = _techBaseUrl;
             TechDiscLink.TokenFile = _techTokenFile;
@@ -254,11 +239,11 @@ namespace TechDiscInput
             TechDiscLink.LogThrows = _techLogThrows;
             TechDiscLink.ThrowLogFile = _techThrowLog;
             TechDiscLink.AutoThrow = _techAutoThrow;
-            TechDiscLink.DebugLoadLatestOnConnect = _debugLoadLatest;
             TechDiscLink.LaunchMode = _launchMode;
 
             StatusHud.TechOn = _techOn;
             StatusHud.LaunchOn = _tuneOn;
+            StatusHud.HarnessLaunch = _harnessLaunch;
             StatusHud.ShowHud = _showHud;
             StatusHud.TechLaunchDeg = _launchDeg;
             StatusHud.KeepCourseAngle = _keepCourseAngle;
@@ -296,6 +281,33 @@ namespace TechDiscInput
                         $"in {TechDiscTokenStore.TokenPath(_techTokenFile.Value)} - tools\\techdisc-token.ps1 shows and changes it");
             Log.LogInfo($"launch angle: {_launchMode.Value}, course tilt {(_keepCourseAngle.Value ? "kept" : "dropped, so it starts at 0")}; " +
                         $"the gauge on screen shows the game's angle, the Tech Disc's and the sum against the 0° tick");
+            Log.LogInfo(WritesAtLaunch());
+            Log.LogInfo("a swing the game is putting with takes only a putt's numbers: a drive's " +
+                        "numbers are never written onto a putt, whatever the throw source is");
+        }
+
+        /// <summary>
+        /// What the launch seam does when this session starts, in the words the log and the
+        /// panel use: writing, waiting for a Tech Disc throw to arm one, or keeping out of the
+        /// game's throws altogether. A Launch.Enabled a test run left switched on is said
+        /// plainly, because with the source on IN GAME CONTROLS it writes nothing - that is the
+        /// state that used to change a throw made with a mouse, so it is worth reading off the
+        /// first line rather than deducing from a config file.
+        /// </summary>
+        private static string WritesAtLaunch()
+        {
+            if (LaunchOverride.Writes(_techOn.Value, _harnessLaunch.Value, _tuneOn.Value, false, false))
+                return "the mod writes on throws: the launch override is armed (Launch.Enabled, or a Tech Disc throw's numbers)";
+            if (_techOn.Value)
+                return "nothing armed yet: the game's own swing gives every throw its speed, spin, hyzer, nose and angle, " +
+                       "until a Tech Disc throw arrives and arms its numbers" +
+                       (_tuneOn.Value ? "" : " (Launch.Enabled is off)");
+            return "the mod writes nothing on your throws: the source is IN GAME CONTROLS, so the game's own swing " +
+                   "gives every throw its speed, spin, hyzer, nose and angle" +
+                   (_tuneOn.Value
+                       ? " - Launch.Enabled is on and Debug.LaunchOverrideInGameControls is off, so what the config file " +
+                         "holds is not written: tools\\mod.cmd play-normal puts those keys back"
+                       : " (Launch.Enabled is off)");
         }
 
         public override bool Unload()
@@ -449,24 +461,81 @@ namespace TechDiscInput
             [HarmonyPriority(Priority.High)]
             internal static void Prefix(Throw t)
             {
-                LaunchState.Source = ThrowSourceLabel();
+                if (t == null) return;
+
+                var techOn = _techOn != null && _techOn.Value;
+                var harness = _harnessLaunch != null && _harnessLaunch.Value;
+                var tuneOn = _tuneOn != null && _tuneOn.Value;
+                var putting = t.isPutt;
+                // A putt swing takes a putt's numbers and refuses a drive's: the game says
+                // which swing this is, and the throw the link brought back says which of the
+                // two it is.
+                var armedIsPutt = TechDiscThrowState.IsPutt;
+
+                // The throw source decides whether the mod touches this disc at all. With it
+                // on IN GAME CONTROLS the person is throwing with the mouse or gamepad, and
+                // the game's own launch state stands whatever the config file holds - which is
+                // the rule that puts a putt back in the game's own hands.
+                if (!LaunchOverride.Writes(techOn, harness, tuneOn, putting, armedIsPutt))
+                {
+                    LaunchState.Source = "game controls";
+                    LaunchState.ThrownThrowId = null;
+                    if (LaunchOverride.Armed)
+                    {
+                        Log.LogInfo($"throw source is the game's controls: techdisc throw " +
+                                    $"{LaunchOverride.ThrowId ?? "?"} is read, not thrown, and the game's " +
+                                    "own launch state throws this disc");
+                        LaunchOverride.Clear();
+                        TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenSource);
+                    }
+                    return;
+                }
+
+                // The game is putting and the Tech Disc reported a drive: the game's own short
+                // throw stands, its speed coming from the distance to the basket, and what was
+                // armed is dropped rather than carried to the next disc.
+                if (LaunchOverride.LeftToTheGame(putting, armedIsPutt))
+                {
+                    LaunchState.Source = "game controls";
+                    LaunchState.ThrownThrowId = null;
+                    if (LaunchOverride.Armed)
+                    {
+                        Log.LogInfo($"putt: the game's own putt throws - the numbers from techdisc throw " +
+                                    $"{LaunchOverride.ThrowId ?? "?"} were dropped, nothing was written");
+                        LaunchOverride.Clear();
+                        TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenPutt);
+                    }
+                    return;
+                }
+
+                var armed = LaunchOverride.Armed;
+                LaunchState.Source = ThrowSourceLabel(armed);
                 // Which registered Tech Disc throw this disc is leaving with, so the panel can
                 // say "these numbers flew" rather than "these numbers are armed".
-                LaunchState.ThrownThrowId = LaunchState.Source.StartsWith("techdisc throw ")
-                    ? TechDiscLink.LastThrowWritten
-                    : null;
-                if (t == null || _tuneOn == null || !_tuneOn.Value) return;
+                LaunchState.ThrownThrowId = armed ? LaunchOverride.ThrowId : null;
+
+                // What the disc leaves with: the armed throw's value where it reported one,
+                // the config value otherwise (the config is the harness's instrument, and an
+                // armed throw never writes into the file that holds it).
+                var nose = LaunchOverride.Effective(LaunchOverride.NoseAngle, _noseDeg.Value);
+                var hyzer = LaunchOverride.Effective(LaunchOverride.HyzerAngle, _hyzerDeg.Value);
+                var speedMph = LaunchOverride.Effective(LaunchOverride.SpeedMph, _speedMph.Value);
+                var spinRpm = LaunchOverride.Effective(LaunchOverride.SpinRpm, _spinRpm.Value);
+                var launchDeg = LaunchOverride.Effective(LaunchOverride.LaunchAngle, _launchDeg.Value);
+                // Wobble is never armed: the API's wobble is not the game's off-axis torque,
+                // which the game derives from the swing's accuracy.
+                var oat = _oatTorque.Value;
 
                 var changed = "";
-                if (_noseDeg.Value != float.MinValue)
+                if (nose != float.MinValue)
                 {
-                    t.initialNoseAngle = _noseDeg.Value;
-                    changed += $" nose->{_noseDeg.Value:0.0}";
+                    t.initialNoseAngle = nose;
+                    changed += $" nose->{nose:0.0}";
                 }
-                if (_hyzerDeg.Value != float.MinValue)
+                if (hyzer != float.MinValue)
                 {
-                    t.initialHyzerAngle = _hyzerDeg.Value;
-                    changed += $" hyzer->{_hyzerDeg.Value:0.0}";
+                    t.initialHyzerAngle = hyzer;
+                    changed += $" hyzer->{hyzer:0.0}";
                 }
                 // The game builds its own elevation into direction before this prefix runs
                 // (aim pitch + PlayerDrive.launchAngleModifier), so the angle it started with
@@ -476,9 +545,9 @@ namespace TechDiscInput
                 var courseMod = float.IsNaN(aim) ? float.NaN : gameElev - aim;
                 LaunchState.GameElevDeg = gameElev;
                 LaunchState.CourseModDeg = courseMod;
-                LaunchState.TechDeg = _launchDeg.Value == float.MinValue ? float.NaN : _launchDeg.Value;
+                LaunchState.TechDeg = launchDeg == float.MinValue ? float.NaN : launchDeg;
 
-                if (_launchDeg.Value != float.MinValue && !t.isPutt)
+                if (launchDeg != float.MinValue)
                 {
                     bool replace = _launchMode != null &&
                                    _launchMode.Value.Trim().StartsWith("Replace", StringComparison.OrdinalIgnoreCase);
@@ -486,21 +555,21 @@ namespace TechDiscInput
                     // holding (0 = level), or that plus what the game adds on this hole.
                     float base_ = float.IsNaN(aim) ? gameElev
                               : (_keepCourseAngle != null && _keepCourseAngle.Value ? aim + courseMod : aim);
-                    float total = replace ? _launchDeg.Value : base_ + _launchDeg.Value;
+                    float total = replace ? launchDeg : base_ + launchDeg;
                     t.direction = WithElevation(t.direction, total);
                     LaunchState.TotalDeg = total;
                     changed += $" elev->{total:0.0}" +
-                               (replace ? $" (replace: tech {_launchDeg.Value:0.0})"
-                                        : $" (game {base_:0.0} + tech {_launchDeg.Value:0.0})") +
+                               (replace ? $" (replace: tech {launchDeg:0.0})"
+                                        : $" (game {base_:0.0} + tech {launchDeg:0.0})") +
                                (float.IsNaN(courseMod) ? "" : $", course tilt {courseMod:0.0} " +
                                  (_keepCourseAngle != null && _keepCourseAngle.Value ? "kept" : "dropped"));
                 }
                 bool speedWasOverridden = false;
-                if (_speedMph.Value != float.MinValue)
+                if (speedMph != float.MinValue)
                 {
-                    t.launchSpeed = _speedMph.Value;
+                    t.launchSpeed = speedMph;
                     speedWasOverridden = true;
-                    changed += $" mph->{_speedMph.Value:0.0}";
+                    changed += $" mph->{speedMph:0.0}";
                 }
                 else if (Math.Abs(_speedScale.Value - 1f) > 1e-4f)
                 {
@@ -508,12 +577,12 @@ namespace TechDiscInput
                     speedWasOverridden = true;
                     changed += $" mph*{_speedScale.Value:0.00}";
                 }
-                if (_spinRpm.Value != float.MinValue)
+                if (spinRpm != float.MinValue)
                 {
-                    t.launchRPM = _spinRpm.Value;
-                    changed += $" rpm->{_spinRpm.Value:0.0}";
+                    t.launchRPM = spinRpm;
+                    changed += $" rpm->{spinRpm:0.0}";
                 }
-                else if (speedWasOverridden && !t.isPutt)
+                else if (speedWasOverridden)
                 {
                     // The game welds spin to speed - PlayerDrive takes launchRPM from
                     // Huckit.MPHtoRPM of the throw's own mph (measured: 53.1 mph ->
@@ -527,15 +596,19 @@ namespace TechDiscInput
                         changed += $" rpm->{welded:0.0} (welded to mph)";
                     }
                 }
-                if (_oatTorque.Value != float.MinValue)
+                if (oat != float.MinValue)
                 {
                     var p = t.throwPenalties;
-                    p.offAxisTorque = _oatTorque.Value;
+                    p.offAxisTorque = oat;
                     t.throwPenalties = p;
-                    changed += $" oat->{_oatTorque.Value:0.00}";
+                    changed += $" oat->{oat:0.00}";
                 }
                 if (changed.Length > 0)
                     Log.LogInfo("launch override:" + changed + " [source: " + LaunchState.Source + "]");
+
+                // The armed throw flew. Its numbers are not the next swing's: with AutoThrow
+                // off, the person's following swing is their own unless a new throw arrives.
+                if (armed) LaunchOverride.Clear();
             }
 
             /// <summary>
@@ -543,20 +616,23 @@ namespace TechDiscInput
             /// on screen and in the launch line: the Tech Disc throw that armed the values,
             /// the config file, or nothing at all.
             /// </summary>
-            private static string ThrowSourceLabel()
+            private static string ThrowSourceLabel(bool armed)
             {
+                if (armed) return "techdisc throw " + (LaunchOverride.ThrowId ?? "?");
                 if (_tuneOn == null || !_tuneOn.Value) return "game controls";
-                var id = TechDiscLink.LastThrowWritten;
-                if (_techOn != null && _techOn.Value && id != null) return "techdisc throw " + id;
-                // The override is on but nothing is armed - no config value, no throw - so
-                // the game's own swing is what the disc leaves with, and the line says so
-                // rather than naming an override that writes nothing.
-                return AnyValueArmed() ? "launch override (config)" : "game controls";
+                // Only the harness key lets the config through with the source off, so the
+                // line says which of the two is writing.
+                if (_techOn == null || !_techOn.Value) return "launch override (config, harness key)";
+                // The override is on but nothing is armed - no config value - so the game's
+                // own swing is what the disc leaves with, and the line says so rather than
+                // naming an override that writes nothing.
+                return AnyConfigValueArmed() ? "launch override (config)" : "game controls";
             }
 
-            /// <summary>Whether the prefix has anything to write: a config value, a speed
-            /// scale away from 1, or a throw's numbers left armed by the link.</summary>
-            private static bool AnyValueArmed() =>
+            /// <summary>Whether the config file holds anything the prefix could write: a
+            /// launch value, or a speed scale away from 1. A Tech Disc throw's numbers are
+            /// not in the file - they are in LaunchOverride.</summary>
+            private static bool AnyConfigValueArmed() =>
                 _noseDeg.Value != float.MinValue || _hyzerDeg.Value != float.MinValue ||
                 _speedMph.Value != float.MinValue || _spinRpm.Value != float.MinValue ||
                 _launchDeg.Value != float.MinValue || _oatTorque.Value != float.MinValue ||
@@ -733,6 +809,9 @@ namespace TechDiscInput
                         {
                             _tuneOn.Value = !_tuneOn.Value;
                             Log.LogInfo($"launch override: {(_tuneOn.Value ? "on" : "off")} " +
+                                        (_techOn != null && _techOn.Value ? ""
+                                         : (_harnessLaunch != null && _harnessLaunch.Value ? "(the source is IN GAME CONTROLS, and Debug.LaunchOverrideInGameControls lets it apply) "
+                                            : "(the source is IN GAME CONTROLS, so it changes nothing: Debug.LaunchOverrideInGameControls is the harness switch) ")) +
                                         $"(mph={_speedMph.Value}, hyzer={_hyzerDeg.Value}, nose={_noseDeg.Value}, " +
                                         $"elev={_launchDeg.Value}, rpm={_spinRpm.Value}, oat={_oatTorque.Value}, " +
                                         $"speedScale={_speedScale.Value}; launch angle mode={_launchMode.Value}, " +
@@ -817,6 +896,9 @@ namespace TechDiscInput
             {
                 if (_techOn == null) return;
                 _techOn.Value = !_techOn.Value;
+                // Switching back to the game's controls takes the armed numbers off the disc
+                // at once, rather than waiting for the link's own stop on the next frame.
+                if (!_techOn.Value) LaunchOverride.Clear();
                 Log.LogInfo($"THROW SOURCE is now {ThrowSourceName()} " +
                             $"(link: {(_techOn.Value ? "on" : "off")}; throw numbers onto the launch override: " +
                             $"{(_techApplyToLaunch.Value ? "on" : "off")}; a throw releases the disc: " +

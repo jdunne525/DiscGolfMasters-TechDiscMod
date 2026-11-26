@@ -51,9 +51,10 @@ The task after that one took the mod from "the seam works" to "someone can play 
   starts at 0). Measured: `elev->9.1 (game -0.2 + tech 9.2), course tilt 5.3 dropped`.
 * **`TechDisc.AutoThrow`** (default on) releases the disc when a throw arrives, guarded by
   the player state, an in-flight disc and an in-progress swing; off means the numbers come
-  from Tech Disc but you release with the game's controls. Past throws are not replayed:
-  `Debug.LoadLatestThrowOnConnect` is the only way to reach one and it is for tests, saying
-  "debug, not the play path" in the log.
+  from Tech Disc but you release with the game's controls. Past throws are not replayed, and
+  since the putting fix there is no path that reads them at all: the
+  `Debug.LoadLatestThrowOnConnect` harness switch that used to `GET /v2/throws/latest` on
+  connect is gone. A throw outside `RecentWindowSec` is shown on the panel and never armed.
 * **`Ctrl+F12` needs the Ctrl latch**: reading `kb.f12Key.isPressed && kb.leftCtrlKey.isPressed`
   after `Track` missed it, because the release frame sees neither key held. The chord is now
   latched while held and read at release; measured through injected `ctrl+f12`, which does
@@ -168,33 +169,117 @@ with every input the game takes from it.
   `InvertSpin` / `InvertHyzer` sign switches and the Add/Replace launch-angle wording — and
   `Plugin.cs`'s `LaunchTuner.Prefix` records which throw id actually flew, so the panel can
   tell "armed" from "thrown". `PanelBlock` is the text.
-* **`TechDiscLink`** registers a throw the moment it reads one — play path and the
-  `Debug.LoadLatestThrowOnConnect` path, which the block labels as debug — and marks the
-  cases that read numbers without writing them: a below-10 mph attempt, and
-  `TechDisc.ApplyThrowToLaunch = false`. `ApplyToLaunch` now hands the game's config entries
-  to `ApplyInputs` rather than doing the mapping itself.
+* **`TechDiscLink`** registers a throw the moment it reads one — the shipping wait path is
+  the only path it takes — and marks the cases that read numbers without writing them: a
+  below-10 mph attempt, a throw outside `TechDisc.RecentWindowSec`, and
+  `TechDisc.ApplyThrowToLaunch = false`. `ApplyToLaunch` hands `TechDiscThrowState.ApplyInputs`
+  the writer, which is `LaunchOverride`: a throw's numbers go in memory, never onto the
+  `Launch.*` config entries BepInEx saves.
 * **`StatusHud`** grew a third text block under the angle line, rebuilt about four times a
   second (the throw's age moves on its own), printing `PanelBlock`. It is empty when the
   throw source is in-game controls, and the panel is 340 tall with a 190-high stats rect
   because a `Text` clips to its rect and the block is a line per input.
-* **Checked by `tools\panel-test.cmd`** → `63 passed, 0 failed`, from
+* **Checked by `tools\panel-test.cmd`** → `63 passed, 0 failed` at the time it was written,
+  `99 passed, 0 failed` since the putting fix, from
   `src\TechDiscPanelCheck`, which compiles the plugin's own `TechDiscThrowState.cs`,
-  `TechDiscPayload.cs`, `MiniJson.cs` and `ServerClock.cs` the way `src\TechDiscReader` and
-  `src\TechDiscModGui` compile theirs. It covers the five inputs and their written values,
-  both sign switches, Add vs Replace, a missing value printed as none rather than 0, the
-  low-speed attempt, `ApplyThrowToLaunch` off, the debug path, armed vs thrown, a newer
+  `TechDiscPayload.cs`, `MiniJson.cs`, `ServerClock.cs` and `LaunchOverride.cs` the way
+  `src\TechDiscReader` and `src\TechDiscModGui` compile theirs. It covers the five inputs and
+  their written values, both sign switches, Add vs Replace, a missing value printed as none
+  rather than 0, the low-speed attempt, `ApplyThrowToLaunch` off, armed vs thrown, a newer
   throw replacing an older one, invariant decimal points, and that no line is longer than
-  the panel's 630 px can hold (a `Text` clips to its rect). `--print` prints the block.
+  the panel's 630 px can hold (a `Text` clips to its rect). Since the putting fix also the two
+  rules that decide whether the mod touches a throw — the throw source, and a putt swing
+  taking only a putt's numbers — a throw outside the recent window, and a source switched back
+  mid-round. `--print` prints the block.
   The other offline checks were re-run: reader `24 passed`, GUI selftest `51 passed`,
   plugin builds clean and stages.
 * **Not yet seen on screen**: the workstation was again at its lock screen (`LockApp`), so
   the game cannot be foregrounded and the Canvas cannot be photographed. `_sandbox\run-stats.sh`
   (scratch) is that run — stub API, `TechDisc.AutoThrow = false`, three shots: no throw yet,
   registered and armed, thrown. It needs an unlocked machine, like the gauge re-check above.
+  (The panel itself has since been photographed on an unlocked machine, in the game-controls
+  state — see "Since this file was written: putting with the mouse" below. The throw-stats
+  block in the TECH DISC state is still the offline-only part.)
 * Two things the block says deliberately, because they are the questions the person asks:
   `wobble … arrives, unused` (the API sends it, the game's `OffAxisTorque` is not written
   from a Tech Disc throw) and `disc thrown: <name> - the game flies its own disc` (the
   account's disc presets are read for the name; the hole's disc is what flies).
+
+## Since this file was written: putting with the mouse, and what the mod may write
+
+Task `p1hA30CiE0P9`, 2026-11-26. Reported: "using the normal mouse controls … the disc is
+going way faster and further than expected when I'm just trying to do a putt. The drive seems
+right … putting is very broken. I think it's just replaying the last throw in my techdisc
+history?"
+
+Both halves were true, and neither was the history read alone:
+
+* **A Tech Disc throw was written into the plugin's config file.** `TechDiscLink.ApplyToLaunch`
+  set `Launch.Enabled`, `Launch.SpeedMph`, `Launch.SpinRpm`, `Launch.HyzerAngleDeg`,
+  `Launch.NoseAngleDeg` and `Launch.LaunchAngleDeg` — the entries BepInEx saves to
+  `com.techdisc.input.cfg`. So one throw's numbers outlived the session, and the next launch
+  threw every disc with them, putts included. The machine was found exactly like that:
+  `Launch.Enabled = true` with `SpeedMph = 58.3`, `SpinRpm = 1120`, `HyzerAngleDeg = 10`,
+  `NoseAngleDeg = 4`, `LaunchAngleDeg = 7` — a drive's state, on a mouse-control build.
+* **`LaunchTuner.Prefix` applied them whenever `Launch.Enabled` was on**, whatever the throw
+  source was, so a game-controlled throw — a putt included — took a drive's speed, spin,
+  hyzer and nose. A drive looked right because a drive is what those numbers were.
+
+What the code does now, in two rules that live in `src\TechDiscInput.Il2Cpp\LaunchOverride.cs`
+(new file, compiled into `src\TechDiscPanelCheck` so both rules are checked without the game):
+
+* **The throw source decides whether the mod touches a throw.** With `TechDisc.Enabled` off —
+  the screen says `IN GAME CONTROLS` — `Writes()` is false and the game's own launch state
+  stands whatever the config holds. `Debug.LaunchOverrideInGameControls` (new key, default
+  false, replacing `Debug.LoadLatestThrowOnConnect`) is the harness's exception: the
+  calibration runs that measure the four `Launch.*` values with the link off need it, and
+  scratch configs that used to rely on `Launch.Enabled` alone now have to set it too.
+* **A throw's numbers are memory, for one disc.** `LaunchOverride` holds what the throw
+  reported; nothing writes the `Launch.*` entries any more — `grep '.Value = ' src\TechDiscInput.Il2Cpp\*.cs`
+  shows only the three switches: F10 tap, F10 hold, Ctrl+F12. They are cleared when the disc
+  flies, when the source is switched back, when a putt takes the disc, and when the link stops.
+* **A putt swing takes only a putt's numbers.** `Throw.isPutt` says what the game is doing and
+  `TechDiscThrowState.IsPutt` (from the API's `throw_type`) says what the Tech Disc reported;
+  a drive armed for a putt swing is dropped, said once on the panel
+  (`read, not written: the game threw a putt: a drive's numbers were dropped`) and in the log,
+  and cleared. A Tech Disc putt keeps its numbers, because those are the putt's.
+* **Nothing from the history reaches the game.** `Phase.Latest`, `OnLatestThrowLoaded`,
+  `DebugLoadLatestOnConnect` and `LastThrowWritten` are deleted; the link goes from time and
+  disc setup straight to `/v2/throws/latest/wait`. A throw outside `TechDisc.RecentWindowSec`
+  is registered, shown, never armed, and does not auto-release. `LaunchState.ThrownThrowId`
+  and the panel get their throw id from `LaunchOverride.ThrowId`.
+* **`tools\mod.cmd play-normal`** (new action, with `tools/normal-play.cfg` in git) puts the
+  plugin's config file back to the play state in one command — source off, `Launch.Enabled`
+  off, every `Launch.*` value at `float.MinValue`, `EnableUIDriver` off, `BaseUrl` the real
+  service — and leaves the play token alone, because the token lives with the game's own data
+  and not in that file. `status` and `techdisc-off` now list what the config still holds
+  (`Launch.Enabled is ON`, `Launch.SpeedMph is 58.3, not the game's own value`,
+  `Debug.EnableUIDriver is ON`, `TechDisc.BaseUrl is http://127.0.0.1:8099 - not the real
+  service`), which is how a leftover test state becomes visible instead of mysterious.
+
+Measured on the shipped build after the change, `_sandbox\game-full`, Canon Park 1, tee:
+
+* Normal play, `tools\mod.cmd play-normal`, `Debug.EnableUIDriver = true` only so the menus
+  could be driven (`_sandbox\run-mode.sh N-normal-play`): startup says
+  `THROW SOURCE: IN GAME CONTROLS` and `the mod writes nothing on your throws …`, the throw is
+  `launch: mph=53.1 rpm=1079.3 hyzer=0.0 nose=0.0 elev=4.8 putt=False … source=game controls`,
+  `throw landed: distance=83.8 m (275.0 ft) … 38.6 ft left of the aim line` — the game's own
+  baseline, and **no `launch override:` line anywhere in the log**. The panel photographed:
+  `THROWING WITH: IN GAME CONTROLS`, `tech disc not armed -> throwing at the game's own angle`,
+  `the mod changes nothing: your swing gives the game its own speed, spin, hyzer, nose and angle`.
+* The Tech Disc source still works, and does not leak into the next disc
+  (`_sandbox\run-twice.sh P-stub-twice`, stub API on 8099, `AutoThrow = false`): the arriving
+  throw armed `mph=58.3 rpm=1120.0 hyzer=10.0 nose=4.0 launch=7.0` and the swing flew
+  `launch override: … [source: techdisc throw 1795723836]`, `launch: mph=58.3 … elev=6.7`,
+  271.9 ft. The very next swing at the next lie, nothing armed, flew
+  `launch: mph=53.1 rpm=1079.3 hyzer=0.0 nose=0.0 elev=3.3 … source=game controls`, 181.0 ft —
+  with no `launch override:` line for it.
+
+One machine-environment fact worth keeping: the .NET SDK here is **10.0.302**, which rejects
+`--` inside an XML comment, and `src\TechDiscPanelCheck\TechDiscPanelCheck.csproj` had
+`--print` in its header comment. The comment is reworded (the `--print` argument itself is
+unchanged) and the project builds again; any other csproj comment with a double hyphen will
+fail the same way.
 
 ## Prompt for the next session
 
@@ -243,9 +328,9 @@ whatever produced it — measured with a second throw from the new lie, on anoth
 | `HyzerAngleDeg` | `Throw.initialHyzerAngle` | game's own sign convention — the value its angle input feeds |
 | `NoseAngleDeg` | `Throw.initialNoseAngle` | disc rotation, not velocity |
 | `LaunchAngleDeg` | `Throw.direction` | no elevation field exists; `LaunchTuner.WithElevation` keeps horizontal aim and tilts the unit vector. The game's own angle (aim pitch + `PlayerDrive.launchAngleModifier`, ≈5° on Canon Park 1) is read back out of the vector first: `LaunchAngleMode = Add` (default) **adds** the Tech Disc's angle to it, and `KeepCourseLaunchAngle = false` (default) drops the hole's tilt so the angle starts at 0. `Replace` is the old behaviour, for measuring one angle alone |
-| `SpinRpm` | `Throw.launchRPM` | the game welds spin to its own speed at 20.3 RPM per mph; a speed the mod writes re-welds spin through the game's own `Huckit.MPHtoRPM` unless `SpinRpm` is set, and putts are never re-welded |
+| `SpinRpm` | `Throw.launchRPM` | the game welds spin to its own speed at 20.3 RPM per mph; a speed the mod writes re-welds spin through the game's own `Huckit.MPHtoRPM` unless `SpinRpm` is set. A swing the game is putting with is left alone entirely — nothing written, nothing re-welded |
 | `OffAxisTorque` | `ThrowPenalty.offAxisTorque` | value type: copy out, edit, write back |
-| `Enabled` | — | master switch; F10 hold toggles it in play |
+| `Enabled` | — | master switch; F10 hold toggles it in play. With the throw source on IN GAME CONTROLS it writes nothing on its own — `Debug.LaunchOverrideInGameControls` is what lets it apply then, for the calibration runs |
 | `Debug.EnableUIDriver` | — | default **false**; F12 menu driving refuses without it (measured: it logs the warning and presses nothing), so a normal play session never has the plugin pressing menu buttons |
 
 `float.MinValue` in any value key means "leave the game's value", so the override can
@@ -255,6 +340,16 @@ and elevation stayed the game's.
 Each throw logs two lines now: `launch:` (what the physics received) and `throw landed:`
 (distance in metres and feet, basket, penalty, flight time) from a postfix on
 `Throw.ThrowComplete`. Patches applied: 6.
+
+* **Which throws the mod may change is settled, and measured**: with the throw source on
+  `IN GAME CONTROLS` nothing is written whatever `Launch.Enabled` and the `Launch.*` keys
+  hold, a Tech Disc throw's numbers live in memory for the one disc that flies with them,
+  and a putt swing takes only a putt's numbers. See "Since this file was written: putting
+  with the mouse" above for the runs that show it.
+* **BepInEx saves the plugin's config file**, so a test run's `Launch.Enabled`, `Launch.*`
+  values, `Debug.EnableUIDriver` and stub `TechDisc.BaseUrl` survive into the next session.
+  That is what made a mouse-control build throw putts like drives. `tools\mod.cmd status`
+  lists what is held; `tools\mod.cmd play-normal` clears it.
 
 Gotcha that is already handled but easy to re-break: the Il2CppInterop proxies have no
 `Mathf.Deg2Rad` and `Mathf.Sin/Cos` are not in the proxy that `peek` lists, so
@@ -365,7 +460,8 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
    exist; the config already lets either be chosen.
 3. **Stage 4 — polish**: per-disc-style tuning from the API's disc presets (they are read
    already, and the throw log names the disc a throw was made with), run-up sync, putt mode
-   (putts are never overridden today), calibration file.
+   (a putt swing takes only a putt's numbers today — see the putting section above),
+   calibration file.
 4. Re-dump proxies and re-check the patched signatures after every game update
    (`tools\gen-proxies.ps1`, then the startup log's patched count must stay 6), then
    `tools\mod.cmd install` again if the game folder's two files went with the update.
