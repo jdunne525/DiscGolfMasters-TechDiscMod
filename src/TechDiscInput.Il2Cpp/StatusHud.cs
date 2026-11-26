@@ -132,11 +132,8 @@ namespace TechDiscInput
             var on = TechOn != null && TechOn.Value;
             var sb = new System.Text.StringBuilder();
 
-            var aim = LaunchState.AimPitchDeg;
+            var gameShown = GameBaseDeg();
             var tech = ArmedTechDeg();
-            float gameShown = KeepCourseAngle != null && KeepCourseAngle.Value && !float.IsNaN(LaunchState.CourseModDeg)
-                ? aim + LaunchState.CourseModDeg
-                : aim;
             float total = AddMode() ? gameShown + tech : tech;
 
             sb.Append("launch angle  game ");
@@ -163,6 +160,23 @@ namespace TechDiscInput
                 sb.Append($"\nlast throw: {LaunchState.Source} at {LaunchState.TotalDeg:+0.0;-0.0;0.0}°");
 
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// The angle the Tech Disc's launchAngle is added to: the aim pitch the mouse sets
+        /// (0 = level, because the hole's own tilt is dropped unless KeepCourseLaunchAngle
+        /// asks for it). This is the same base LaunchTuner throws at, so the number on the
+        /// line and the mark on the gauge are the one number - the only difference would
+        /// otherwise be the hole's tilt, which is about 5 degrees on Canon Park 1.
+        /// NaN when no player is in the scene, printed and drawn as "?".
+        /// </summary>
+        private static float GameBaseDeg()
+        {
+            var aim = LaunchState.AimPitchDeg;
+            if (float.IsNaN(aim)) return float.NaN;
+            return KeepCourseAngle != null && KeepCourseAngle.Value && !float.IsNaN(LaunchState.CourseModDeg)
+                ? aim + LaunchState.CourseModDeg
+                : aim;
         }
 
         /// <summary>
@@ -208,7 +222,7 @@ namespace TechDiscInput
         private static void MoveGauge()
         {
             if (_trackRt == null) return;
-            var game = LaunchState.AimPitchDeg;
+            var game = GameBaseDeg();
             var tech = ArmedTechDeg();
             var total = float.IsNaN(game) ? float.NaN : (AddMode() ? game + tech : tech);
 
@@ -255,7 +269,7 @@ namespace TechDiscInput
             GUI.color = Color.white;
             GUI.DrawTexture(new Rect(GaugeX - 24, mid - 1, 48, 2), _white);      // the 0 degree tick
 
-            var game = LaunchState.AimPitchDeg;
+            var game = GameBaseDeg();
             var tech = ArmedTechDeg();
             if (!float.IsNaN(game))
             {

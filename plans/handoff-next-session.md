@@ -59,6 +59,42 @@ The task after that one took the mod from "the seam works" to "someone can play 
   latched while held and read at release; measured through injected `ctrl+f12`, which does
   reach Unity (only injected *modifier-only* presses are invisible).
 
+## Asked again: "does moving the vertical launch angle change a Tech Disc throw?"
+
+Answered 2026-11-26 (task `f52EX_2ixp68`) by reading the committed code rather than by a new
+run: **yes, it is implemented**, in the two places the question needs.
+
+* `Plugin.cs` `LaunchTuner.Prefix` takes the throw's elevation apart before the disc leaves —
+  `LaunchState.AimPitchDeg` is the pitch the mouse sets (`PlayerBehaviour.GetAimUpAngle()`,
+  read every frame by `StatusHud.LiveAim`) and the hole's own `launchAngleModifier` is the
+  difference between that and what the game built into `Throw.direction`. With
+  `LaunchAngleMode = Add` (default) the Tech Disc's `launchAngle` is added to that base and
+  `WithElevation` re-tilts the unit vector, so moving the aim moves the throw 1:1; with
+  `KeepCourseLaunchAngle = false` (default) the base is the aim alone, which is what makes 0
+  degrees mean level.
+* `StatusHud.cs` draws the gauge with its neutral position at 0°: a white tick at 0, a blue
+  mark at the game's angle, a yellow mark at the sum, and the same in words
+  (`launch angle game +1.1° tech disc +9.2° -> throwing at +10.4°   (the white tick is 0°)`).
+  It shows while a hole is loaded.
+
+The measured line for it is still the one from the run that introduced it:
+`elev->9.1 (game -0.2 + tech 9.2), course tilt 5.3 dropped`.
+
+One review fix came out of it: `StatusHud` printed the words with the course tilt added when
+`KeepCourseLaunchAngle = true` but placed the gauge marks on the aim alone, so the two
+sources of the same number could differ by the hole's tilt. `GameBaseDeg()` is now the one
+base for both (behaviour is unchanged in the default configuration). Compiles clean; the
+offline checks are `24 passed, 0 failed`.
+
+**It could not be re-run on the screen that day**: the workstation was at its lock screen
+(`LockApp`, window title "Windows Default Lock Screen"), which owns the foreground, so
+`SetForegroundWindow` on the game window returns false and every injected key went to the
+lock screen — the plugin loaded, connected to the API and armed the account's throw
+(`launch values set from the techdisc throw: … elev=9.2`), but `F12` produced nothing. A
+re-check of the gauge on screen needs an unlocked machine; `_sandbox/run-aim.sh` (scratch)
+is the run that would do it, and it also nudges the aim with relative mouse deltas to watch
+the thrown elevation follow.
+
 ## Prompt for the next session
 
 ```
