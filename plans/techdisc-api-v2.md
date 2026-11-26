@@ -213,18 +213,36 @@ variable, then the file.
   the path exists — the paths come from the schema, not from this probe. The server's `Date`
   header matched this PC's clock to the second at the time of the probe; nothing in the
   mod uses that clock either way.
-* **Not run: the account's own throw data.** The task says a play token follows, and none
-  arrived — it is absent from the task text, the portal's stored task, the environment and
-  this machine. Nothing has been read from a real account, so no real throw's numbers have
-  been compared with the game's. Everything up to the request boundary is in place and
-  tested; the first real read is two commands:
-
-  ```powershell
-  powershell -File tools\techdisc-token.ps1 -Token "<token>"
-  dotnet run --project src\TechDiscReader -- latest
-  dotnet run --project src\TechDiscReader -- throw <id>      # an older throw, by its app id
-  dotnet run --project src\TechDiscReader -- watch           # keep listening
-  ```
+* **The account's own throw data — run 2026-11-26.** A play token arrived with the next
+  task and is stored in the game's own data folder (209 chars, fingerprint `245f0c48`,
+  expires 2027-01-24 18:08:44Z). Against `https://api.techdisc.com`: `GET /v2/time` 200,
+  the drift line reads ±0.2 s on this PC; `/v2/discs` gives 11 presets (first `Felon`,
+  `9/3/0.5/175`); `/v2/throws/latest` gives `id=1795136250`, 2026-11-20 00:57:30Z,
+  `mph=53.45 spinRpm=972.1 hyzerAngle=13.81 noseAngle=6.61 launchAngle=9.25 wobble=3.01`,
+  `primaryType=RHBH secondaryType=Hyzer`, disc `12.5/6/-1.5/175`; `/v2/throws/1795136250`
+  returns the same throw by id. That throw is 6 days old, so the recency rule correctly
+  calls it not-recent and the shipping path does not throw it.
+* **That throw thrown once in the shipped game, and measured** (`_sandbox\run-real.sh`,
+  scratch; `Debug.LoadLatestThrowOnConnect = true`, which is the harness-only read above and
+  is off for play). Canon Park 1, tee, same disc: the game's own controls give
+  `mph=53.1 rpm=1079.3 hyzer=0.0 nose=0.0 elev=5.3` and land 272-273 ft; the Tech Disc
+  throw gives `launch override: nose->6.6 hyzer->13.8 elev->9.1 (game -0.2 + tech 9.2),
+  course tilt 5.3 dropped mph->53.5 rpm->972.1 [source: techdisc throw 1795136250]` and
+  lands 226-245 ft, 32-43 ft left of the aim line. Higher release, more hyzer, less spin,
+  shorter flight — and the drift is to the left, which is what an RHBH hyzer does, so
+  `InvertHyzer` and `InvertSpin` stay off. The throw's raw API body lands in the plugin's
+  throw log with the server's timestamp on it.
+* **A throw arriving while playing, released by itself**: with the stub serving the shipping
+  wait path and `AutoThrow = true`, an arrival at `age 0.16 s` armed the override and
+  released the disc with no key press — `launch: mph=58.3 rpm=1120.0 hyzer=10.0 nose=4.0
+  elev=7.2 (game 0.2 + tech 7.0), course tilt 4.7 dropped`, landed 297.6 ft
+  (`_sandbox\run-mode.sh F-auto-throw`). The same run shows the guard's other side: an
+  arrival while the player is not ready, or with a disc in flight, is armed and reported,
+  not fired.
+* Still unmeasured, and only the person's own throwing can measure it: a throw made on the
+  Tech Disc *during* a round, end to end from the real service. Everything it needs — the
+  token, the wait, the recency rule, the release, the numbers on the launch state — has
+  been run against the real service and against the shipping wait path separately.
 
   `throw <id>` is how an old throw is pulled: the API lists none, so `latest` and the wait
   give only the newest eligible one, and an id is the only other address. Ids are what the

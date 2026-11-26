@@ -52,8 +52,25 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> PullDiscNumbers;
         internal static ConfigEntry<bool> LogThrows;
         internal static ConfigEntry<string> ThrowLogFile;
+        internal static ConfigEntry<bool> AutoThrow;
+        internal static ConfigEntry<bool> DebugLoadLatestOnConnect;
 
-        private enum Phase { Idle, Time, Discs, Wait }
+        /// <summary>
+        /// The throw whose numbers are on the launch override, or null when nothing from
+        /// TechDisc is driving a throw. The launch line and the HUD print it, so a round's
+        /// record says which Tech Disc throw each disc flew.
+        /// </summary>
+        internal static string LastThrowWritten;
+
+        /// <summary>What the HUD says about the link, in one line.</summary>
+        internal static string HudStatus()
+        {
+            if (Enabled == null || !Enabled.Value) return "the TechDisc link is off";
+            if (string.IsNullOrEmpty(_status)) return "the TechDisc link is starting";
+            return _status;
+        }
+
+        private enum Phase { Idle, Time, Discs, Latest, Wait }
 
         private Phase _phase = Phase.Idle;
         private UnityWebRequest _req;
@@ -68,6 +85,7 @@ namespace TechDiscInput
         private string _tokenSource = "none";
         private DateTime _tokenStamp = DateTime.MinValue;
         private double _nextTokenCheck;
+        private static string _status = "";
         private const int MaxRepeats = 8;
         private const double SkewRecoveryCapSec = 300;
         private const double TokenCheckEverySec = 1.0;
@@ -125,6 +143,7 @@ namespace TechDiscInput
             _req = null;
             if (string.IsNullOrEmpty(_token))
             {
+                _status = "no play token yet - put one with tools\\techdisc-token.ps1";
                 Log.LogWarning($"techdisc: still no play token, so no request is made. " +
                                $"Put one in {PathOf()} with tools\\techdisc-token.ps1 and this link picks it up.");
                 Pause(60);
@@ -163,6 +182,7 @@ namespace TechDiscInput
                 // Nothing newer arrived within the API's ~60 s hold. The documentation says
                 // to repeat with the same cursor, which is what happens by not changing it.
                 Log.LogInfo("techdisc: wait expired with nothing new (204); repeating the same cursor");
+                _status = $"listening ({BaseUrlSafe()}), nothing new in the last minute";
                 _backoff = 1;
                 Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
                 return;
@@ -187,11 +207,13 @@ namespace TechDiscInput
                     }
                     ServerClock.Anchor(ms);
                     _cursor = "after_time=" + ms.ToString(CultureInfo.InvariantCulture);
+                    _status = $"connected to {BaseUrlSafe()}, listening for your next throw";
                     Log.LogInfo($"techdisc: connected, server time {ServerClock.FormatUtc(ms)}; " +
                                 $"this PC's clock is {ServerClock.LocalDriftSec(ms):+0.0;-0.0} s off it, and nothing here uses that clock " +
                                 $"(token: {TechDiscTokenStore.Describe(_token)}, source {_tokenSource}, {TokenExpiry(_token)})");
                     _backoff = 1;
                     if (PullDiscNumbers != null && PullDiscNumbers.Value) Send(Phase.Discs, "/v2/discs");
+                    else if (DebugLoadLatestOnConnect != null && DebugLoadLatestOnConnect.Value) Send(Phase.Latest, "/v2/throws/latest");
                     else Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
                     return;
                 }
@@ -201,9 +223,14 @@ namespace TechDiscInput
                     var discs = DiscPreset.FromJson(body);
                     Log.LogInfo($"techdisc: {discs.Count} disc preset(s); " +
                                 (discs.Count > 0 ? "first: " + discs[0].Summary() : "none"));
-                    Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
+                    // The debug pull of a throw already in the history, then the shipping
+                    // path: the wait for throws made while you play.
+                    if (DebugLoadLatestOnConnect != null && DebugLoadLatestOnConnect.Value) Send(Phase.Latest, "/v2/throws/latest");
+                    else Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
                     return;
                 }
+
+                case Phase.Latest: OnLatestThrowLoaded(body); return;
 
                 case Phase.Wait: OnThrowArrived(body); return;
             }
@@ -214,6 +241,7 @@ namespace TechDiscInput
             var why = MiniJson.Text(MiniJson.ParseObject(body), "error") ?? error;
             if (code == 401 || code == 403)
             {
+                _status = "the play token was refused (" + code + "): put a new one with tools\\techdisc-token.ps1";
                 Log.LogWarning($"techdisc: the play token was refused ({code}: {why}). The API does not refresh tokens: " +
                                $"put a new one in {PathOf()} - tools\\techdisc-token.ps1 -Token \"<token>\" or -FromClipboard - " +
                                $"and this link picks it up without a restart. Retrying in 60 s.");
@@ -231,6 +259,7 @@ namespace TechDiscInput
 
             var wait = RetryAfterSec();
             if (wait <= 0) wait = _backoff;
+            _status = $"the request failed ({(code == 0 ? error : code + ": " + why)}); retrying in {wait:0.#} s";
             Log.LogWarning($"techdisc: GET failed ({(code == 0 ? error : code + ": " + why)}); " +
                            $"keeping the same cursor and retrying in {wait:0.#} s");
             _backoff = Math.Min(_backoff * 2, 30);
@@ -306,13 +335,62 @@ namespace TechDiscInput
                 // Under 10 mph the API sends an attempt, not a throw measurement: say so and
                 // keep listening. The cursor already advanced, so it is not repeated.
                 Log.LogInfo("techdisc: below 10 mph - acknowledged as an attempt, no launch values, waiting for another throw");
+                _status = $"listening ({BaseUrlSafe()}) - the last one was a {t.SpeedMph:0.0} mph attempt, not a throw";
                 Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
                 return;
             }
 
             if (ApplyThrowToLaunch != null && ApplyThrowToLaunch.Value) ApplyToLaunch(t);
+            _status = $"listening ({BaseUrlSafe()}) - throw of {AgeText(age)} ago: {Numbers(t)}";
+            // The shipping path: a throw you made with your Tech Disc while playing releases
+            // the disc in the game. The recent window is what keeps a throw that arrives late
+            // - or a stale one - from firing into whatever screen the game is on.
+            if (AutoThrow != null && AutoThrow.Value && recent)
+                TechDiscInputPlugin.ScriptedThrow.ReleaseForTechDiscThrow(t.Id ?? "?");
             Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
         }
+
+        /// <summary>
+        /// Debug path only (Debug.LoadLatestThrowOnConnect): one throw already in the
+        /// history, read with GET /v2/throws/latest, so a known throw can be checked against
+        /// the game. It arms the launch values but never releases anything - such a throw is
+        /// not one you made while playing - and the cursor is then armed from its own time so
+        /// the wait does not hand it back.
+        /// </summary>
+        private void OnLatestThrowLoaded(string body)
+        {
+            var t = ThrowRecord.FromJson(body);
+            if (t == null)
+            {
+                Log.LogInfo("techdisc (debug): GET /v2/throws/latest returned no throw body; going on to the wait");
+                Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
+                return;
+            }
+
+            var age = t.HasThrowTime ? ServerClock.AgeSec(t.ThrowTimeMs) : double.NaN;
+            var recent = t.HasThrowTime && ServerClock.IsRecent(t.ThrowTimeMs,
+                RecentWindowSec == null ? 120 : RecentWindowSec.Value);
+            Log.LogInfo($"techdisc (debug, not the play path): your latest throw | {t.Summary()} | age {AgeText(age)} | recent={recent}");
+            if (LogThrows != null && LogThrows.Value) Record(t, age, recent);
+            if (t.IsLowSpeed)
+                Log.LogInfo("techdisc (debug): that throw is a below-10-mph attempt, so there are no launch values to write");
+            else if (ApplyThrowToLaunch != null && ApplyThrowToLaunch.Value) ApplyToLaunch(t);
+            else Log.LogInfo("techdisc (debug): ApplyThrowToLaunch is off, so the game's own launch values stand");
+
+            if (t.HasThrowTime && !ServerClock.IsAhead(t.ThrowTimeMs))
+                _cursor = "after_time=" + t.ThrowTimeMs.ToString(CultureInfo.InvariantCulture);
+            _status = $"listening ({BaseUrlSafe()}) - debug-loaded throw {t.Id}, {AgeText(age)} old";
+            Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
+        }
+
+        /// <summary>The numbers the HUD prints for the throw in use; a value the throw did not carry prints as none.</summary>
+        private static string Numbers(ThrowRecord t)
+        {
+            return $"{Num(t.SpeedMph)} mph, {Num(t.SpinRpm)} rpm, hyzer {Num(t.HyzerDeg)}, nose {Num(t.NoseDeg)}, elev {Num(t.LaunchDeg)}";
+        }
+
+        private static string Num(double? v) =>
+            v.HasValue ? v.Value.ToString("0.0", CultureInfo.InvariantCulture) : "none";
 
         /// <summary>
         /// Put the throw's numbers on the launch override, on the same seam LaunchTuner
@@ -362,7 +440,9 @@ namespace TechDiscInput
                 plugin.Enabled.Value = true;
                 Log.LogInfo("techdisc: the launch override was switched on to use the throw's numbers");
             }
-            Log.LogInfo("launch values set from the techdisc throw:" + what);
+            LastThrowWritten = t.Id;
+            Log.LogInfo("launch values set from the techdisc throw:" + what +
+                        (t.Id != null ? $" (throw {t.Id})" : ""));
         }
 
         /// <summary>
@@ -400,6 +480,12 @@ namespace TechDiscInput
             _resumeAt = Time.unscaledTime + seconds;
         }
 
+        private string BaseUrlSafe()
+        {
+            return BaseUrl == null || string.IsNullOrWhiteSpace(BaseUrl.Value)
+                ? "https://api.techdisc.com" : BaseUrl.Value.TrimEnd('/');
+        }
+
         private void Stop(string why)
         {
             if (_req != null)
@@ -411,6 +497,8 @@ namespace TechDiscInput
             _phase = Phase.Idle;
             _resumeAt = -1;
             _path = "/v2/time";
+            _status = "";
+            LastThrowWritten = null;
             Log.LogInfo($"techdisc link stopped: {why}");
         }
 

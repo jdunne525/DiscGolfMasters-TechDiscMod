@@ -75,8 +75,14 @@ echo "old throw id=$OLD_ID, low-speed attempt id=$LOW_ID"
 echo
 echo "== token store (no network)"
 reader token > "$TMP/token.out" 2>&1
-check "token store reports the game data folder and no token" "$TMP/token.out" \
-  "LocalLow" "Spinoff Games" "Disc Golf Masters" "TechDiscInput" "play-token.txt" "token:       no token"
+check "token store reports the game's own data folder" "$TMP/token.out" \
+  "LocalLow" "Spinoff Games" "Disc Golf Masters" "TechDiscInput" "play-token.txt" "token:"
+# Whether the default file holds a token is the person's business - on the machine that
+# installed one it does, and that is not a failure - so the empty case is tested against a
+# scratch path that is certainly not there.
+reader token --token-file "$TMP/no-such-token.txt" > "$TMP/token-absent.out" 2>&1
+check "a token file that is not there reads as no token, and says so" "$TMP/token-absent.out" \
+  "token:       no token" "expires:     not readable from the token"
 
 echo
 echo "== GET /v2/time: the server clock, and the drift the docs warn about"

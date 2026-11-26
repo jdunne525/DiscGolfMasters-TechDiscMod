@@ -58,6 +58,19 @@
 //                                                       per mph, Huckit.MPHtoRPM, so
 //                                                       a written speed re-welds it)
 //
+// Which source throws is one switch: TechDisc.Enabled (Ctrl+F12 in play). On, the disc
+// leaves with the Tech Disc's numbers - and with TechDisc.AutoThrow the arrival of a
+// throw releases it, so you throw your Tech Disc and the game throws the disc. Off, the
+// game's own controls rule and the mod writes nothing. StatusHud names the source on
+// screen, and says the launch angle against a 0-degree tick, so which is in use and what
+// angle the disc will leave at are both visible while you play.
+//
+// The launch angle is added to the game's, not swapped for it: Launch.LaunchAngleMode =
+// Add puts the game's aim angle and the Tech Disc's launchAngle together, and the game's
+// own hole tilt (PlayerDrive.launchAngleModifier, about 5 degrees on Canon Park 1) is
+// dropped unless Launch.KeepCourseLaunchAngle is on - which is what makes the launch
+// angle start at 0, so a Tech Disc throw at 0 degrees leaves level.
+//
 // Each one is left alone when its config value is float.MinValue, so the override
 // can be partial. Values are read from BepInEx/config/com.techdisc.input.cfg at
 // start (interop assemblies are cached after the first run, so a restart is ~20 s);
@@ -112,6 +125,9 @@ namespace TechDiscInput
         internal static ConfigEntry<float> _speedMph;
         internal static ConfigEntry<float> _hyzerDeg;
         internal static ConfigEntry<float> _launchDeg;
+        internal static ConfigEntry<string> _launchMode;
+        internal static ConfigEntry<bool> _keepCourseAngle;
+        internal static ConfigEntry<bool> _showHud;
         internal static ConfigEntry<bool> _uiDriver;
         internal static ConfigEntry<float> _scriptPower;
         internal static ConfigEntry<string> _scriptMethod;
@@ -129,6 +145,8 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> _techDiscPresets;
         internal static ConfigEntry<bool> _techLogThrows;
         internal static ConfigEntry<string> _techThrowLog;
+        internal static ConfigEntry<bool> _techAutoThrow;
+        internal static ConfigEntry<bool> _debugLoadLatest;
 
         /// <summary>
         /// The launch entries the TechDisc link writes when it puts a throw's numbers on the
@@ -168,7 +186,13 @@ namespace TechDiscInput
             _hyzerDeg = Config.Bind("Launch", "HyzerAngleDeg", float.MinValue,
                 "Initial hyzer / disc angle in degrees, in the game's own sign convention - the same value its angle input feeds.");
             _launchDeg = Config.Bind("Launch", "LaunchAngleDeg", float.MinValue,
-                "Launch (elevation) angle in degrees above the horizontal, up positive. The game has no field for it: it lives in Throw.direction's y component, so the horizontal aim is kept and the vector is tilted.");
+                "Launch (elevation) angle in degrees above the horizontal, up positive. The game has no field for it: it lives in Throw.direction's y component, so the horizontal aim is kept and the vector is tilted. This is the value the Tech Disc API reports as launchAngle.");
+            _launchMode = Config.Bind("Launch", "LaunchAngleMode", "Add",
+                "How LaunchAngleDeg meets the game's own launch angle. Add (default) = the game's angle plus the Tech Disc's, which is how the two are meant to combine. Replace = the launch angle is the Tech Disc's value alone, which is what the calibration runs used to measure one angle in isolation.");
+            _keepCourseAngle = Config.Bind("Launch", "KeepCourseLaunchAngle", false,
+                "Keep the tilt the game adds by itself on this hole (PlayerDrive.launchAngleModifier, about 5 degrees on Canon Park 1). Off by default: the launch angle then starts at 0, and only what you aim plus what the Tech Disc reports is in it.");
+            _showHud = Config.Bind("Debug", "ShowStatusHud", true,
+                "Draw the on-screen status: which source is throwing, the launch angle against the 0 degree tick, and what the link is doing. Off draws nothing.");
             _uiDriver = Config.Bind("Debug", "EnableUIDriver", false,
                 "Allow F12 to drive the game's menus by pressing its own UI buttons. Off by default: it exists so the harness can reach a hole unattended, and a normal play session should not have it on.");
             _scriptPower = Config.Bind("Launch", "ScriptedPower", 0.8f,
@@ -188,8 +212,12 @@ namespace TechDiscInput
                 "The TechDisc API's base URL. Only for testing against a local stand-in (tools\\techdisc-stub.py); the real service needs no change.");
             _techTokenFile = Config.Bind("TechDisc", "TokenFile", "",
                 "Path of the play-token file. Empty = the default next to the game's own data: %LOCALAPPDATA%\\Low\\Spinoff Games\\Disc Golf Masters\\TechDiscInput\\play-token.txt. A bare file name is taken against that folder; a path with a separator in it is taken against the game's working folder. The token itself never goes in this file or the log.");
-            _techApplyToLaunch = Config.Bind("TechDisc", "ApplyThrowToLaunch", false,
-                "Write a received throw's numbers onto the launch override, switching Launch.Enabled on to use them. Off by default, so a throw can be read and logged without the game throwing it differently while the numbers are being checked.");
+            _techApplyToLaunch = Config.Bind("TechDisc", "ApplyThrowToLaunch", true,
+                "Write a received throw's numbers onto the launch override, switching Launch.Enabled on to use them. On by default: with the link on, that is what makes a Tech Disc throw fly as it was thrown. Turn it off to watch the numbers arrive without the game changing.");
+            _techAutoThrow = Config.Bind("TechDisc", "AutoThrow", true,
+                "Release the disc in the game when a throw arrives from TechDisc: you throw the Tech Disc, the game throws the disc. Off = the numbers come from TechDisc but you release with the game's own controls. Only a throw inside the recent window releases, and only when the game is ready to throw.");
+            _debugLoadLatest = Config.Bind("Debug", "LoadLatestThrowOnConnect", false,
+                "Harness only: read GET /v2/throws/latest once at connect, so a throw already in your history can be put on the launch override for a check. Not a way to replay old throws while playing - the shipping path throws the throws that arrive while you play, and this stays off unless a test run turns it on.");
             _techRecentWindowSec = Config.Bind("TechDisc", "RecentWindowSec", 120f,
                 "How old a throw may be, in seconds counted against TechDisc's server time, to count as recent. The PC's own clock is never used for this.");
             _techTimeoutSec = Config.Bind("TechDisc", "RequestTimeoutSec", 95f,
@@ -225,6 +253,15 @@ namespace TechDiscInput
             TechDiscLink.PullDiscNumbers = _techDiscPresets;
             TechDiscLink.LogThrows = _techLogThrows;
             TechDiscLink.ThrowLogFile = _techThrowLog;
+            TechDiscLink.AutoThrow = _techAutoThrow;
+            TechDiscLink.DebugLoadLatestOnConnect = _debugLoadLatest;
+
+            StatusHud.TechOn = _techOn;
+            StatusHud.LaunchOn = _tuneOn;
+            StatusHud.ShowHud = _showHud;
+            StatusHud.TechLaunchDeg = _launchDeg;
+            StatusHud.KeepCourseAngle = _keepCourseAngle;
+            StatusHud.LaunchMode = _launchMode;
 
             Log.LogInfo($"{PluginName} v{PluginVersion} awake (IL2CPP build, BepInEx 6)");
 
@@ -246,13 +283,18 @@ namespace TechDiscInput
             // type, Unity then calls Update() on it like any other component.
             ClassInjector.RegisterTypeInIl2Cpp<ScriptedThrow>();
             ClassInjector.RegisterTypeInIl2Cpp<TechDiscLink>();
+            ClassInjector.RegisterTypeInIl2Cpp<StatusHud>();
             var go = new GameObject("TechDiscInput_PoC");
             GameObject.DontDestroyOnLoad(go);
             go.AddComponent<ScriptedThrow>();
             go.AddComponent<TechDiscLink>();
-            Log.LogInfo("Hotkeys: F9 tap = UI pointer step, F9 hold = scripted throw; F10 tap = sample log, F10 hold = launch override; F12 tap = UI driver mode, F12 hold = game debug UI; Ctrl+F12 = the TechDisc link on/off");
+            go.AddComponent<StatusHud>();
+            Log.LogInfo("Hotkeys: F9 tap = UI pointer step, F9 hold = scripted throw; F10 tap = sample log, F10 hold = launch override; F12 tap = UI driver mode, F12 hold = game debug UI; Ctrl+F12 = the TechDisc link on/off, which is also the throw source");
+            Log.LogInfo("THROW SOURCE: " + ThrowSourceName() + " - it is shown on screen too (Debug.ShowStatusHud)");
             Log.LogInfo($"TechDisc link: {(_techOn.Value ? "on" : "off")} (no requests while off); play token {TechDiscTokenStore.Describe(TechDiscTokenStore.ReadToken(TechDiscTokenStore.TokenPath(_techTokenFile.Value), out _))} " +
                         $"in {TechDiscTokenStore.TokenPath(_techTokenFile.Value)} - tools\\techdisc-token.ps1 shows and changes it");
+            Log.LogInfo($"launch angle: {_launchMode.Value}, course tilt {(_keepCourseAngle.Value ? "kept" : "dropped, so it starts at 0")}; " +
+                        $"the gauge on screen shows the game's angle, the Tech Disc's and the sum against the 0° tick");
         }
 
         public override bool Unload()
@@ -260,6 +302,19 @@ namespace TechDiscInput
             var ev = InputHandler.onPowerInputChanged;
             if (ev != null && _powerListener != null) ev.RemoveListener(_powerListener);
             return base.Unload();
+        }
+
+        /// <summary>
+        /// The one sentence that says what is throwing, used in the log, on screen and in
+        /// the launch line, so a round's record says which source each throw came from.
+        /// </summary>
+        internal static string ThrowSourceName()
+        {
+            if (_techOn == null || !_techOn.Value) return "IN GAME CONTROLS";
+            var write = _techApplyToLaunch != null && _techApplyToLaunch.Value;
+            var auto = _techAutoThrow != null && _techAutoThrow.Value;
+            return "TECH DISC" + (write ? "" : " (numbers read but not written)") +
+                   (auto ? " (a throw releases the disc)" : " (released by your in-game swing)");
         }
 
         private void OnPowerInputChanged(Vector2 v)
@@ -325,7 +380,8 @@ namespace TechDiscInput
                 Log.LogInfo($"launch: mph={t.launchSpeed:0.0} rpm={t.launchRPM:0.0} " +
                             $"hyzer={t.initialHyzerAngle:0.0} nose={t.initialNoseAngle:0.0} " +
                             $"oatTorque={t.throwPenalties.offAxisTorque:0.00} elev={ElevationDeg(t):0.0} " +
-                            $"putt={t.isPutt} forehand={t.forehand} lefty={t.lefty} disc={DiscName(t)}");
+                            $"putt={t.isPutt} forehand={t.forehand} lefty={t.lefty} disc={DiscName(t)} " +
+                            $"source={LaunchState.Source}");
             }
 
             /// <summary>
@@ -344,7 +400,12 @@ namespace TechDiscInput
                     Log.LogInfo($"throw landed: distance={m:0.0} m ({m * 3.28084:0.0} ft) " +
                                 $"basket={isInsideBasket} putt={__instance.isPutt} " +
                                 $"penalized={__instance.wasPenalized} duration={__instance.duration:0.0}s " +
-                                $"disc={DiscName(__instance)}");
+                                $"disc={DiscName(__instance)} source={LaunchState.Source}");
+                    // Which way the disc left the aim line. The launch line says a hyzer
+                    // angle was written; this says which side it actually curved to, which
+                    // is the only way to know the sign convention matches the Tech Disc's.
+                    var drift = LateralDriftFt(__instance, endPosition);
+                    if (drift != null) Log.LogInfo(drift);
                 }
                 catch (Exception e)
                 {
@@ -387,6 +448,7 @@ namespace TechDiscInput
             [HarmonyPriority(Priority.High)]
             internal static void Prefix(Throw t)
             {
+                LaunchState.Source = ThrowSourceLabel();
                 if (t == null || _tuneOn == null || !_tuneOn.Value) return;
 
                 var changed = "";
@@ -400,10 +462,32 @@ namespace TechDiscInput
                     t.initialHyzerAngle = _hyzerDeg.Value;
                     changed += $" hyzer->{_hyzerDeg.Value:0.0}";
                 }
-                if (_launchDeg.Value != float.MinValue)
+                // The game builds its own elevation into direction before this prefix runs
+                // (aim pitch + PlayerDrive.launchAngleModifier), so the angle it started with
+                // is read back out of the vector and the Tech Disc's angle is added to it.
+                var gameElev = ElevationDeg(t);
+                var aim = LaunchState.AimPitchDeg;
+                var courseMod = float.IsNaN(aim) ? float.NaN : gameElev - aim;
+                LaunchState.GameElevDeg = gameElev;
+                LaunchState.CourseModDeg = courseMod;
+                LaunchState.TechDeg = _launchDeg.Value == float.MinValue ? float.NaN : _launchDeg.Value;
+
+                if (_launchDeg.Value != float.MinValue && !t.isPutt)
                 {
-                    t.direction = WithElevation(t.direction, _launchDeg.Value);
-                    changed += $" elev->{_launchDeg.Value:0.0}";
+                    bool replace = _launchMode != null &&
+                                   _launchMode.Value.Trim().StartsWith("Replace", StringComparison.OrdinalIgnoreCase);
+                    // The base the Tech Disc's angle is added to: the aim the player is
+                    // holding (0 = level), or that plus what the game adds on this hole.
+                    float base_ = float.IsNaN(aim) ? gameElev
+                              : (_keepCourseAngle != null && _keepCourseAngle.Value ? aim + courseMod : aim);
+                    float total = replace ? _launchDeg.Value : base_ + _launchDeg.Value;
+                    t.direction = WithElevation(t.direction, total);
+                    LaunchState.TotalDeg = total;
+                    changed += $" elev->{total:0.0}" +
+                               (replace ? $" (replace: tech {_launchDeg.Value:0.0})"
+                                        : $" (game {base_:0.0} + tech {_launchDeg.Value:0.0})") +
+                               (float.IsNaN(courseMod) ? "" : $", course tilt {courseMod:0.0} " +
+                                 (_keepCourseAngle != null && _keepCourseAngle.Value ? "kept" : "dropped"));
                 }
                 bool speedWasOverridden = false;
                 if (_speedMph.Value != float.MinValue)
@@ -445,8 +529,32 @@ namespace TechDiscInput
                     changed += $" oat->{_oatTorque.Value:0.00}";
                 }
                 if (changed.Length > 0)
-                    Log.LogInfo("launch override:" + changed);
+                    Log.LogInfo("launch override:" + changed + " [source: " + LaunchState.Source + "]");
             }
+
+            /// <summary>
+            /// Which launch state this throw is leaving with, said the same way in the log,
+            /// on screen and in the launch line: the Tech Disc throw that armed the values,
+            /// the config file, or nothing at all.
+            /// </summary>
+            private static string ThrowSourceLabel()
+            {
+                if (_tuneOn == null || !_tuneOn.Value) return "game controls";
+                var id = TechDiscLink.LastThrowWritten;
+                if (_techOn != null && _techOn.Value && id != null) return "techdisc throw " + id;
+                // The override is on but nothing is armed - no config value, no throw - so
+                // the game's own swing is what the disc leaves with, and the line says so
+                // rather than naming an override that writes nothing.
+                return AnyValueArmed() ? "launch override (config)" : "game controls";
+            }
+
+            /// <summary>Whether the prefix has anything to write: a config value, a speed
+            /// scale away from 1, or a throw's numbers left armed by the link.</summary>
+            private static bool AnyValueArmed() =>
+                _noseDeg.Value != float.MinValue || _hyzerDeg.Value != float.MinValue ||
+                _speedMph.Value != float.MinValue || _spinRpm.Value != float.MinValue ||
+                _launchDeg.Value != float.MinValue || _oatTorque.Value != float.MinValue ||
+                Math.Abs(_speedScale.Value - 1f) > 1e-4f;
 
             /// <summary>
             /// The game's own speed-to-spin weld, so an overridden speed gets the spin
@@ -480,6 +588,24 @@ namespace TechDiscInput
                 double cos = Math.Cos(r), sin = Math.Sin(r);
                 return new UnityEngine.Vector3((float)(h.x * cos), (float)sin, (float)(h.z * cos));
             }
+        }
+
+        /// <summary>
+        /// Where the throw ended relative to the aim line it left along: how far past the
+        /// lie, and how far to the left or right of that line. Unity units are metres, so
+        /// both are reported in feet, as the HUD does.
+        /// </summary>
+        private static string LateralDriftFt(Throw t, Vector3 endPosition)
+        {
+            var d = t.direction;
+            var flat = new Vector3(d.x, 0f, d.z);
+            if (flat.sqrMagnitude < 1e-8f) return null;
+            flat = flat.normalized;
+            var right = Vector3.Cross(Vector3.up, flat);   // Unity: Cross(up, forward) = right
+            var off = endPosition - t.startPosition;
+            float along = Vector3.Dot(off, flat) * 3.28084f;
+            float lat = Vector3.Dot(off, right) * 3.28084f;
+            return $"drift: {Mathf.Abs(lat):0.0} ft {(lat >= 0f ? "right" : "left")} of the aim line, {along:0.0} ft along it";
         }
 
         public static float ElevationDeg(Throw t)
@@ -522,8 +648,50 @@ namespace TechDiscInput
             private readonly List<string> _uiPaths = new List<string>();
             private int _uiIndex;
 
+            // The one frame loop the TechDisc link asks for a release, so a throw that
+            // arrives over the network can release the disc the same way a key does.
+            internal static ScriptedThrow Current;
+
             // Il2CppInterop calls this constructor when IL2CPP instantiates the type.
-            public ScriptedThrow(IntPtr ptr) : base(ptr) { }
+            public ScriptedThrow(IntPtr ptr) : base(ptr) { Current = this; }
+
+            /// <summary>
+            /// Release a disc because a Tech Disc throw arrived. Only when the game is on a
+            /// hole and ready to throw, and only when no disc is already in flight: a throw
+            /// that lands while the player is between lies must not fire into a menu or
+            /// into a flight that is already going.
+            /// </summary>
+            internal static void ReleaseForTechDiscThrow(string throwId)
+            {
+                var s = Current;
+                if (s == null) { Log.LogWarning("techdisc: no frame loop component, so the throw could not be released"); return; }
+                var player = UnityEngine.Object.FindAnyObjectByType<PlayerBehaviour>();
+                if (player == null)
+                {
+                    Log.LogInfo($"techdisc throw {throwId}: no PlayerBehaviour in the scene, so nothing was released (the numbers are armed for the next throw)");
+                    return;
+                }
+                if (player.playerState != PlayerState.ReadyToThrow && player.playerState != PlayerState.RunupOngoing)
+                {
+                    Log.LogInfo($"techdisc throw {throwId}: the player is {player.playerState}, not ready to throw, so nothing was released");
+                    return;
+                }
+                var disc = UnityEngine.Object.FindAnyObjectByType<DiscBehaviour>();
+                if (disc != null && disc.IsThrown)
+                {
+                    Log.LogInfo($"techdisc throw {throwId}: a disc is already in flight, so nothing was released");
+                    return;
+                }
+                if (s._phase != Phase.Idle)
+                {
+                    Log.LogInfo($"techdisc throw {throwId}: a swing is already running, so nothing was released");
+                    return;
+                }
+                Log.LogInfo($"techdisc throw {throwId}: releasing the disc in the game with these numbers");
+                s._phase = Phase.Windup;
+                s._t = 0f;
+                s._samples = 0;
+            }
 
             private void Update()
             {
@@ -561,18 +729,21 @@ namespace TechDiscInput
                             Log.LogInfo($"launch override: {(_tuneOn.Value ? "on" : "off")} " +
                                         $"(mph={_speedMph.Value}, hyzer={_hyzerDeg.Value}, nose={_noseDeg.Value}, " +
                                         $"elev={_launchDeg.Value}, rpm={_spinRpm.Value}, oat={_oatTorque.Value}, " +
-                                        $"speedScale={_speedScale.Value})");
+                                        $"speedScale={_speedScale.Value}; launch angle mode={_launchMode.Value}, " +
+                                        $"course angle kept={_keepCourseAngle.Value})");
                         });
 
+                    // Ctrl held at any point during the F12 press decides what its release
+                    // does, the tap and the hold alike. It is latched rather than read on the
+                    // release frame, because a key sent by SendKeys (or a person who lets go
+                    // of Ctrl first) can release Ctrl a frame before F12.
+                    var ctrl = kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed;
+                    if (kb.f12Key.isPressed && ctrl) _ctrlOn12 = true;
                     Track(kb.f12Key, ref _held12,
-                        () => { if (_ctrlOn12) ToggleTechDisc(); else ToggleUiMode(); },
-                        () => { if (_ctrlOn12) ToggleTechDisc(); else ToggleDebugUI(); });
-                    // Ctrl held during an F12 press decides what its release does, the tap and
-                    // the hold alike; this is read after Track, so the release frame still
-                    // sees what was held while the key was down.
-                    _ctrlOn12 = kb.f12Key.isPressed && kb.leftCtrlKey.isPressed;
+                        () => { var c = _ctrlOn12; _ctrlOn12 = false; if (c) ToggleTechDisc(); else ToggleUiMode(); },
+                        () => { var c = _ctrlOn12; _ctrlOn12 = false; if (c) ToggleTechDisc(); else ToggleDebugUI(); });
 
-                    if (kb.f9Key.isPressed && kb.leftCtrlKey.isPressed && player != null) Fire();
+                    if (kb.f9Key.isPressed && (kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed) && player != null) Fire();
                 }
 
                 if (_phase != Phase.Idle) Step();
@@ -640,8 +811,10 @@ namespace TechDiscInput
             {
                 if (_techOn == null) return;
                 _techOn.Value = !_techOn.Value;
-                Log.LogInfo($"TechDisc link: {(_techOn.Value ? "on" : "off")} " +
-                            $"(throw numbers from TechDisc onto the launch override: {(_techApplyToLaunch.Value ? "on" : "off")}; " +
+                Log.LogInfo($"THROW SOURCE is now {ThrowSourceName()} " +
+                            $"(link: {(_techOn.Value ? "on" : "off")}; throw numbers onto the launch override: " +
+                            $"{(_techApplyToLaunch.Value ? "on" : "off")}; a throw releases the disc: " +
+                            $"{(_techAutoThrow != null && _techAutoThrow.Value ? "on" : "off")}; " +
                             $"recent window {(_techRecentWindowSec != null ? _techRecentWindowSec.Value : 120f):0.#} s against TechDisc's clock)");
             }
 

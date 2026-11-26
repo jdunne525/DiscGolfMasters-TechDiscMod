@@ -1,7 +1,10 @@
 # Disc Golf Masters — Tech Disc input mod
 
-Feasibility study and plan for feeding a **Tech Disc** (a thrown disc-shaped
-controller) into **Disc Golf Masters** on Steam as the input to a throw.
+Feasibility study, plan and working mod for feeding a **Tech Disc** (a thrown
+disc-shaped controller) into **Disc Golf Masters** on Steam as the input to a throw.
+The mod loads into the shipped build, reads your throws from Tech Disc, and throws
+them in the game: `tools\mod.cmd install` and `tools\mod.cmd enable` set it up, and
+"Play with it" below says what is on screen while you play.
 
 * Task started: 2026-11-24
 * Game: Disc Golf Masters, Steam app **2819400** (Spin Off Games / Bonus Stage Publishing)
@@ -23,15 +26,65 @@ and a scripted throw releases a disc there with the launch override applied.
 |---|---|
 | `plans/techdisc-input-feasibility.md` | The findings: Steam/store evidence, engine + scripting backend, the throw input pipeline, three mod routes, risks, staged plan |
 | `plans/techdisc-api-v2.md` | The TechDisc V2 API as it is published: the four release numbers, the server-time cursor rules that say a throw is new, low-speed attempts, rate limits, and where the play token is kept |
-| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, and `TechDiscLink` — the API poller that puts a throw's numbers on the override |
+| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `TechDiscLink` — the API poller that puts a throw's numbers on the override — and `StatusHud`, the on-screen panel that says which source is throwing and shows the launch angle against 0 |
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id, and the documented new-throw wait loop. It compiles the plugin's `MiniJson.cs`, `ServerClock.cs`, `TechDiscTokenStore.cs` and `TechDiscPayload.cs`, so what it tests is what the game runs |
 | `src/TechDiscInput/` | The plugin for the **Mono demo**: same idea, BepInEx 5, reflection into the game's `Managed/*.dll` |
+| `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `techdisc-on`, `techdisc-off`, `status`. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
 | `tools/gen-proxies.ps1` | Generate Il2CppInterop proxy assemblies from an IL2CPP install (compile-time types) |
 | `tools/build-deploy-il2cpp.ps1` | Fetch + stage the BepInEx 6 Unity.IL2CPP deploy folder, build and stage the IL2CPP plugin |
 | `tools/build-deploy.ps1`, `tools/install-mod.ps1`, `tools/uninstall-mod.ps1` | Same for the Mono demo; `install-mod.ps1` picks BepInEx 5 or 6 by looking for `GameAssembly.dll` |
-| `tools/techdisc-token.ps1` | Where the play token lives, when it expires, and how to change it (the token is never printed) |
+| `tools/techdisc-token.ps1`, `tools/techdisc-token.cmd` | Where the play token lives, when it expires, and how to change it (the token is never printed) |
+| `tools/reader.cmd` | The command-line reader without needing to type the `dotnet run` line |
 | `tools/techdisc-stub.py`, `tools/techdisc-reader-test.sh` | A local stand-in for the API's contract, and the checks that run the reader against it — the cursor rules, the low-speed rule, the skew rule |
 | `_sandbox/` | Local scratch: copies of the installs + the deploy folders and logs (not in git) |
+
+## Play with it: turning the mod on and off
+
+Nothing here needs a modding knowledge, a game folder you edit by hand, or a Steam
+"verify integrity". Two commands, once each:
+
+```bat
+tools\mod.cmd install     :: puts the mod's two files in the game folder, switched off
+tools\mod.cmd enable      :: from the next launch, the Tech Disc throws for you
+```
+
+and to go back to the game exactly as shipped:
+
+```bat
+tools\mod.cmd disable     :: the game launches untouched; the files stay, ready to re-enable
+tools\mod.cmd uninstall   :: or remove the two files entirely
+```
+
+`tools\mod.cmd status` answers "what is where, and which of the two is throwing next time I
+launch?" — the game folder, whether BepInEx will load, which plugin dll and when it was
+built, where the log is, whether a play token is present, and the throw source at launch.
+
+**What the two switches actually are.** `enable` / `disable` change one line in the game
+folder's `doorstop_config.ini`: `enabled = true` hands the process to BepInEx, `enabled =
+false` leaves it alone. Nothing else is touched, so turning the mod off needs no rebuild
+and survives a game update (after an update, re-run `install`, then regenerate the proxies
+and rebuild). `techdisc-on` / `techdisc-off` — or **Ctrl+F12 in game** — choose the throw
+source, and BepInEx saves that key, so what you last chose in game is what the next launch
+starts with.
+
+**Which source is throwing is said on screen**, in a panel at the bottom-left that appears
+while a hole is loaded: `THROWING WITH: TECH DISC` in green or `THROWING WITH: IN GAME
+CONTROLS` in grey, with the launch angle line and the link's state under it
+(`Debug.ShowStatusHud = false` hides the panel; the log always says the source). Every
+throw's log line names its source too:
+
+```
+launch: mph=53.5 rpm=972.1 hyzer=13.8 nose=6.6 elev=9.1 ... source=techdisc throw 1795136250
+launch: mph=53.1 rpm=1079.3 hyzer=0.0 nose=0.0 elev=5.3 ... source=game controls
+```
+
+With `TechDisc.Enabled` on and the token stored, a round plays like this: you throw your
+Tech Disc, the mod reads that throw from the API within a second or two, and the disc in
+the game releases with your speed, spin, hyzer, nose angle and launch angle
+(`TechDisc.AutoThrow`, on by default). Turn `AutoThrow` off if you would rather release
+with the game's own controls and only borrow the numbers. A throw only releases when the
+game is ready to throw and no disc is in flight — a throw that lands while you are walking
+to the next lie arms the numbers and says so instead of firing into a menu.
 
 ## Build and run against the shipped game (IL2CPP)
 
@@ -59,7 +112,7 @@ mod):
 | F9 | UI driver: step the button pointer | one scripted throw (on a hole) |
 | F10 | log every throw-input sample | toggle the launch override (nose / spin / wobble / speed, from `BepInEx/config/com.techdisc.input.cfg`) |
 | F12 | UI driver on/off, dumping every `Button` with its path and screen rect | the game's own debug UI: speed, RPM, hyzer, nose, input count |
-| Ctrl+F12 | the TechDisc link on/off (nothing is requested while it is off) | the same: Ctrl decides what an F12 release does, however long the press |
+| Ctrl+F12 | the throw source: TechDisc link on/off, said in the log and on the panel (nothing is requested while it is off) | the same: Ctrl held at any point during the press decides what the release does |
 
 The EA build shows a "game modification identified" dialog on launch; Enter
 dismisses it and only online play is lost. Launch parameters are edited in the
@@ -71,11 +124,50 @@ restart is ~20 s). Close the game before rebuilding — the loader holds the dll
 
 ## Read a throw from Tech Disc
 
-`TechDisc.Enabled` (off by default) makes the plugin read this account's throws from
-`https://api.techdisc.com` and put their `speedMph`, `spinRpm`, `hyzerAngle`, `noseAngle`
-and `launchAngle` on the launch override; `ApplyThrowToLaunch` is what lets it write.
-What the API gives, and how a throw is known to be new, is
-[plans/techdisc-api-v2.md](plans/techdisc-api-v2.md).
+`TechDisc.Enabled` (off by default, and `tools\mod.cmd enable` turns it on) makes the
+plugin read this account's throws from `https://api.techdisc.com` and put their
+`speedMph`, `spinRpm`, `hyzerAngle`, `noseAngle` and `launchAngle` on the launch override;
+`ApplyThrowToLaunch` is what lets it write. What the API gives, and how a throw is known to
+be new, is [plans/techdisc-api-v2.md](plans/techdisc-api-v2.md).
+
+**Only throws that arrive while you play are thrown.** The shipping path is the long-poll
+`GET /v2/throws/latest/wait`, armed with a server-time cursor, and `RecentWindowSec` (120 s
+against Tech Disc's clock) says whether a throw is yours-now or history. Throws already in
+the account's history are not replayed into the game; `Debug.LoadLatestThrowOnConnect` is
+the one exception, a harness switch that reads `GET /v2/throws/latest` once so a past
+throw's four numbers can be thrown once and measured. It is off by default and the log says
+"debug, not the play path" whenever it is the source.
+
+### The launch angle: added to the game's, on a 0-degree base
+
+The game has no launch-angle field — its elevation lives in `Throw.direction`'s y
+component, built as *aim pitch + the hole's own tilt* (`PlayerDrive.launchAngleModifier`,
+about 5° on Canon Park 1). `LaunchTuner` reads that angle back out of the vector before the
+disc is released and then:
+
+* `LaunchAngleMode = Add` (default) — the Tech Disc's `launchAngle` is **added** to the
+  game's angle. `Replace` is what the calibration runs used to measure one angle alone.
+* `KeepCourseLaunchAngle = false` (default) — the hole's tilt is dropped, so the angle
+  **starts at 0**: what is in the throw is the aim you are holding plus what the Tech Disc
+  reported. Set it to `true` to keep the game's course tilt as well.
+* The panel draws a gauge with a white tick at **0°**, a blue mark at the game's angle and
+  a yellow mark at the sum, and says the same in words:
+  `launch angle game +1.1° tech disc +9.2° -> throwing at +10.4° (the white tick is 0°)`.
+
+The log line says the arithmetic at release:
+
+```
+launch override: nose->6.6 hyzer->13.8 elev->9.1 (game -0.2 + tech 9.2), course tilt 5.3 dropped mph->53.5 rpm->972.1 [source: techdisc throw 1795136250]
+```
+
+Measured on the shipped build, Canon Park 1, with a throw from the account behind the play
+token in this Task (`_sandbox\run-real.sh`, scratch): the game's own controls give
+`mph=53.1 rpm=1079.3 hyzer=0.0 nose=0.0 elev=5.3`, landing 273 ft; the same tee with that
+Tech Disc throw gives `mph=53.5 rpm=972.1 hyzer=13.8 nose=6.6 elev=9.1`, landing 228 ft,
+33 ft left of the aim line — more hyzer and a higher release, which is what the API's
+`secondaryType: Hyzer` on that throw describes. `TechDisc.InvertHyzer` and
+`TechDisc.InvertSpin` are left off: positive hyzer drifts left for an RHBH throw, which is
+the game's own convention, and the game's `launchRPM` is a positive magnitude.
 
 The **play token is not in the plugin and not in the mod's config file**. It sits with the
 game's own data, and rotating it is overwriting that file — no rebuild, no restart, the
@@ -88,17 +180,28 @@ tools\techdisc-token.ps1 -Clear                # forget it
 # %LOCALAPPDATA%\Low\Spinoff Games\Disc Golf Masters\TechDiscInput\play-token.txt
 ```
 
+(`tools\techdisc-token.cmd` is the same, for a machine where PowerShell scripts are
+"running scripts is disabled" — the default, and why every `.cmd` wrapper here passes
+`-ExecutionPolicy Bypass`.)
+
 The command-line reader is the same code without the game, and is how the API is checked
 before a session:
 
 ```powershell
-dotnet run --project src\TechDiscReader -- time      # the server clock, and the drift line
-dotnet run --project src\TechDiscReader -- discs     # this account's disc presets
-dotnet run --project src\TechDiscReader -- latest    # the newest eligible throw (204 = none)
-dotnet run --project src\TechDiscReader -- throw <id>  # an older throw: the API lists none,
-                                                       # so an id is the only other address
-dotnet run --project src\TechDiscReader -- watch     # the documented new-throw loop
-bash tools/techdisc-reader-test.sh                   # the contract checks, against a local stub
+tools\reader.cmd time       # the server clock, and the drift line
+tools\reader.cmd discs      # this account's disc presets
+tools\reader.cmd latest     # the newest eligible throw (204 = none)
+tools\reader.cmd watch      # the documented new-throw loop
+bash tools/techdisc-reader-test.sh   # the contract checks, against a local stub
+```
+
+Or the long form, which is what `.cmd` runs and which needs the .NET SDK:
+
+```powershell
+dotnet run --project src\TechDiscReader -c Release -- latest
+dotnet run --project src\TechDiscReader -c Release -- throw <id>
+                                              # an older throw: the API lists none,
+                                              # so an id is the only other address
 ```
 
 Every timestamp the mod reports is Tech Disc's server clock: the cursor that arms the

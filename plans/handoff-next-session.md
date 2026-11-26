@@ -1,9 +1,11 @@
 # Handoff — Tech Disc input mod for Disc Golf Masters, where it stands
 
 Written 2026-11-25 at the end of attempt 4 of task `U6kwEJAlN8Kz`, refreshed the same
-day at the end of attempt 1 of task `yddjsNlwP4hQ`: the verification run below was done,
-`Plugin.cs` is committed (`3935020`) and the question is answered — the measured numbers
-are in [techdisc-input-feasibility.md](techdisc-input-feasibility.md) section 4c. This is a
+day at the end of attempt 1 of task `yddjsNlwP4hQ`, and again 2026-11-26 at the end of
+task `j42J91Xk4-Bs` (the play token, the on/off switch, the source panel, the launch angle
+added to the game's): the verification run below was done, `Plugin.cs` is committed
+(`3935020`) and the question is answered — the measured numbers are in
+[techdisc-input-feasibility.md](techdisc-input-feasibility.md) section 4c. This is a
 starting-point document for whoever picks this up next, not a summary of the whole
 project — [techdisc-input-feasibility.md](techdisc-input-feasibility.md) is that, and
 section 4b there covers the shipped-build work in full.
@@ -19,23 +21,54 @@ stub of the API: `launch: mph=58.3 rpm=1120.0 hyzer=10.0 nose=4.0 elev=7.0`, lan
 `%LOCALAPPDATA%\Low\Spinoff Games\Disc Golf Masters\TechDiscInput\play-token.txt`, rotated
 with `tools\techdisc-token.ps1` while the game runs.
 
-**One thing is still open:** no play token ever reached the task, so nothing has been read
-from the person's real account — no real throw has been compared with the game's, and the
-sign conventions (`TechDisc.InvertSpin`, `TechDisc.InvertHyzer`) are still unsettled. The
-first real read is `tools\techdisc-token.ps1 -Token "<token>"` and then
-`dotnet run --project src\TechDiscReader -- latest`; the checks to run are in
+**That open item is closed.** A play token arrived with the task after this one, was
+stored with the game's own data (209 chars, fingerprint `245f0c48`, expires
+2027-01-24 18:08:44Z), and has been read against `https://api.techdisc.com`: 11 disc
+presets, latest throw `1795136250` at `mph=53.5 rpm=972.1 hyzer=13.8 nose=6.6 launch=9.2`,
+and that throw thrown once in the shipped game and measured against the game's own throw
+from the same tee. The numbers, the sign conventions and what was run are in
 [techdisc-api-v2.md](techdisc-api-v2.md), "What has been run, and what has not".
+
+## Since this file was written: playing a whole round with it
+
+The task after that one took the mod from "the seam works" to "someone can play a round":
+
+* **`tools\mod.ps1` / `tools\mod.cmd`** — `install`, `enable`, `disable`, `uninstall`,
+  `techdisc-on`, `techdisc-off`, `status`. Enabling is one line in the game folder's
+  `doorstop_config.ini`; disabling leaves the game exactly as shipped and needs no rebuild.
+  `.cmd` wrappers (`mod.cmd`, `techdisc-token.cmd`, `reader.cmd`) get past PowerShell's
+  default "running scripts is disabled", which is what a non-modder hits first.
+* **The throw source is named, not implied**: `THROW SOURCE:` in the log, `source=` on every
+  `launch:` and `throw landed:` line, `THROWING WITH: TECH DISC / IN GAME CONTROLS` on
+  screen, and `Ctrl+F12` switches it mid-round (BepInEx saves the key, so the choice
+  survives a relaunch).
+* **`StatusHud.cs`** — the on-screen panel: the source, the launch-angle line, and a gauge
+  with a white tick at 0°, a blue mark at the game's aim angle and a yellow mark at the sum.
+  It appears only while a hole is loaded (in the menus it covered the course cards' labels).
+  UGUI with the build's own `LegacyRuntime.ttf`, and IMGUI if that font is absent.
+* **Launch angle is added, on a 0 base** — `Launch.LaunchAngleMode = Add` (default) and
+  `Launch.KeepCourseLaunchAngle = false` (default, drops the hole's ≈5° tilt so the angle
+  starts at 0). Measured: `elev->9.1 (game -0.2 + tech 9.2), course tilt 5.3 dropped`.
+* **`TechDisc.AutoThrow`** (default on) releases the disc when a throw arrives, guarded by
+  the player state, an in-flight disc and an in-progress swing; off means the numbers come
+  from Tech Disc but you release with the game's controls. Past throws are not replayed:
+  `Debug.LoadLatestThrowOnConnect` is the only way to reach one and it is for tests, saying
+  "debug, not the play path" in the log.
+* **`Ctrl+F12` needs the Ctrl latch**: reading `kb.f12Key.isPressed && kb.leftCtrlKey.isPressed`
+  after `Track` missed it, because the release frame sees neither key held. The chord is now
+  latched while held and read at release; measured through injected `ctrl+f12`, which does
+  reach Unity (only injected *modifier-only* presses are invisible).
 
 ## Prompt for the next session
 
 ```
 Continue the Disc Golf Masters Tech Disc input mod task. Read
 G:\work\git\DiscGolfMasters_TechDiscMod\plans\handoff-next-session.md first and do
-what its "Do next" section says; the measured facts in it are already established, so
-do not re-derive them. Read G:\work\git\pithagoras\data\task-briefs\U6kwEJAlN8Kz\
-task-brief.md for the standing instructions (attempt counter, completion marker, what
-must not be committed) and follow them. Answer the "Question still to answer" section
-in the final response, and verify rather than assert.
+what its "Do next, in order" section says; the measured facts in it are already
+established, so do not re-derive them. Follow the standing instructions of the task
+brief you are given (attempt counter, completion marker, what must not be committed).
+Verify rather than assert, and read plans/techdisc-api-v2.md "What has been run, and
+what has not" before claiming anything about the TechDisc side.
 ```
 
 ## Where things live
@@ -44,7 +77,7 @@ in the final response, and verify rather than assert.
 |---|---|
 | Repo | `G:\work\git\DiscGolfMasters_TechDiscMod` |
 | Standing brief | `G:\work\git\pithagoras\data\task-briefs\U6kwEJAlN8Kz\task-brief.md` — attempt 4 of up to 5, work alone, finish with the literal completion marker in a fenced code block, commit neither the brief nor `_sandbox/` |
-| Steam install (never modified) | `G:\Games\steam_joe\steamapps\common\Disc Golf Masters` |
+| Steam install | `G:\Games\steam_joe\steamapps\common\Disc Golf Masters` — two files added by `tools\install-mod.ps1` (`winhttp.dll`, `doorstop_config.ini`) and nothing else; `tools\mod.cmd disable` removes their effect and `uninstall` removes them. Its BepInEx, plugin, config and log live in `_sandbox\deploy-il2cpp` |
 | Game copy used for testing | `_sandbox\game-full` |
 | Deploy folder | `_sandbox\deploy-il2cpp` (BepInEx 6 Unity.IL2CPP `6.0.0-be.793`); plugin at `BepInEx\plugins\TechDiscInput.Il2Cpp.dll` |
 | Mod runtime log | `_sandbox\deploy-il2cpp\BepInEx\LogOutput.log` |
@@ -72,7 +105,7 @@ whatever produced it — measured with a second throw from the new lie, on anoth
 | `SpeedMph` | `Throw.launchSpeed` | absolute mph; `SpeedScale` still works, `SpeedMph` wins |
 | `HyzerAngleDeg` | `Throw.initialHyzerAngle` | game's own sign convention — the value its angle input feeds |
 | `NoseAngleDeg` | `Throw.initialNoseAngle` | disc rotation, not velocity |
-| `LaunchAngleDeg` | `Throw.direction` | no elevation field exists; `LaunchTuner.WithElevation` keeps horizontal aim and tilts the unit vector, **replacing** the game's own `PlayerDrive.launchAngleModifier` (≈5° on Canon Park 1) rather than adding to it |
+| `LaunchAngleDeg` | `Throw.direction` | no elevation field exists; `LaunchTuner.WithElevation` keeps horizontal aim and tilts the unit vector. The game's own angle (aim pitch + `PlayerDrive.launchAngleModifier`, ≈5° on Canon Park 1) is read back out of the vector first: `LaunchAngleMode = Add` (default) **adds** the Tech Disc's angle to it, and `KeepCourseLaunchAngle = false` (default) drops the hole's tilt so the angle starts at 0. `Replace` is the old behaviour, for measuring one angle alone |
 | `SpinRpm` | `Throw.launchRPM` | the game welds spin to its own speed at 20.3 RPM per mph; a speed the mod writes re-welds spin through the game's own `Huckit.MPHtoRPM` unless `SpinRpm` is set, and putts are never re-welded |
 | `OffAxisTorque` | `ThrowPenalty.offAxisTorque` | value type: copy out, edit, write back |
 | `Enabled` | — | master switch; F10 hold toggles it in play |
@@ -158,6 +191,8 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
   * `F12` tap = UI driver on/off (dumps every `Button` with hierarchy path and screen
     rect in screenshot pixels), `F12` hold = the game's own debug UI
   * `Ctrl+F9` also fires for a real hardware Ctrl — only injected modifiers are invisible.
+  * `Ctrl+F12` toggles the throw source and does reach Unity when the chord is latched
+    (see above); `ctrl+f12` through the skill's `input.ps1` flips it both ways in the log.
 * The EA build pops a **modal "game modification identified"** dialog on launch; Enter
   dismisses it, only online play is lost. While it is up the game's own UI takes nothing —
   but the harness does not need it dismissed: it was still on screen 52 s into a launch in
@@ -177,18 +212,23 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
 
 ## Do next, in order
 
-1. **Stage 2 — calibration.** Log real human gamepad/mouse swings the same way (F10 tap
+1. **One round on the real service, thrown by the person.** Everything the shipping path
+   needs has been run — the token against the live API, the wait path against the stub,
+   real numbers onto the launch state on the shipped build — but a throw made on the Tech
+   Disc *during* a round is the person's to make. `tools\mod.cmd enable`, `tools\reader.cmd
+   watch` in another window, then play; `_sandbox\run-mode.sh` shows how the log lines look.
+2. **Stage 2 — calibration.** Log real human gamepad/mouse swings the same way (F10 tap
    logs every sample) to get the game's sample rate and the Tech Disc → sample-stream
    constants; decide whether the bridge drives `SubmitPowerInput` (faithful: the game's
    own release, penalties and animations intact) or writes the launch state directly
    (exact: the four numbers land verbatim, measured — see the table above). Both seams
    exist; the config already lets either be chosen.
-2. **Stage 3 — bridge.** Tech Disc reader → localhost socket → plugin, with a HUD line
-   for swing speed / mapped power. Do not inspect the Tech Disc API itself yet — the
-   person asked only about the game side.
-3. **Stage 4 — polish**: per-disc-style tuning, run-up sync, putt mode, calibration file.
+3. **Stage 4 — polish**: per-disc-style tuning from the API's disc presets (they are read
+   already, and the throw log names the disc a throw was made with), run-up sync, putt mode
+   (putts are never overridden today), calibration file.
 4. Re-dump proxies and re-check the patched signatures after every game update
-   (`tools\gen-proxies.ps1`, then the startup log's patched count must stay 6).
+   (`tools\gen-proxies.ps1`, then the startup log's patched count must stay 6), then
+   `tools\mod.cmd install` again if the game folder's two files went with the update.
 
 Keep the harness reusable where it is: the generic look/act/sequence scripts belong in
 the `drive-game-from-screenshots` skill, and only this game's menu route and hotkeys
