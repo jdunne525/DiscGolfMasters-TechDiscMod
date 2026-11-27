@@ -56,10 +56,24 @@ namespace TechDiscModGui
             Text = "Tech Disc mod - control panel (Disc Golf Masters)";
             AutoScaleMode = AutoScaleMode.Font;
             Font = new Font("Segoe UI", 9f);
-            MinimumSize = new Size(640, 560);
-            ClientSize = new Size(920, 700);
+            // MinimumSize is the window's size, not the client's, so the panel's minimum is
+            // converted rather than guessed: the five fixed rows plus the log at its own minimum
+            // need 940 px of client, and a shorter window hides the API key group, the log and
+            // the status line - the state this layout exists to avoid. The window still grows,
+            // and the extra room goes to the log.
+            MinimumSize = SizeFromClientSize(new Size(760, 940));
+            ClientSize = new Size(1000, 940);
             StartPosition = FormStartPosition.CenterScreen;
 
+            // Two things made the panel a banner over an empty window: a group's inner table was
+            // never added to its group, and a group whose table fills it reports no preferred
+            // size of its own, so an AutoSize row of the root table hands it zero height. Each
+            // table is now added to its group, and each group gets a row of the height its
+            // content needs - measured, with room for a value that wraps to a second line. The
+            // groups fill the column so a long path wraps inside its own row instead of pushing
+            // the window wider, and only the log row and the two AutoSize labels (a Label does
+            // report a preferred size) stretch. The log keeps the Percent row so the window has
+            // something to grow into.
             var root = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
@@ -67,10 +81,14 @@ namespace TechDiscModGui
                 RowCount = 7,
                 Padding = new Padding(10, 8, 10, 8),
             };
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize, 0f));
-            for (var i = 0; i < 5; i++) root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // the banner
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 240f));    // Where it is
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 158f));    // The mod's switch
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 148f));    // Throw source
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 200f));    // Tech Disc API key
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));     // What happened
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // the status line
 
             _banner = new Label
             {
@@ -136,6 +154,7 @@ namespace TechDiscModGui
             flow.Controls.Add(_btnReadLog);
             Span(t, flow);
 
+            g.Controls.Add(t);
             return g;
         }
 
@@ -168,7 +187,7 @@ namespace TechDiscModGui
             var note = new Label
             {
                 AutoSize = true,
-                MaximumSize = new Size(640, 0),
+                MaximumSize = new Size(880, 0),
                 ForeColor = SystemColors.GrayText,
                 Margin = new Padding(0, 4, 0, 0),
                 Text = "On and off is one line in the game folder's doorstop_config.ini, so turning the mod off needs no " +
@@ -176,6 +195,7 @@ namespace TechDiscModGui
             };
             Span(t, note);
 
+            g.Controls.Add(t);
             return g;
         }
 
@@ -227,7 +247,7 @@ namespace TechDiscModGui
             var note = new Label
             {
                 AutoSize = true,
-                MaximumSize = new Size(640, 0),
+                MaximumSize = new Size(880, 0),
                 ForeColor = SystemColors.GrayText,
                 Margin = new Padding(0, 4, 0, 0),
                 Text = "Ctrl+F12 in game switches the source mid-round, and BepInEx saves that choice - what you last " +
@@ -235,6 +255,7 @@ namespace TechDiscModGui
             };
             Span(t, note);
 
+            g.Controls.Add(t);
             return g;
         }
 
@@ -297,7 +318,7 @@ namespace TechDiscModGui
             var hint = new Label
             {
                 AutoSize = true,
-                MaximumSize = new Size(640, 0),
+                MaximumSize = new Size(880, 0),
                 ForeColor = SystemColors.GrayText,
                 Margin = new Padding(0, 4, 0, 0),
                 Text = "Get a Play token from the TechDisc web or mobile app (it needs the loadLastThrow permission). " +
@@ -307,6 +328,7 @@ namespace TechDiscModGui
             };
             Span(t, hint);
 
+            g.Controls.Add(t);
             return g;
         }
 
@@ -318,7 +340,7 @@ namespace TechDiscModGui
                 Dock = DockStyle.Fill,
                 Margin = new Padding(0, 4, 0, 0),
                 Padding = new Padding(10, 6, 10, 8),
-                MinimumSize = new Size(0, 150),
+                MinimumSize = new Size(0, 120),
             };
             var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -662,17 +684,21 @@ namespace TechDiscModGui
         private static GroupBox Group(string text) => new()
         {
             Text = text,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            AutoSize = false,
+            Dock = DockStyle.Fill,
             Margin = new Padding(0, 4, 0, 4),
             Padding = new Padding(10, 8, 10, 8),
         };
 
         private static TableLayoutPanel TwoColumn() => new()
         {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            AutoSize = false,
+            Dock = DockStyle.Fill,
+            Padding = new Padding(0, 4, 0, 0),
             ColumnCount = 2,
+            // The name column is a fixed width and the value column takes the rest, so a long
+            // path wraps inside its own row instead of pushing the group wider than the window.
+            ColumnStyles = { new ColumnStyle(SizeType.Absolute, 150f), new ColumnStyle(SizeType.Percent, 100f) },
         };
 
         private static void Row(TableLayoutPanel t, string name, Control control)
@@ -693,7 +719,7 @@ namespace TechDiscModGui
         private static Label Value() => new()
         {
             AutoSize = true,
-            MaximumSize = new Size(560, 0),
+            MaximumSize = new Size(880, 0),
             Margin = new Padding(0, 3, 0, 3),
             Font = new Font("Consolas", 9f),
         };
