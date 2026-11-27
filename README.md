@@ -37,7 +37,7 @@ and a scripted throw releases a disc there with the launch override applied.
 | `tools/build-deploy.ps1`, `tools/install-mod.ps1`, `tools/uninstall-mod.ps1` | Same for the Mono demo; `install-mod.ps1` picks BepInEx 5 or 6 by looking for `GameAssembly.dll` |
 | `tools/techdisc-token.ps1`, `tools/techdisc-token.cmd` | Where the play token lives, when it expires, and how to change it (the token is never printed) |
 | `tools/reader.cmd` | The command-line reader without needing to type the `dotnet run` line |
-| `tools/techdisc-stub.py`, `tools/techdisc-reader-test.sh` | A local stand-in for the API's contract, and the checks that run the reader against it — the cursor rules, the low-speed rule, the skew rule |
+| `tools/techdisc-stub.py`, `tools/techdisc-reader-test.sh` | A local stand-in for the API's contract, and the checks that run the reader against it — the cursor rules, the low-speed rule, the skew rule, and the replay of a throw captured from the real API with `--raw-out` |
 | `src/TechDiscPanelCheck/`, `tools/panel-test.cmd` | The on-screen throw stats checked without the game: the mapping from a Tech Disc value to a game value, and the lines the panel prints. Compiles the plugin's own files, as the reader and the control panel do |
 | `_sandbox/` | Local scratch: copies of the installs + the deploy folders and logs (not in git) |
 
@@ -218,6 +218,19 @@ survives into the next session. Measured: a stub throw armed `mph=58.3 rpm=1120.
 hyzer=10.0 nose=4.0 elev=6.7` and flew 271.9 ft; the very next swing, nothing armed, flew
 `mph=53.1 rpm=1079.3 ... source=game controls` at 181.0 ft.
 
+**A throw already on the account can still be thrown, as test data.** The API hands a client
+no list and the mod reads no history, so the way to play one of your past throws is to
+capture it and replay it: `tools\reader.cmd latest --raw-out <path>` writes the record as the
+API sent it (numbers unrounded, the id and the disc kept), and
+`tools/techdisc-stub.py --replay <path> --replay-after <sec>` answers the long poll with that
+record restamped to its own clock, which is what puts it inside `RecentWindowSec` — the
+numbers are the account's, only the arrival is new. Measured on the shipped build, Canon Park
+1, that throw `1795136250` armed `mph=53.5 rpm=972.1 hyzer=13.8 nose=6.6`, threw at
+`elev=9.7 (game 0.4 + tech 9.2)`, and landed 244.8 ft —
+`screenshots/techdisc-inputs-after-the-throw.png` shows the panel naming those inputs with
+`thrown  (you release)` while the game holds the next lie. The capture holds your account's
+own data, so it belongs in `_sandbox/`, never in the repository.
+
 ### The launch angle: added to the game's, on a 0-degree base
 
 The game has no launch-angle field — its elevation lives in `Throw.direction`'s y
@@ -344,14 +357,18 @@ throw that lands while you are walking to the next lie), `thrown  (you release)`
 (`TechDisc.AutoThrow`).
 
 `tools\panel-test.cmd` checks those lines and that mapping without the game, the network or
-a play token - `== 99 passed, 0 failed ==`, including that no line is longer than the box's
+a play token - `== 114 passed, 0 failed ==`, including that no line is longer than the box's
 302 px text can hold (about 46 characters at font 12). It compiles the plugin's own
 `TechDiscThrowState.cs`, `TechDiscPayload.cs`, `MiniJson.cs` and `ServerClock.cs`, the way
 `src\TechDiscReader` and `src\TechDiscModGui` compile theirs, so it reads the code that
 ships rather than a copy of it: `TechDiscLink` hands the game's config entries to the same
 `TechDiscThrowState.ApplyInputs`, and `StatusHud` prints the same
 `TechDiscThrowState.PanelBlock`. What it cannot reach is the pixels - the panel is a Unity
-Canvas - so a screenshot of a hole is still the check that the block is drawn.
+Canvas - so a screenshot of a hole is still the check that the block is drawn. The one taken
+against the account's own replayed throw is
+`screenshots/techdisc-inputs-after-the-throw.png` (the whole frame, the game's own corner UI
+next to it) and `screenshots/techdisc-inputs-after-the-throw-panel.png` / `screenshots/techdisc-inputs-armed-on-the-tee-panel.png`
+(the box enlarged, `armed` before the release and `thrown` after it).
 
 **The line under the source name is the link answering "is it hearing my Tech Disc at all".**
 It says the state and the host, in the few characters the box has: `connecting`,
@@ -392,6 +409,8 @@ tools\reader.cmd time       # the server clock, and the drift line
 tools\reader.cmd discs      # this account's disc presets
 tools\reader.cmd latest     # the newest eligible throw (204 = none)
 tools\reader.cmd watch      # the documented new-throw loop
+tools\reader.cmd latest --raw-out <path>   # that throw as the API sent it, for a replay
+tools\reader.cmd discs --raw-out <path>    # the presets likewise, so the disc is named
 bash tools/techdisc-reader-test.sh   # the contract checks, against a local stub
 tools\panel-test.cmd        # the on-screen throw stats, checked without the game
 ```

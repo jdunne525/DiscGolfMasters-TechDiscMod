@@ -4,6 +4,7 @@
 //   dotnet run --project src\TechDiscReader -- discs
 //   dotnet run --project src\TechDiscReader -- latest
 //   dotnet run --project src\TechDiscReader -- throw <id>
+//   dotnet run --project src\TechDiscReader -- discs --raw-out <path>
 //   dotnet run --project src\TechDiscReader -- watch [--max-throws 3] [--json-out <file>]
 //   dotnet run --project src\TechDiscReader -- token
 //   dotnet run --project src\TechDiscReader -- set-token <token>
@@ -85,7 +86,7 @@ internal static class Program
             switch (o.Command)
             {
                 case "time": return RunTime(client, ct).Result;
-                case "discs": return RunDiscs(client, ct).Result;
+                case "discs": return RunDiscs(client, ct, o).Result;
                 case "latest": return RunLatest(client, ct, o).Result;
                 case "throw": return RunThrow(client, ct, o, o.Arg).Result;
                 case "watch": return RunWatch(client, ct, o, tokenPath).Result;
@@ -113,6 +114,10 @@ internal static class Program
         Console.WriteLine("  --token <token>       use this token instead of the file");
         Console.WriteLine($"  --token-file <path>   token file instead of {TechDiscTokenStore.DefaultTokenPath()}");
         Console.WriteLine("  --json-out <path>     append each throw as one JSON line (default: the game data folder)");
+        Console.WriteLine("  --raw-out <path>      write this response's JSON verbatim: one throw object for");
+        Console.WriteLine("                        latest / throw, the preset array for discs. It is the API's own");
+        Console.WriteLine("                        bytes, so tools/techdisc-stub.py --replay can serve it back as a");
+        Console.WriteLine("                        test throw - a throw already on the account, thrown again in game");
         Console.WriteLine("  --window-sec <n>      how wide 'recent' is, on the server clock (default 120)");
         Console.WriteLine("  --max-throws <n>      stop the watch after n throws");
         Console.WriteLine("  --max-empty-waits <n> stop the watch after n 204 waits");
@@ -132,6 +137,7 @@ internal static class Program
         public string Token;
         public string TokenFile;
         public string JsonOut;
+        public string RawOut;
         public double WindowSec = 120;
         public int MaxThrows;
         public int MaxEmptyWaits;
@@ -155,6 +161,7 @@ internal static class Program
                 case "--token": o.Token = Need(args, ref i, a); break;
                 case "--token-file": o.TokenFile = Need(args, ref i, a); break;
                 case "--json-out": o.JsonOut = Need(args, ref i, a); break;
+                case "--raw-out": o.RawOut = Need(args, ref i, a); break;
                 case "--window-sec": o.WindowSec = double.Parse(Need(args, ref i, a), CultureInfo.InvariantCulture); break;
                 case "--max-throws": o.MaxThrows = int.Parse(Need(args, ref i, a), CultureInfo.InvariantCulture); break;
                 case "--max-empty-waits": o.MaxEmptyWaits = int.Parse(Need(args, ref i, a), CultureInfo.InvariantCulture); break;
@@ -247,11 +254,12 @@ internal static class Program
         return 0;
     }
 
-    private static async Task<int> RunDiscs(TechDiscClient client, CancellationToken ct)
+    private static async Task<int> RunDiscs(TechDiscClient client, CancellationToken ct, Options o)
     {
         var r = await client.GetDiscsAsync(ct);
         Print($"GET {client.BaseUrl}/v2/discs -> HTTP {r.Status}");
         if (!r.Ok) return Fail(r);
+        WriteRaw(o, r.Body);
         var discs = DiscPreset.FromJson(r.Body);
         Console.WriteLine($"{discs.Count} disc preset(s) (the API returns at most 100, with no paging):");
         foreach (var d in discs)
@@ -279,6 +287,7 @@ internal static class Program
         if (!r.Ok) return Fail(r);
         var t = ThrowRecord.FromJson(r.Body);
         if (t == null) return Fail(new ApiResult { Status = r.Status, Body = r.Body, Error = "body is not a throw object" });
+        WriteRaw(o, r.Body);
         ReportThrow(t, o, "latest");
         return 0;
     }
@@ -297,6 +306,7 @@ internal static class Program
         if (!r.Ok) return Fail(r);
         var t = ThrowRecord.FromJson(r.Body);
         if (t == null) return Fail(new ApiResult { Status = r.Status, Body = r.Body, Error = "body is not a throw object" });
+        WriteRaw(o, r.Body);
         ReportThrow(t, o, "by id");
         return 0;
     }
@@ -317,6 +327,29 @@ internal static class Program
         Console.WriteLine($"recent window: {o.WindowSec:0.#} s, measured against the server clock");
         await watch.RunAsync(ct);
         return sink.AuthFailed ? 2 : 0;
+    }
+
+    /// <summary>
+    /// The response body as the API sent it, to a file. Nothing in it is invented and nothing
+    /// is filtered: what lands there is what the stub's replay option answers with,
+    /// restamped to the stub's clock, so a throw this account already made can be thrown in
+    /// the game as a test throw. It holds the account's own data, so it belongs in scratch
+    /// output (_sandbox/, not in git) rather than in the repository.
+    /// </summary>
+    private static void WriteRaw(Options o, string body)
+    {
+        if (string.IsNullOrEmpty(o.RawOut)) return;
+        try
+        {
+            var dir = Path.GetDirectoryName(o.RawOut);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(o.RawOut, body ?? "", new UTF8Encoding(false));
+            Console.WriteLine($"raw json: {o.RawOut}");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"could not write {o.RawOut}: {e.Message}");
+        }
     }
 
     private static void ReportThrow(ThrowRecord t, Options o, string how)

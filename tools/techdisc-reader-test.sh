@@ -10,7 +10,9 @@
 # 10 mph, and a throw whose throwTime sits ahead of server time.
 #
 # It needs no play token, so it tests everything except the account's own numbers. Run
-# tools/techdisc-token.ps1 and then the reader's own commands for those.
+# tools/techdisc-token.ps1 and then the reader's own commands for those; --raw-out captures
+# what the account's API sent, and the stub's --replay serves such a capture back as test
+# data, which is how a throw already on an account gets thrown again in the game.
 #
 # Scratch output goes to _sandbox/techdisc-test/ (not in git).
 set -u
@@ -24,7 +26,9 @@ pass=0
 fail=0
 
 mkdir -p "$TMP"
-rm -f "$TMP"/*.out "$TMP"/stub.log "$TMP"/throws.jsonl "$TMP"/*.tail "$TMP"/*-throws.jsonl
+rm -f "$TMP"/*.out "$TMP"/stub.log "$TMP"/throws.jsonl "$TMP"/*.tail "$TMP"/*-throws.jsonl \
+      "$TMP"/replay-src.json "$TMP"/replay-discs-src.json "$TMP"/replay-both.json \
+      "$TMP"/replay-throws.jsonl
 
 reader() {
   dotnet "$REPO/src/TechDiscReader/bin/Release/net8.0/TechDiscReader.dll" "$@"
@@ -97,9 +101,13 @@ check "401 body parsed as the API sends it" "$TMP/bad.out" "HTTP 401" "Invalid t
 
 echo
 echo "== GET /v2/discs"
-reader discs --base-url "$BASE" --token "$STUB_TOKEN" > "$TMP/discs.out" 2>&1
+reader discs --base-url "$BASE" --token "$STUB_TOKEN" --quiet > "$TMP/discs.out" 2>&1
 check "disc presets read, and a preset that cannot be simulated is said so" "$TMP/discs.out" \
   "2 disc preset(s)" "stub-driver" "flightNumbers=12/5/-1/175" "not usable for simulation"
+reader discs --raw-out "$TMP/replay-discs-src.json" --base-url "$BASE" --token "$STUB_TOKEN" --quiet \
+  > "$TMP/discs-raw.out" 2>&1
+check "--raw-out writes the presets as the array a replay serves back" "$TMP/replay-discs-src.json" \
+  '"id":"stub-driver"' '"flightNumbers"'
 
 echo
 echo "== GET /v2/throws/latest"
@@ -163,6 +171,43 @@ check "three throws recorded as JSON lines" "$TMP/throws.jsonl" \
   '"speedMph":58.3' '"speedMph":6.8' '"receivedAtServerMs"' '"recent":true'
 n=$(grep -c . "$TMP/throws.jsonl" 2>/dev/null || echo 0)
 echo "  lines: $n"
+
+echo
+echo "== replay: a throw captured with --raw-out, served back as test data"
+echo "   (the API hands a client no list and the game reads no history, so this is how a"
+echo "    throw already on an account gets thrown again: capture it, replay it restamped)"
+reader throw "$OLD_ID" --raw-out "$TMP/replay-src.json" --base-url "$BASE" --token "$STUB_TOKEN" \
+       --quiet > "$TMP/replay-src.out" 2>&1
+check "--raw-out names the file it wrote" "$TMP/replay-src.out" "raw json:"
+check "the captured record is the API's own bytes, numbers unrounded" "$TMP/replay-src.json" \
+  "\"id\":\"$OLD_ID\"" '"spinRpm":-905.4' '"launchAngle":14.0'
+python - "$TMP" <<'PY'
+import json, sys
+tmp = sys.argv[1]
+throw = json.load(open(tmp + "/replay-src.json", encoding="utf-8"))
+discs = json.load(open(tmp + "/replay-discs-src.json", encoding="utf-8"))
+json.dump({"throw": throw, "discs": discs}, open(tmp + "/replay-both.json", "w", encoding="utf-8"))
+PY
+start_stub 8093 --token "$STUB_TOKEN" --wait-sec 1 --replay "$TMP/replay-both.json" \
+       --replay-after 3 --log "$TMP/stub-8093.log"
+check "the replay file is read: its throw and its presets are named" "$TMP/stub-8093.out" \
+  "replay id=$OLD_ID" "speed=48.2" "restamped to server time at +3.0 s" "2 replay disc presets"
+reader watch --base-url "http://127.0.0.1:8093" --token "$STUB_TOKEN" --window-sec 120 \
+  --max-throws 1 --max-empty-waits 4 --quiet --json-out "$TMP/replay-throws.jsonl" \
+  > "$TMP/replay-watch.out" 2>&1
+sed -e 's/^/  | /' "$TMP/replay-watch.out"
+check "the captured throw arrives as a throw made now, with its own numbers" "$TMP/replay-watch.out" \
+  "NEW THROW" "mph=48.2" "rpm=-905.4" "hyzer=-6.5" "launch=14.0" \
+  "recent within 120 s of server time = true"
+check "the id it replays is kept, so the log names the same throw the account's app shows" "$TMP/replay-throws.jsonl" \
+  "\"id\":\"$OLD_ID\"" '"speedMph":48.2'
+start_stub 8094 --token "$STUB_TOKEN" --wait-sec 1 --replay "$TMP/replay-src.json"
+check "with no --replay-after the throw is served at its own throwTime, as history" "$TMP/stub-8094.out" \
+  "replay id=$OLD_ID" "served at its own throwTime"
+# the wrapper a throw log puts around a record (receivedAtServerMs / ageSec / recent) is not
+# part of the throw, so a log file replays as the throw inside it
+start_stub 8095 --token "$STUB_TOKEN" --wait-sec 1 --replay "$TMP/throws.jsonl"
+check "a throw-log jsonl line replays as the throw it wraps" "$TMP/stub-8095.out" "replay id="
 
 echo
 echo "== a device clock hours ahead: the bounded recovery, not a request storm"

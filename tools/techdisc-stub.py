@@ -22,7 +22,10 @@ that is built from it a future cursor and earns a 400), and a low-speed attempt 
 
 The throws it serves are invented numbers, clearly labelled as stub data by their
 deviceUid. They are there to move the contract through the reader, not to imitate anyone's
-throwing.
+throwing. One thing they cannot do is carry a real throw's numbers, and the API will not
+hand an old throw to a client - it lists none, and the game reads none. --replay does that:
+it serves a throw record captured from the real API (reader --raw-out) as test data, so a
+throw already on the account can be thrown again in the game.
 
 Run it:
   python tools/techdisc-stub.py --port 8091 --token stub-token --wait-sec 2 \
@@ -30,6 +33,11 @@ Run it:
 Then:
   dotnet run --project src/TechDiscReader -c Release --no-build -- watch \
          --base-url http://127.0.0.1:8091 --token stub-token --max-throws 3
+
+Or replay a captured throw:
+  tools\reader.cmd latest --raw-out _sandbox\techdisc-test\account-throw.json
+  python tools/techdisc-stub.py --port 8099 --token stub-token --wait-sec 5 \
+         --replay _sandbox/techdisc-test/account-throw.json --replay-after 190
 """
 
 import argparse
@@ -41,6 +49,65 @@ from urllib.parse import urlparse, parse_qs
 
 DAY_MS = 86_400_000
 THIRTY_DAYS_MS = 30 * DAY_MS
+
+
+def load_replay(path):
+    """A throw captured from the real API (and the disc presets beside it), for --replay.
+
+    Accepted shapes, because the captures come from different tools:
+      * a bare throw object,
+      * {"throw": {...}} - one line of the reader's or the plugin's throw log, which wraps
+        the record in receivedAtServerMs / ageSec / recent. Those wrappers are the moment
+        it was read, not part of the throw, so they are dropped,
+      * any of the above with "discs": [...] beside the throw.
+
+    A JSON-lines file is read line by line and the newest throw in it is used, which is what
+    'latest' would mean for a log of several.
+
+    Returns (throw-or-None, discs-or-None). Every field of the throw is kept as the API sent
+    it - the numbers, the id, the disc, the release state - because the whole point is that
+    these are someone's real numbers rather than stub ones.
+    """
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read()
+
+    docs = []
+    try:
+        docs = [json.loads(text)]
+    except ValueError:
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                docs.append(json.loads(line))
+            except ValueError:
+                continue
+
+    throw = None
+    discs = None
+    for d in docs:
+        if not isinstance(d, dict):
+            continue
+        if isinstance(d.get("discs"), list):
+            discs = d["discs"]
+        t = d.get("throw") if isinstance(d.get("throw"), dict) else d
+        if not isinstance(t, dict) or t.get("throwTime") is None:
+            continue
+        if throw is None or t["throwTime"] > throw["throwTime"]:
+            throw = t
+    return throw, discs
+
+
+def restamp(t, now_ms):
+    """The replayed throw, arriving now: its throwTime is the stub's clock, so a client's
+    RecentWindowSec admits it and the cursor built from it sits inside the 30-day horizon.
+    The id stays the id of the throw it replays, so the panel and the log name the same
+    throw the account's own app shows; client says where the record came from."""
+    r = dict(t)
+    r["throwTime"] = int(now_ms)
+    r["client"] = "stub-replay"
+    return r
 
 
 def throw(throw_ms, **fields):
@@ -109,6 +176,20 @@ class State:
         self.injected = []
         self.rate_left = 1 if args.rate_once else 0
         self.refuse_left = args.refuse_waits
+        self.replay, self.replay_discs = (None, None)
+        if args.replay:
+            self.replay, captured = load_replay(args.replay)
+            if captured is not None:
+                self.replay_discs = captured
+            if self.replay is None:
+                raise SystemExit(f"--replay {args.replay}: no throw object in it "
+                                 "(a bare throw, {\"throw\": {...}}, or a throw-log jsonl file)")
+            if args.replay_after <= 0:
+                # Served at its own throwTime: it reads as the account's history, which is
+                # what a client says it will not throw.
+                with self.lock:
+                    self.throws.append(self.replay)
+                    self.throws.sort(key=lambda t: t["throwTime"])
 
     def all_throws(self):
         with self.lock:
@@ -116,6 +197,13 @@ class State:
 
     def server_now_ms(self):
         return int(time.time() * 1000)
+
+    def inject_replay(self):
+        """The captured throw, arriving on the stub's clock so a client arms it."""
+        t = restamp(self.replay, self.server_now_ms())
+        with self.lock:
+            self.injected.append(t)
+        return t
 
     def inject(self, skew_sec, low_speed=False):
         now_ms = self.server_now_ms()
@@ -188,6 +276,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"status": "ok", "time": self.state.server_now_ms()})
 
         if path == "/v2/discs":
+            if self.state.replay_discs is not None:
+                # The account's own presets, captured with reader --raw-out, so a replayed
+                # throw names the disc it was really made with.
+                return self._send(200, self.state.replay_discs)
             return self._send(200, [
                 {"id": "stub-driver", "name": "Stub Driver", "mold": "Force", "plastic": "Star",
                  "manufacturer": "Discraft", "wear": "seasoned", "class": "distance",
@@ -269,6 +361,8 @@ def injector(st):
         threading.Timer(st.args.inject_low_speed_after, lambda: st.inject(0, low_speed=True)).start()
     if st.args.inject_skew_after > 0:
         threading.Timer(st.args.inject_skew_after, lambda: st.inject(st.args.skew_sec)).start()
+    if st.args.replay_after > 0 and st.replay is not None:
+        threading.Timer(st.args.replay_after, lambda: st.inject_replay()).start()
 
 
 def main():
@@ -286,6 +380,13 @@ def main():
     ap.add_argument("--refuse-waits", type=int, default=0,
                     help="answer the first n waits with 400, as an aged-out cursor does")
     ap.add_argument("--retry-after", type=int, default=2)
+    ap.add_argument("--replay", default="",
+                    help="path to a throw record captured from the real API "
+                         "(tools\\reader.cmd latest --raw-out <path>); served as test data")
+    ap.add_argument("--replay-after", type=float, default=0,
+                    help="seconds until the replayed throw appears, restamped to server time "
+                         "so a client's recent window admits it; 0 serves it at its own "
+                         "throwTime, as history")
     ap.add_argument("--log", default="")
     args = ap.parse_args()
 
@@ -296,6 +397,13 @@ def main():
     now = st.server_now_ms()
     print(f"stub TechDisc API on http://127.0.0.1:{args.port} (token {args.token}); "
           f"{len(st.throws)} seeded throws, oldest {int(now - st.throws[0]['throwTime']) / DAY_MS:.1f} d", flush=True)
+    if st.replay is not None:
+        age_sec = (now - st.replay.get("throwTime", now)) / 1000.0
+        print(f"replay id={st.replay.get('id')} ageSec={age_sec:.0f} "
+              f"speed={st.replay.get('speedMph')} spin={st.replay.get('spinRpm')} "
+              f"disc={st.replay.get('discPresetId')} "
+              f"{'restamped to server time at +' + str(st.args.replay_after) + ' s' if st.args.replay_after > 0 else 'served at its own throwTime'}"
+              f"{'; ' + str(len(st.replay_discs)) + ' replay disc presets' if st.replay_discs else ''}", flush=True)
     for t in st.throws:
         age_days = (now - t["throwTime"]) / DAY_MS
         print(f"seed id={t['id']} ageDays={age_days:.1f} speed={t.get('speedMph')} "
