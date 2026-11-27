@@ -621,7 +621,7 @@ namespace TechDiscModGui
                 : "started " + _st.GameExe);
             AppendLog("  The EA build shows a 'game modification identified' dialog: press Enter. Online play is off while");
             AppendLog("  the mod loads; solo and offline rounds are not.");
-            AppendLog("  In game the panel says THROWING WITH: TECH DISC or THROWING WITH: IN GAME CONTROLS; Ctrl+F12 switches it.");
+            AppendLog("  In game a small box on the left edge says TECH DISC (green) or GAME CONTROLS (grey), with the link's state and the throw's numbers under it; Ctrl+F12 switches it.");
         }
 
         private async Task ChangeGameDirAsync()

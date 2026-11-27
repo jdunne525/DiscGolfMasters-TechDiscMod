@@ -201,7 +201,7 @@ switch ($Action) {
         Write-Host "  throw source at launch: TECH DISC (Ctrl+F12 in game switches to the game's own controls, and back)"
         Write-Host "  the EA build shows a 'game modification identified' dialog on launch: press Enter."
         Write-Host "  Online play is not available while the mod is on; solo and offline rounds are."
-        Write-Host "  In game, the screen says THROWING WITH: IN GAME CONTROLS or THROWING WITH: TECH DISC."
+        Write-Host "  In game, the box on the left edge says GAME CONTROLS (grey) or TECH DISC (green)."
         Write-Host "  Turn it off again with tools\mod.cmd disable (the game then starts as shipped)."
     }
 
@@ -241,7 +241,7 @@ switch ($Action) {
         Write-Host '  throw source IN GAME CONTROLS, the launch override off, every Launch value unset,'
         Write-Host '  the menu driver and the other harness keys off, the API at its real address.'
         Write-Host "  a putt swing takes only a putt's numbers, whatever those keys say."
-        Write-Host "  $(if ((Enabled-State) -eq 'true') { 'The mod is still loaded, so its status panel shows on screen (it says IN GAME CONTROLS). tools\mod.cmd disable takes the mod out altogether, and the game then starts exactly as shipped.' } else { 'The mod is not loaded: the game starts exactly as shipped.' })"
+        Write-Host "  $(if ((Enabled-State) -eq 'true') { 'The mod is still loaded, so its status box shows on the left edge of the screen (it says GAME CONTROLS). tools\mod.cmd disable takes the mod out altogether, and the game then starts exactly as shipped.' } else { 'The mod is not loaded: the game starts exactly as shipped.' })"
         Write-Host "  The play token is untouched: it lives with the game's own data, not in this file."
         Write-Host '  tools\mod.cmd techdisc-on brings the Tech Disc source back.'
         $notes = Plugin-Config-Notes

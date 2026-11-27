@@ -17,6 +17,11 @@
 // so the check that all five lines appear - and that an absent one is said rather than
 // shown as a zero - is the point of the whole file.
 //
+// The panel is a narrow box on the left edge of the screen, so a line is a label and a
+// number: what the words used to carry - that a spin is a magnitude, that a sign was
+// switched, that a value was left to the game - is said by the numbers themselves, and the
+// checks below read those numbers rather than the prose that is gone.
+//
 // Same shape as the reader test and the panel's selftest: "== N passed, M failed", exit 1
 // on any failure.
 
@@ -63,7 +68,7 @@ namespace TechDiscPanelCheck
             PuttDropsWhatWasArmed();
             BeforeAnyThrow();
             HeaderLines();
-            DiscAndWobble(body);
+            DiscLineAndWobbleStaysInTheLog(body);
             ArmedUntilFlown();
             ReRegistered();
             Cleared();
@@ -100,17 +105,18 @@ namespace TechDiscPanelCheck
             Check("all five inputs are in the record",
                   t.SpeedMph.HasValue && t.SpinRpm.HasValue && t.HyzerDeg.HasValue &&
                   t.NoseDeg.HasValue && t.LaunchDeg.HasValue);
-            Check("the panel lists speed", Has(block, "speed 53.4 mph -> the disc's release speed 53.4"));
-            Check("the panel lists spin", Has(block, "spin -972.1 rpm -> the disc's release spin 972.1"));
-            Check("the panel lists hyzer", Has(block, "hyzer 13.8 deg -> the disc's hyzer angle at release +13.8"));
-            Check("the panel lists nose", Has(block, "nose 6.6 deg -> the disc's nose angle at release +6.6"));
-            Check("the panel lists launch", Has(block, "launch 9.2 deg -> the elevation the disc leaves at +9.2"));
-            Check("each line says the value went onto the disc",
-                  Has(block, "on the disc's launch values now"));
-            Check("an auto-throwing source says so", Has(block, "release: a Tech Disc throw releases the disc here"));
-            Check("five input lines", Count(block, " -> ") == 5);
+            Check("the panel lists speed", Has(block, "speed 53.4 mph"));
+            Check("the panel lists spin, and the number the disc took", Has(block, "spin -972.1 rpm -> 972.1"));
+            Check("the panel lists hyzer", Has(block, "hyzer +13.8\u00b0"));
+            Check("the panel lists nose", Has(block, "nose +6.6\u00b0"));
+            Check("the panel lists launch", Has(block, "launch +9.2\u00b0"));
+            Check("the block says the numbers are on the disc", Has(block, "armed  (auto release)"));
+            Check("an auto-throwing source says so", Has(block, "auto release"));
+            Check("five input lines, one per value", Count(block, "\nspeed ") == 1 &&
+                  Count(block, "\nspin ") == 1 && Count(block, "\nhyzer ") == 1 &&
+                  Count(block, "\nnose ") == 1 && Count(block, "\nlaunch ") == 1);
             Check("and no line is so long the panel would wrap it into clipping",
-                  MaxLine(block) <= 100);
+                  MaxLine(block) <= 46);
         }
 
         private static void ValuesTheDiscActuallyTakes(string body)
@@ -128,10 +134,12 @@ namespace TechDiscPanelCheck
                   Written.GetValueOrDefault("spinRpm") == 972.1f);
             CheckLine("the log line lists what was written, in the game's order", line,
                       " mph=53.4 hyzer=13.8 nose=6.6 elev=9.2 rpm=972.1");
-            Check("the spin line explains the magnitude", Has(TechDiscThrowState.PanelBlock(true, "4 s", false),
-                  "the magnitude of what Tech Disc reported"));
-            Check("the launch line says it is added to the aim", Has(TechDiscThrowState.PanelBlock(true, "4 s", false),
-                  "added to the aim you are holding"));
+            Check("the spin line shows both numbers, because the mapping took the magnitude",
+                  Has(TechDiscThrowState.PanelBlock(true, "4 s", false), "spin -972.1 rpm -> 972.1"));
+            Check("the launch line is the throw's own launch angle; whether it is added to the " +
+                  "aim or replaces it belongs to the release-angle line",
+                  Has(TechDiscThrowState.PanelBlock(true, "4 s", false), "launch +9.2\u00b0") &&
+                  !Has(TechDiscThrowState.PanelBlock(true, "4 s", false), "launch +9.2\u00b0 ->"));
         }
 
         private static void SignSwitches()
@@ -145,16 +153,17 @@ namespace TechDiscPanelCheck
             TechDiscThrowState.ApplyInputs(t, true, false, false, Writer);
             var block = TechDiscThrowState.PanelBlock(false, "4 s", false);
             Check("InvertHyzer flips the disc angle", Written.GetValueOrDefault("hyzerAngle") == -12f);
-            Check("InvertHyzer is said on the panel", Has(block, "sign flipped by TechDisc.InvertHyzer"));
+            Check("and the hyzer line shows both numbers", Has(block, "hyzer +12.0\u00b0 -> -12.0\u00b0"));
             Check("a source that does not auto-release says you release it",
-                  Has(block, "release: you release with the game's controls, with these numbers"));
+                  Has(block, "armed  (you release)"));
 
             TechDiscThrowState.Register(t, null);
             Written.Clear();
             TechDiscThrowState.ApplyInputs(t, false, true, false, Writer);
             block = TechDiscThrowState.PanelBlock(true, "4 s", false);
             Check("InvertSpin keeps the API's negative spin", Written.GetValueOrDefault("spinRpm") == -1000f);
-            Check("InvertSpin is said on the panel", Has(block, "sign flipped by TechDisc.InvertSpin"));
+            Check("and the spin line shows that number with no arrow, because nothing changed it",
+                  Has(block, "spin -1000.0 rpm") && !Has(block, "spin -1000.0 rpm ->"));
         }
 
         private static void ReplaceLaunchMode()
@@ -165,9 +174,12 @@ namespace TechDiscPanelCheck
             TechDiscThrowState.Register(t, null);
             Written.Clear();
             TechDiscThrowState.ApplyInputs(t, false, false, true, Writer);
-            Check("Replace mode says the launch angle is the whole angle",
-                  Has(TechDiscThrowState.PanelBlock(true, "4 s", false),
-                      "the whole launch angle, Launch.LaunchAngleMode = Replace"));
+            Check("Replace still puts the throw's launch angle on the disc",
+                  Written.GetValueOrDefault("launchAngle") == 8f);
+            Check("and the panel's launch line is that number either way: the block says the " +
+                  "number, the release-angle line says what it is added to",
+                  Has(TechDiscThrowState.PanelBlock(true, "4 s", false), "launch +8.0\u00b0") &&
+                  !Has(TechDiscThrowState.PanelBlock(true, "4 s", false), "launch +8.0\u00b0 ->"));
         }
 
         // ---- what a throw does not carry ----------------------------------------------
@@ -185,8 +197,8 @@ namespace TechDiscPanelCheck
             Check("a value the throw did not report is not written", !Written.ContainsKey("spinRpm"));
             CheckLine("the four values it did report are written", line,
                       " mph=55.0 hyzer=12.0 nose=5.0 elev=8.0");
-            Check("the missing spin prints none, not 0",
-                  Has(block, "spin none rpm -> the game keeps its own value"));
+            Check("the missing spin prints --, not 0",
+                  Has(block, "spin --") && !Has(block, "spin 0.0 rpm"));
             Check("no line claims 0 rpm", !Has(block, "0.0 rpm"));
         }
 
@@ -203,8 +215,8 @@ namespace TechDiscPanelCheck
             CheckLine("a throw with none of the numbers writes nothing", line, "");
             Check("and nothing reaches the launch values", Written.Count == 0);
             Check("and the panel says the game's own values throw",
-                  Has(block, "read, not written: this throw carried none of the numbers"));
-            Check("every line says the game keeps its own value", Count(block, "the game keeps its own value") == 5);
+                  Has(block, "not armed - this throw carried no numbers"));
+            Check("every input line says the game keeps its own value", Count(block, "--") == 5);
         }
 
         private static void SpeedOnlyThrowStillThrows()
@@ -219,8 +231,8 @@ namespace TechDiscPanelCheck
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
 
             CheckLine("a speed-only throw writes the speed alone", line, " mph=11.2");
-            Check("its speed is on the panel", Has(block, "speed 11.2 mph -> the disc's release speed 11.2"));
-            Check("and the other four say the game keeps them", Count(block, "the game keeps its own value") == 4);
+            Check("its speed is on the panel", Has(block, "speed 11.2 mph"));
+            Check("and the other four say the game keeps them", Count(block, "--") == 4);
         }
 
         private static void LowSpeedAttempt()
@@ -237,9 +249,10 @@ namespace TechDiscPanelCheck
 
             Check("under 10 mph is an attempt, not a throw", t.IsLowSpeed);
             Check("an attempt writes nothing", Written.Count == 0 && !TechDiscThrowState.WrittenToDisc);
-            Check("the panel says why", Has(block, "6.8 mph is under 10, so the API sent an attempt with its speed only - nothing armed"));
+            Check("the panel says why", Has(block, "not armed - a 6.8 mph attempt"));
             Check("an attempt lists no spin, hyzer, nose or launch line",
-                  !Has(block, "spin ") && !Has(block, "hyzer ") && !Has(block, "nose ") && !Has(block, "launch "));
+                  !Has(block, "spin ") && !Has(block, "hyzer ") && !Has(block, "nose ") && !Has(block, "launch ") &&
+                  !Has(block, "--"));
         }
 
         private static void ApplySwitchOff()
@@ -252,13 +265,13 @@ namespace TechDiscPanelCheck
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
 
             Check("the numbers still arrive when ApplyThrowToLaunch is off",
-                  Has(block, "hyzer 12.0 deg"));
-            Check("the reason is said once, on the status line",
-                  Has(block, "read, not written: TechDisc.ApplyThrowToLaunch is off"));
-            Check("and each input line says it was not written, in its own short words",
-                  Count(block, "not written, the game's own value throws") == 5);
+                  Has(block, "hyzer +12.0\u00b0"));
+            Check("the reason is said once, on the state line",
+                  Has(block, "not armed - ApplyThrowToLaunch is off"));
+            Check("and each input line marks the game's own value with two characters",
+                  Count(block, "  (game)") == 5);
             Check("so the reason is not repeated on every line, which would overflow the panel",
-                  Count(block, "ApplyThrowToLaunch") == 1 && MaxLine(block) <= 100);
+                  Count(block, "ApplyThrowToLaunch") == 1 && MaxLine(block) <= 46);
         }
 
         /// <summary>
@@ -284,13 +297,13 @@ namespace TechDiscPanelCheck
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
 
             Check("the panel says the game's own controls throw",
-                  Has(block, "read, not written: the throw source is the game's controls"));
+                  Has(block, "not armed - the source is the game's controls"));
             Check("and still names the throw the link brought back",
-                  Has(block, "speed 58.3 mph") && Has(block, "hyzer 10.0 deg"));
+                  Has(block, "speed 58.3 mph") && Has(block, "hyzer +10.0\u00b0"));
             Check("but nothing claims the numbers reached the disc",
-                  !Has(block, "on the disc's launch values") && !Has(block, "the disc's release speed"));
+                  !Has(block, "auto release") && !Has(block, "thrown") && Count(block, "  (game)") == 5);
             Check("said once, so the block stays inside its rect",
-                  Count(block, "the throw source is the game's controls") == 1 && MaxLine(block) <= 100);
+                  Count(block, "the source is the game's controls") == 1 && MaxLine(block) <= 46);
         }
 
         /// <summary>
@@ -308,14 +321,14 @@ namespace TechDiscPanelCheck
             Written.Clear();
             var block = TechDiscThrowState.PanelBlock(true, "2 h", false);
 
-            Check("a late throw is shown, so the link says what arrived", Has(block, "TECH DISC THROW 77, 2 h ago"));
+            Check("a late throw is shown, so the link says what arrived", Has(block, "throw 77  2 h ago"));
             Check("and says nothing is armed for this lie",
-                  Has(block, "read, not written: outside the recent window"));
-            Check("so no line claims a number went onto the disc", !Has(block, "the disc's release speed"));
-            Check("every input line says the game's own value throws",
-                  Count(block, "not written, the game's own value throws") == 5);
+                  Has(block, "not armed - older than the recent window"));
+            Check("so no line claims a number went onto the disc", !Has(block, "  -> "));
+            Check("every input line marks the game's own value",
+                  Count(block, "  (game)") == 5);
             Check("and the reason is said once, so the block stays inside its rect",
-                  Count(block, "recent window") == 1 && MaxLine(block) <= 100);
+                  Count(block, "recent window") == 1 && MaxLine(block) <= 46);
         }
 
         /// <summary>
@@ -332,7 +345,7 @@ namespace TechDiscPanelCheck
             TechDiscThrowState.ApplyInputs(t, false, false, false, Writer);
             Check("the throw's numbers are on the override before the disc leaves",
                   Written.Count == 5 && Has(TechDiscThrowState.PanelBlock(true, "4 s", false),
-                                            "on the disc's launch values now"));
+                                            "armed  (auto release)"));
 
             // What LaunchTuner does on a putt: clear the armed values, mark why.
             LaunchOverride.Clear();
@@ -341,13 +354,13 @@ namespace TechDiscPanelCheck
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
 
             Check("the panel says the game threw the putt",
-                  Has(block, "read, not written: the game threw a putt"));
+                  Has(block, "not armed - the game threw a putt"));
             Check("the numbers the Tech Disc reported are still shown",
-                  Has(block, "speed 58.3 mph") && Has(block, "hyzer 10.0 deg"));
+                  Has(block, "speed 58.3 mph") && Has(block, "hyzer +10.0\u00b0"));
             Check("but nothing any longer says they reached the disc",
-                  !Has(block, "the disc's release speed") && !Has(block, "on the disc's launch values"));
+                  !Has(block, "auto release") && !Has(block, "thrown") && Count(block, "  (game)") == 5);
             Check("and the drop leaves no armed value behind", LaunchOverride.SpeedMph == LaunchOverride.Unset);
-            Check("and the block still fits the panel's rect", MaxLine(block) <= 100);
+            Check("and the block still fits the panel's rect", MaxLine(block) <= 46);
         }
 
         // ---- the states around a throw -------------------------------------------------
@@ -356,9 +369,10 @@ namespace TechDiscPanelCheck
         {
             TechDiscThrowState.Clear();
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
-            Check("before any throw the panel says the game's own swing throws",
-                  Has(block, "no Tech Disc throw yet: the game's own swing gives speed, spin, hyzer, nose and angle"));
-            Check("and names no throw", !Has(block, "TECH DISC THROW"));
+            Check("before any throw the panel says there is nothing to throw with",
+                  block == "no throw yet");
+            Check("and says nothing else, so the box stays small before the first throw",
+                  Count(block, "\n") == 0);
         }
 
         private static void HeaderLines()
@@ -369,31 +383,31 @@ namespace TechDiscPanelCheck
                 "\"secondaryType\":\"Hyzer\"}");
             TechDiscThrowState.Register(t, null);
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
-            Check("the header names the throw and its age", Has(block, "TECH DISC THROW 1795136250, 4 s ago"));
-            Check("the header names the throw type", Has(block, "(RHBH / Hyzer)"));
+            Check("the header names the throw and its age", Has(block, "throw 1795136250  4 s ago"));
+            Check("the header names the throw type", Has(block, "RHBH / Hyzer"));
             Check("no debug or history label is on it: the only throw the panel can show is one the link waited for",
                   !Has(block, "[debug"));
-            Check("and the block stays inside the panel's width", MaxLine(block) <= 100);
+            Check("and the block stays inside the panel's width", MaxLine(block) <= 46);
         }
 
-        private static void DiscAndWobble(string body)
+        private static void DiscLineAndWobbleStaysInTheLog(string body)
         {
             var t = ThrowRecord.FromJson(body);
             TechDiscThrowState.Register(t, "Explorer (Innova Star) 12.5/6/-1.5/175");
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
-            Check("the disc the throw was made with is named",
-                  Has(block, "disc thrown: Explorer (Innova Star) 12.5/6/-1.5/175 - the game flies its own disc"));
-            Check("and that the game flies its own disc", Has(block, " - the game flies its own disc"));
-            Check("wobble is named as arriving and unused",
-                  Has(block, "wobble 3.0 deg arrives, unused"));
+            Check("the disc the throw was made with is named, in its own line",
+                  Has(block, "disc Explorer (Innova Star) 12.5/6/-1.5/175"));
+            Check("wobble is not on the panel: the throw's log line names it, and the panel " +
+                  "has no room to spend on a value the game does not take",
+                  !Has(block, "wobble"));
 
             var noExtras = ThrowRecord.FromJson(
                 "{\"id\":\"8\",\"throwTime\":1763000000000,\"speedMph\":55,\"spinRpm\":-1000," +
                 "\"hyzerAngle\":12,\"noseAngle\":5,\"launchAngle\":8}");
             TechDiscThrowState.Register(noExtras, null);
             var b2 = TechDiscThrowState.PanelBlock(true, "4 s", false);
-            Check("no disc line when nothing is known about the disc", !Has(b2, "disc thrown:"));
-            Check("no wobble line when the throw did not report one", !Has(b2, "wobble "));
+            Check("no disc line when nothing is known about the disc", !Has(b2, "disc "));
+            Check("and still no wobble line", !Has(b2, "wobble "));
         }
 
         private static void ArmedUntilFlown()
@@ -404,11 +418,9 @@ namespace TechDiscPanelCheck
             TechDiscThrowState.Register(t, null);
             TechDiscThrowState.ApplyInputs(t, false, false, false, Writer);
             Check("registered numbers show before any disc has flown",
-                  Has(TechDiscThrowState.PanelBlock(true, "4 s", false),
-                      "on the disc's launch values now - armed for your next swing"));
+                  Has(TechDiscThrowState.PanelBlock(true, "4 s", false), "armed  (auto release)"));
             Check("and say they flew once one has",
-                  Has(TechDiscThrowState.PanelBlock(true, "4 s", true),
-                      "on the disc's launch values now - the last disc left with these numbers"));
+                  Has(TechDiscThrowState.PanelBlock(true, "4 s", true), "thrown  (auto release)"));
         }
 
         private static void ReRegistered()
@@ -424,11 +436,11 @@ namespace TechDiscPanelCheck
             TechDiscThrowState.Register(next, null);
             var block = TechDiscThrowState.PanelBlock(true, "1 s", false);
 
-            Check("the newer throw replaces the older one's id", Has(block, "TECH DISC THROW 11, 1 s ago"));
+            Check("the newer throw replaces the older one's id", Has(block, "throw 11  1 s ago"));
             Check("nothing of the older throw is left on the panel",
-                  !Has(block, "TECH DISC THROW 10") && !Has(block, "12/5/-1/175") && !Has(block, "wobble 2.5"));
+                  !Has(block, "throw 10") && !Has(block, "12/5/-1/175") && !Has(block, "wobble 2.5"));
             Check("a throw that has not been written yet says so",
-                  !TechDiscThrowState.WrittenToDisc && Has(block, "read, not written"));
+                  !TechDiscThrowState.WrittenToDisc && Has(block, "not armed -") && Count(block, "  (game)") == 1);
         }
 
         private static void Cleared()
@@ -436,7 +448,7 @@ namespace TechDiscPanelCheck
             TechDiscThrowState.Clear();
             Check("clearing empties the inputs", TechDiscThrowState.Inputs.Count == 0);
             Check("and the panel says nothing is registered",
-                  Has(TechDiscThrowState.PanelBlock(true, null, false), "no Tech Disc throw yet"));
+                  Has(TechDiscThrowState.PanelBlock(true, null, false), "no throw yet"));
             Check("with no age read, no age is claimed",
                   !Has(TechDiscThrowState.PanelBlock(true, null, false), "ago"));
         }
@@ -539,8 +551,8 @@ namespace TechDiscPanelCheck
 
         private static bool Has(string text, string needle) =>
             text.IndexOf(needle, StringComparison.Ordinal) >= 0;
-        /// <summary>The longest line. The panel's stats block is 630 px wide at font 13,
-        /// which is about 100 characters: a longer line wraps, and Text clips to its rect.</summary>
+        /// <summary>The longest line. The panel's body rect is 302 px wide at font 12, which
+        /// is about 46 characters: a longer line wraps, and Text clips to its rect.</summary>
         private static int MaxLine(string text)
         {
             var max = 0;

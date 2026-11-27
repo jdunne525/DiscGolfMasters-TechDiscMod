@@ -3,7 +3,7 @@
 // Two rules live here, both of them the answer to "I'm playing with the mouse and the disc
 // flew like a drive when I was putting":
 //
-//   * the throw source decides. With TechDisc.Enabled off - the screen says IN GAME
+//   * the throw source decides. With TechDisc.Enabled off - the box on the left says GAME
 //     CONTROLS - the person is throwing with the mouse or gamepad and the game's own launch
 //     state stands, whatever the config file holds. A stale config from a test run cannot
 //     change a throw someone is making by hand;

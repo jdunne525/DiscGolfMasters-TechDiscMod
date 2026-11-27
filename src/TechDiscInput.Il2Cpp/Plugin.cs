@@ -186,7 +186,7 @@ namespace TechDiscInput
             _keepCourseAngle = Config.Bind("Launch", "KeepCourseLaunchAngle", false,
                 "Keep the tilt the game adds by itself on this hole (PlayerDrive.launchAngleModifier, about 5 degrees on Canon Park 1). Off by default: the launch angle then starts at 0, and only what you aim plus what the Tech Disc reports is in it.");
             _showHud = Config.Bind("Debug", "ShowStatusHud", true,
-                "Draw the on-screen status: which source is throwing, the launch angle against the 0 degree tick, and what the link is doing. Off draws nothing.");
+                "Draw the on-screen status box on the left edge: which source is throwing, what the link is doing, the release angle and the Tech Disc throw's numbers. Off draws nothing.");
             _uiDriver = Config.Bind("Debug", "EnableUIDriver", false,
                 "Allow F12 to drive the game's menus by pressing its own UI buttons. Off by default: it exists so the harness can reach a hole unattended, and a normal play session should not have it on.");
             _scriptPower = Config.Bind("Launch", "ScriptedPower", 0.8f,
@@ -280,7 +280,7 @@ namespace TechDiscInput
             Log.LogInfo($"TechDisc link: {(_techOn.Value ? "on" : "off")} (no requests while off); play token {TechDiscTokenStore.Describe(TechDiscTokenStore.ReadToken(TechDiscTokenStore.TokenPath(_techTokenFile.Value), out _))} " +
                         $"in {TechDiscTokenStore.TokenPath(_techTokenFile.Value)} - tools\\techdisc-token.ps1 shows and changes it");
             Log.LogInfo($"launch angle: {_launchMode.Value}, course tilt {(_keepCourseAngle.Value ? "kept" : "dropped, so it starts at 0")}; " +
-                        $"the gauge on screen shows the game's angle, the Tech Disc's and the sum against the 0° tick");
+                        $"the box on the left prints the game's angle, the Tech Disc's and the sum");
             Log.LogInfo(WritesAtLaunch());
             Log.LogInfo("a swing the game is putting with takes only a putt's numbers: a drive's " +
                         "numbers are never written onto a putt, whatever the throw source is");

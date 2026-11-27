@@ -58,12 +58,14 @@ namespace TechDiscInput
         internal static ConfigEntry<string> LaunchMode;
 
         /// <summary>
-        /// What the HUD says about the link, in one line.
+        /// What the HUD says about the link, in one short line: what it is doing and where.
+        /// The detail behind each of these states - the code, the cursor, the clock skew - is
+        /// in the log; the panel is a narrow box and says the state and the host.
         /// </summary>
         internal static string HudStatus()
         {
-            if (Enabled == null || !Enabled.Value) return "the TechDisc link is off";
-            if (string.IsNullOrEmpty(_status)) return "the TechDisc link is starting";
+            if (Enabled == null || !Enabled.Value) return "link off";
+            if (string.IsNullOrEmpty(_status)) return "connecting";
             return _status;
         }
 
@@ -143,7 +145,7 @@ namespace TechDiscInput
             _req = null;
             if (string.IsNullOrEmpty(_token))
             {
-                _status = "no play token yet - put one with tools\\techdisc-token.ps1";
+                _status = "no play token: run tools\\techdisc-token.cmd";
                 Log.LogWarning($"techdisc: still no play token, so no request is made. " +
                                $"Put one in {PathOf()} with tools\\techdisc-token.ps1 and this link picks it up.");
                 Pause(60);
@@ -182,7 +184,7 @@ namespace TechDiscInput
                 // Nothing newer arrived within the API's ~60 s hold. The documentation says
                 // to repeat with the same cursor, which is what happens by not changing it.
                 Log.LogInfo("techdisc: wait expired with nothing new (204); repeating the same cursor");
-                _status = $"listening ({BaseUrlSafe()}), nothing new in the last minute";
+                _status = $"listening {Host()} - nothing new";
                 _backoff = 1;
                 Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
                 return;
@@ -207,7 +209,7 @@ namespace TechDiscInput
                     }
                     ServerClock.Anchor(ms);
                     _cursor = "after_time=" + ms.ToString(CultureInfo.InvariantCulture);
-                    _status = $"connected to {BaseUrlSafe()}, listening for your next throw";
+                    _status = $"listening {Host()}";
                     Log.LogInfo($"techdisc: connected, server time {ServerClock.FormatUtc(ms)}; " +
                                 $"this PC's clock is {ServerClock.LocalDriftSec(ms):+0.0;-0.0} s off it, and nothing here uses that clock " +
                                 $"(token: {TechDiscTokenStore.Describe(_token)}, source {_tokenSource}, {TokenExpiry(_token)})");
@@ -239,7 +241,7 @@ namespace TechDiscInput
             var why = MiniJson.Text(MiniJson.ParseObject(body), "error") ?? error;
             if (code == 401 || code == 403)
             {
-                _status = "the play token was refused (" + code + "): put a new one with tools\\techdisc-token.ps1";
+                _status = "token refused (" + code + ") - needs a new one";
                 Log.LogWarning($"techdisc: the play token was refused ({code}: {why}). The API does not refresh tokens: " +
                                $"put a new one in {PathOf()} - tools\\techdisc-token.ps1 -Token \"<token>\" or -FromClipboard - " +
                                $"and this link picks it up without a restart. Retrying in 60 s.");
@@ -257,7 +259,8 @@ namespace TechDiscInput
 
             var wait = RetryAfterSec();
             if (wait <= 0) wait = _backoff;
-            _status = $"the request failed ({(code == 0 ? error : code + ": " + why)}); retrying in {wait:0.#} s";
+            var why2 = code == 0 ? error : code + ": " + why;
+            _status = $"link error ({Short(why2, 18)}) - retry {wait:0.#} s";
             Log.LogWarning($"techdisc: GET failed ({(code == 0 ? error : code + ": " + why)}); " +
                            $"keeping the same cursor and retrying in {wait:0.#} s");
             _backoff = Math.Min(_backoff * 2, 30);
@@ -337,7 +340,7 @@ namespace TechDiscInput
                 // Under 10 mph the API sends an attempt, not a throw measurement: say so and
                 // keep listening. The cursor already advanced, so it is not repeated.
                 Log.LogInfo("techdisc: below 10 mph - acknowledged as an attempt, no launch values, waiting for another throw");
-                _status = $"listening ({BaseUrlSafe()}) - the last one was a {t.SpeedMph:0.0} mph attempt, not a throw";
+                _status = $"{t.SpeedMph:0.0} mph - an attempt, not a throw";
                 TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenLowSpeed);
                 Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
                 return;
@@ -352,14 +355,14 @@ namespace TechDiscInput
                 Log.LogInfo($"techdisc throw {t.Id ?? "?"}: {AgeText(age)} old, outside the " +
                             $"{RecentWindowSecOrDefault():0.#} s window, so nothing is armed - waiting for a throw you make now");
                 TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenStale);
-                _status = $"listening ({BaseUrlSafe()}) - a throw {AgeText(age)} old arrived; nothing armed, waiting for your next one";
+                _status = $"a throw {AgeText(age)} old - too old, not armed";
                 Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
                 return;
             }
 
             if (ApplyThrowToLaunch != null && ApplyThrowToLaunch.Value) ApplyToLaunch(t);
             else TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenSwitch);
-            _status = $"listening ({BaseUrlSafe()}) - throw received, waiting for your next one";
+            _status = $"throw detected ({Host()})";
             // The shipping path: a throw you made with your Tech Disc while playing releases
             // the disc in the game.
             if (AutoThrow != null && AutoThrow.Value)
@@ -479,6 +482,27 @@ namespace TechDiscInput
         {
             return BaseUrl == null || string.IsNullOrWhiteSpace(BaseUrl.Value)
                 ? "https://api.techdisc.com" : BaseUrl.Value.TrimEnd('/');
+        }
+
+        /// <summary>The address the link is talking to, without its scheme: "api.techdisc.com",
+        /// or "127.0.0.1:8099" for a stand-in. The panel's status line has room for the host,
+        /// not for a URL, and the full address is in the log.</summary>
+        private string Host()
+        {
+            var u = BaseUrlSafe();
+            var i = u.IndexOf("://", StringComparison.Ordinal);
+            if (i >= 0) u = u.Substring(i + 3);
+            i = u.IndexOf('/');
+            if (i >= 0) u = u.Substring(0, i);
+            return Short(u, 34);
+        }
+
+        /// <summary>Cut a string to the length the panel's status line holds, so a long error
+        /// message cannot push the text out of its rect.</summary>
+        private static string Short(string s, int max)
+        {
+            if (string.IsNullOrEmpty(s) || s.Length <= max) return s;
+            return s.Substring(0, Math.Max(0, max - 1)) + "~";
         }
 
         private void Stop(string why)

@@ -1,6 +1,11 @@
 // The Tech Disc throw that is registered right now - the one whose numbers are on the
 // game's launch interface - in the shape the on-screen panel reads it.
 //
+// PanelBlock is the panel's whole throw block: a label and a number per input, one line
+// each. It is deliberately spare - the panel is a narrow box on the left edge and the game's
+// own UI keeps the rest of the screen - so a line gives its number, and when the number the
+// disc took differs from the number Tech Disc reported the arrow shows both.
+//
 // Why this exists as its own thing: a throw arrives as a ThrowRecord, its numbers are
 // written onto the launch override, and after that the only trace of them was a line in
 // the log. The panel has to say what the disc will leave with *now*, so the registered
@@ -42,16 +47,12 @@ namespace TechDiscInput
             internal string ApiName;
             /// The short word the panel leads the line with: "speed", "spin", "hyzer", "nose", "launch".
             internal string Word;
-            /// "mph", "rpm", "deg".
+            /// "mph", "rpm", "°".
             internal string Unit;
-            /// What it drives in the game, in the reader's own words.
-            internal string InGame;
             /// The value in the API's own sign.
             internal double? Reported;
             /// The value written onto the game's Throw, in the game's sign. Null = the game kept its own.
             internal float? Written;
-            /// How the value was mapped, when it was not written verbatim (magnitude, sign flip).
-            internal string Note;
             /// Whether the value's sign is part of its meaning, so the panel keeps the sign
             /// on an angle and drops it on a speed.
             internal bool Signed;
@@ -113,31 +114,26 @@ namespace TechDiscInput
             Inputs.Add(new Input
             {
                 ApiName = "speedMph", Word = "speed", Unit = "mph",
-                InGame = "the disc's release speed",
                 Reported = t.SpeedMph,
             });
             Inputs.Add(new Input
             {
                 ApiName = "spinRpm", Word = "spin", Unit = "rpm",
-                InGame = "the disc's release spin",
                 Reported = t.SpinRpm,
             });
             Inputs.Add(new Input
             {
-                ApiName = "hyzerAngle", Word = "hyzer", Unit = "deg", Signed = true,
-                InGame = "the disc's hyzer angle at release",
+                ApiName = "hyzerAngle", Word = "hyzer", Unit = "°", Signed = true,
                 Reported = t.HyzerDeg,
             });
             Inputs.Add(new Input
             {
-                ApiName = "noseAngle", Word = "nose", Unit = "deg", Signed = true,
-                InGame = "the disc's nose angle at release",
+                ApiName = "noseAngle", Word = "nose", Unit = "°", Signed = true,
                 Reported = t.NoseDeg,
             });
             Inputs.Add(new Input
             {
-                ApiName = "launchAngle", Word = "launch", Unit = "deg", Signed = true,
-                InGame = "the elevation the disc leaves at",
+                ApiName = "launchAngle", Word = "launch", Unit = "°", Signed = true,
                 Reported = t.LaunchDeg,
             });
         }
@@ -164,31 +160,27 @@ namespace TechDiscInput
                 if (i == null || !i.Reported.HasValue) continue;
 
                 float v = (float)i.Reported.Value;
-                string note = null;
                 switch (i.ApiName)
                 {
                     case "spinRpm":
                         // Tech Disc reports backspin as negative; the game's launchRPM is
-                        // positive unless TechDisc.InvertSpin says otherwise.
+                        // positive unless TechDisc.InvertSpin says otherwise. The panel shows
+                        // both numbers when they differ: "spin -972.1 rpm -> 972".
                         v = Math.Abs(v) * (invertSpin ? -1f : 1f);
-                        note = invertSpin ? "sign flipped by TechDisc.InvertSpin"
-                             : i.Reported.Value < 0 ? "the magnitude of what Tech Disc reported"
-                             : null;
                         break;
                     case "hyzerAngle":
+                        // A sign switch is a number change, so it shows as an arrow too.
                         v = invertHyzer ? -v : v;
-                        note = invertHyzer ? "sign flipped by TechDisc.InvertHyzer" : null;
                         break;
                     case "launchAngle":
-                        note = replaceLaunchMode ? "the whole launch angle, Launch.LaunchAngleMode = Replace"
-                                                 : "added to the aim you are holding";
+                        // Add or Replace belongs to the release-angle line, not to this one:
+                        // this line is the throw's own launchAngle.
                         break;
                 }
 
                 if (write == null || !write(i.ApiName, v)) continue;
 
                 i.Written = v;
-                i.Note = note;
                 WrittenToDisc = true;
                 var logName = i.ApiName == "launchAngle" ? "elev" : i.ApiName == "speedMph" ? "mph"
                             : i.ApiName == "spinRpm" ? "rpm"
@@ -197,31 +189,32 @@ namespace TechDiscInput
             }
 
             if (written.Length == 0)
-                MarkNotWritten("this throw carried none of the numbers, so the game's own values throw");
+                MarkNotWritten("this throw carried no numbers");
 
             return written;
         }
 
         /// The reasons the panel is given for numbers that arrived and were not put on the
-        /// disc. They are here rather than in the link so the panel's text and the check of
+        /// disc, in the few words the panel has room for: they follow "not armed -" on one
+        /// line. They are here rather than in the link so the panel's text and the check of
         /// it read the one string, and so a line stays short enough for the panel's width.
         internal const string NotWrittenSwitch =
-            "TechDisc.ApplyThrowToLaunch is off: the game's own values throw";
+            "ApplyThrowToLaunch is off";
         /// The throw source is IN GAME CONTROLS: the mod writes nothing on a throw made with
         /// the game's own controls, so a throw the link brought back is read, not thrown.
         internal const string NotWrittenSource =
-            "the throw source is the game's controls: the mod writes nothing";
+            "the source is the game's controls";
         internal const string NotWrittenLowSpeed =
-            "below 10 mph: an attempt with its speed only, nothing to put on the disc";
+            "a below-10 mph attempt";
         /// A throw older than TechDisc.RecentWindowSec: it arrived late, it is not a throw
         /// made at this lie, and its numbers are never armed for one.
         internal const string NotWrittenStale =
-            "outside the recent window: a throw that arrived late, nothing armed";
+            "older than the recent window";
         /// The game threw a putt and the Tech Disc's throw is a drive: a drive's numbers are
         /// not put on a putt. A Tech Disc putt keeps its own numbers, so this is only said
         /// when what was armed is a drive.
         internal const string NotWrittenPutt =
-            "the game threw a putt: a drive's numbers were dropped";
+            "the game threw a putt";
 
         /// <summary>Say why the reported numbers did not reach the disc.</summary>
         internal static void MarkNotWritten(string why)
@@ -231,11 +224,7 @@ namespace TechDiscInput
             // Numbers that were armed and are then dropped - a putt took the disc, a throw
             // arrived outside the recent window - must not keep showing an arrow to a value
             // the disc did not take. The reported value stays; what went onto the disc does not.
-            foreach (var i in Inputs)
-            {
-                i.Written = null;
-                i.Note = null;
-            }
+            foreach (var i in Inputs) i.Written = null;
         }
 
         /// <summary>Drop it: the panel goes back to "no throw from Tech Disc yet".</summary>
@@ -270,11 +259,17 @@ namespace TechDiscInput
         }
 
         /// <summary>
-        /// The throw-stats block the panel prints: every input the game takes from a Tech
-        /// Disc throw, as the Tech Disc reported it and as it went onto the disc. It is here
-        /// rather than in StatusHud so it can be checked without Unity - and so the strings
-        /// the panel shows are the strings the check reads. Nine lines at most, which is what
-        /// the panel's stats block is sized for.
+        /// The throw block the panel prints: every input the game takes from a Tech Disc
+        /// throw, one line each, as a label and a number. It is here rather than in StatusHud
+        /// so it can be checked without Unity - and so the strings the panel shows are the
+        /// strings the check reads. Nine lines at most, which is what the panel's body rect is
+        /// sized for, and no line longer than the panel is wide: a `Text` clips to its rect.
+        ///
+        /// What the words around the numbers used to carry - that a spin is the magnitude of
+        /// what was reported, that a sign was flipped, that a value was left to the game - is
+        /// said by the numbers themselves: `spin -972.1 rpm -> 972.1` shows the mapping, and
+        /// `(game)` marks a value the disc did not take. The throw's wobble is not on the
+        /// panel at all; the throw's log line names it.
         /// </summary>
         /// <param name="autoRelease">TechDisc.AutoThrow: whether an arriving throw releases the disc.</param>
         /// <param name="ageText">how old the throw is on TechDisc's clock, or null when the
@@ -284,69 +279,87 @@ namespace TechDiscInput
         {
             var sb = new StringBuilder();
 
-            sb.Append("release: ");
-            sb.Append(autoRelease ? "a Tech Disc throw releases the disc here"
-                                  : "you release with the game's controls, with these numbers");
-            if (WobbleDeg.HasValue)
-                sb.Append("; wobble ").Append(Num(WobbleDeg)).Append(" deg arrives, unused");
-
             if (!Registered)
             {
-                sb.Append("\nno Tech Disc throw yet: the game's own swing gives speed, spin, hyzer, nose and angle");
+                sb.Append("no throw yet");
                 return sb.ToString();
             }
 
-            sb.Append("\nTECH DISC THROW ").Append(ThrowId ?? "?");
-            if (!string.IsNullOrEmpty(ageText)) sb.Append(", ").Append(ageText).Append(" ago");
-            if (!string.IsNullOrEmpty(ThrowType)) sb.Append("  (").Append(ThrowType).Append(")");
+            sb.Append("throw ").Append(ThrowId ?? "?");
+            if (!string.IsNullOrEmpty(ageText)) sb.Append("  ").Append(ageText).Append(" ago");
+            if (!string.IsNullOrEmpty(ThrowType)) sb.Append("  ").Append(ThrowType);
 
             sb.Append('\n');
             if (LowSpeed)
-                sb.Append(Num(LowSpeedMph))
-                  .Append(" mph is under 10, so the API sent an attempt with its speed only - nothing armed");
+                sb.Append("not armed - a ").Append(Num(LowSpeedMph)).Append(" mph attempt");
             else if (WrittenToDisc)
-                sb.Append("on the disc's launch values now - ")
-                  .Append(thrownNow ? "the last disc left with these numbers"
-                                    : "armed for your next swing");
+                sb.Append(thrownNow ? "thrown" : "armed")
+                  .Append(autoRelease ? "  (auto release)" : "  (you release)");
             else
-                sb.Append("read, not written: ").Append(WhyNotWritten ?? "the game's own values stand");
+                sb.Append("not armed - ").Append(WhyNotWritten ?? "nothing to write");
 
             if (!LowSpeed)
                 foreach (var i in Inputs)
                 {
-                    sb.Append('\n').Append(i.Word).Append(' ').Append(Num(i.Reported))
-                      .Append(' ').Append(i.Unit).Append(" -> ");
-                    if (i.Written.HasValue)
-                    {
-                        sb.Append(i.InGame).Append(' ').Append(Num(i.Written, i.Signed));
-                        if (!string.IsNullOrEmpty(i.Note)) sb.Append(", ").Append(i.Note);
-                    }
-                    else if (i.Reported.HasValue)
-                        // The number arrived and was deliberately not put on the disc. The
-                        // reason why is said once, on the status line above; repeating a long
-                        // reason on all five lines would push the block out of its rect.
-                        sb.Append("not written, the game's own value throws");
+                    sb.Append('\n').Append(i.Word).Append(' ');
+
+                    if (!i.Reported.HasValue)
+                        // Never a zero for a value this throw did not carry - "0 rpm" would
+                        // read like a measured throw.
+                        sb.Append("--");
                     else
-                        sb.Append("the game keeps its own value");
+                    {
+                        sb.Append(WithUnit(Num(i.Reported, i.Signed), i.Unit));
+                        if (i.Written.HasValue)
+                        {
+                            // The number the disc actually took, when the mapping changed it:
+                            // a spin's magnitude, a sign switch. Nothing extra when it did not.
+                            if (!Same(i.Written.Value, i.Reported.Value))
+                                sb.Append(" -> ").Append(Num(i.Written, i.Signed)).Append(AfterArrow(i.Unit));
+                        }
+                        else
+                            // It arrived and was not put on the disc. Why is on the line above,
+                            // said once; this line only marks whose value threw.
+                            sb.Append("  (game)");
+                    }
                 }
 
-            if (!string.IsNullOrEmpty(Disc))
-                sb.Append("\ndisc thrown: ").Append(Disc).Append(" - the game flies its own disc");
+            if (!string.IsNullOrEmpty(Disc)) sb.Append("\ndisc ").Append(Disc);
 
             return sb.ToString();
         }
 
+        /// <summary>Whether the number on the disc is the number Tech Disc reported, to the
+        /// decimal the panel prints - which is what decides whether a line needs its arrow.</summary>
+        private static bool Same(float written, double reported) =>
+            Math.Abs(written - reported) < 0.05;
+
+        /// <summary>A number and its unit as the panel writes it: "53.4 mph", "+13.8°". A
+        /// degree sign belongs to the number rather than standing after a space, because the
+        /// line is already as long as the panel is wide.</summary>
+        private static string WithUnit(string number, string unit) =>
+            unit == "°" ? number + unit : number + " " + unit;
+
+        /// <summary>What follows the arrow's number: a degree sign, because "-12.0" on its own
+        /// loses what the number is; nothing after "rpm" or "mph", which the line already says.</summary>
+        private static string AfterArrow(string unit) => unit == "°" ? unit : "";
+
         /// <summary>
-        /// A number the panel prints: the API's own value, or "none" when that throw did not
+        /// A number the panel prints: the API's own value, or "--" when that throw did not
         /// carry it. Never a zero for an absent value - a low-speed attempt carries no spin,
         /// and "0 rpm" would read like a measured throw.
         /// </summary>
         internal static string Num(double? v) =>
-            v.HasValue ? v.Value.ToString("0.0", CultureInfo.InvariantCulture) : "none";
+            v.HasValue ? v.Value.ToString("0.0", CultureInfo.InvariantCulture) : "--";
 
         /// <summary>The value written onto the disc, keeping its sign when the sign means
         /// something (an angle) and dropping it when it does not (a speed, a spin rate).</summary>
         internal static string Num(float? v, bool signed) =>
-            v.HasValue ? v.Value.ToString(signed ? "+0.0;-0.0;0.0" : "0.0", CultureInfo.InvariantCulture) : "none";
+            v.HasValue ? v.Value.ToString(signed ? "+0.0;-0.0;0.0" : "0.0", CultureInfo.InvariantCulture) : "--";
+
+        /// <summary>The number the panel prints for a value the throw reported, in its own
+        /// sign when the sign carries meaning.</summary>
+        private static string Num(double? v, bool signed) =>
+            v.HasValue ? v.Value.ToString(signed ? "+0.0;-0.0;0.0" : "0.0", CultureInfo.InvariantCulture) : "--";
     }
 }

@@ -27,7 +27,7 @@ and a scripted throw releases a disc there with the launch override applied.
 |---|---|
 | `plans/techdisc-input-feasibility.md` | The findings: Steam/store evidence, engine + scripting backend, the throw input pipeline, three mod routes, risks, staged plan |
 | `plans/techdisc-api-v2.md` | The TechDisc V2 API as it is published: the four release numbers, the server-time cursor rules that say a throw is new, low-speed attempts, rate limits, and where the play token is kept |
-| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, and `StatusHud`, the on-screen panel that says which source is throwing, shows the launch angle against 0 and lists that throw's inputs |
+| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, and `StatusHud`, the small box on the left edge that says which source is throwing, what the link is doing and lists that throw's numbers |
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id, and the documented new-throw wait loop. It compiles the plugin's `MiniJson.cs`, `ServerClock.cs`, `TechDiscTokenStore.cs` and `TechDiscPayload.cs`, so what it tests is what the game runs |
 | `src/TechDiscInput/` | The plugin for the **Mono demo**: same idea, BepInEx 5, reflection into the game's `Managed/*.dll` |
 | `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `techdisc-on`, `techdisc-off`, `play-normal`, `status`. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
@@ -132,24 +132,27 @@ and rebuild). `techdisc-on` / `techdisc-off` — or **Ctrl+F12 in game** — cho
 source, and BepInEx saves that key, so what you last chose in game is what the next launch
 starts with.
 
-**Which source is throwing is said on screen**, in a panel at the bottom-left that appears
-while a hole is loaded: `THROWING WITH: TECH DISC` in green or `THROWING WITH: IN GAME
-CONTROLS` in grey, with the launch angle line and the link's state under it, and under
-that the Tech Disc throw the mod has registered - every input the game takes from it
-(`Debug.ShowStatusHud = false` hides the panel; the log always says the source). Every
-throw's log line names its source too:
+**Which source is throwing is said on screen**, in a small box against the left edge of the
+screen, centred vertically, that appears while a hole is loaded: `TECH DISC` in green or
+`GAME CONTROLS` in grey, the link's state on one line under it, the release angle under that,
+and under those the Tech Disc throw the mod has registered - a label and a number per input
+(`Debug.ShowStatusHud = false` hides the box; the log always says the source). It is 320 px
+wide and 210 tall, and it is placed clear of the game's own UI: the bottom-left corner, where
+the "Hold to Replay" prompt appears after a disc has flown, is left to the game, and so is
+the game's own launch-angle dial at the middle of the screen. Every throw's log line names
+its source too:
 
 ```
 launch: mph=53.5 rpm=972.1 hyzer=13.8 nose=6.6 elev=9.1 ... source=techdisc throw 1795136250
 launch: mph=53.1 rpm=1079.3 hyzer=0.0 nose=0.0 elev=5.3 ... source=game controls
 ```
 
-With the source on the game's own controls the panel and the log say the same thing twice:
-the gauge line reads `tech disc not armed -> throwing at the game's own angle` and the line
-under it is `the mod changes nothing: your swing gives the game its own speed, spin, hyzer,
-nose and angle`. Measured from Canon Park 1's tee with that source, after a test run's config
-file had been cleared with `tools\mod.cmd play-normal`: `mph=53.1 rpm=1079.3 hyzer=0.0
-nose=0.0 elev=4.8`, 275.0 ft, 38.6 ft left of the aim line — the game's own throw.
+With the source on the game's own controls the box and the log say the same thing twice: the
+state line reads `the mod writes nothing: your swing is the throw` and the angle line reads
+`angle  aim +2.5  (the game's own)`. Measured from Canon Park 1's tee with that source, after
+a test run's config file had been cleared with `tools\mod.cmd play-normal`: `mph=53.1
+rpm=1079.3 hyzer=0.0 nose=0.0 elev=4.8`, 275.0 ft, 38.6 ft left of the aim line — the game's
+own throw.
 
 With `TechDisc.Enabled` on and the token stored, a round plays like this: you throw your
 Tech Disc, the mod reads that throw from the API within a second or two, and the disc in
@@ -227,9 +230,11 @@ disc is released and then:
 * `KeepCourseLaunchAngle = false` (default) — the hole's tilt is dropped, so the angle
   **starts at 0**: what is in the throw is the aim you are holding plus what the Tech Disc
   reported. Set it to `true` to keep the game's course tilt as well.
-* The panel draws a gauge with a white tick at **0°**, a blue mark at the game's angle and
-  a yellow mark at the sum, and says the same in words:
-  `launch angle game +1.1° tech disc +9.2° -> throwing at +10.4° (the white tick is 0°)`.
+* The box on the left prints the same in one line: `angle  aim +1.1 + tech +9.2 = +10.3`,
+  `angle  +9.2  (the whole angle)` in `Replace`, and `angle  aim +1.1  (the game's own)` when
+  nothing is armed. The gauge it used to draw - a white tick at 0° and two marks - is gone:
+  three numbers on one line say it in far less room, and the game already shows its own
+  launch angle at the middle of the screen.
 
 The log line says the arithmetic at release:
 
@@ -248,60 +253,75 @@ the game's own convention, and the game's `launchRPM` is a positive magnitude.
 
 ### The throw's numbers on screen, as soon as the throw is registered
 
-A throw the link reads from the API is registered then and there, and the panel prints it
-under the angle line: what the Tech Disc reported, and what the game took from it, one line
-per input. It shows before a disc has flown with those numbers, because the question on the
-tee is "what will this disc leave with", not "what flew last". `tools\panel-test.cmd --print`
-prints the same block without the game:
+A throw the link reads from the API is registered then and there, and the box prints it under
+the angle line: one line per input, a label and a number. It shows before a disc has flown
+with those numbers, because the question on the tee is "what will this disc leave with", not
+"what flew last". The whole box for a throw that carries all five inputs looks like this:
 
 ```
-release: a Tech Disc throw releases the disc here; wobble 3.0 deg arrives, unused
-TECH DISC THROW 1795136250, 4 s ago  (RHBH / Hyzer)
-on the disc's launch values now - armed for your next swing
-speed 53.4 mph -> the disc's release speed 53.4
-spin -972.1 rpm -> the disc's release spin 972.1, the magnitude of what Tech Disc reported
-hyzer 13.8 deg -> the disc's hyzer angle at release +13.8
-nose 6.6 deg -> the disc's nose angle at release +6.6
-launch 9.2 deg -> the elevation the disc leaves at +9.2, added to the aim you are holding
-disc thrown: Explorer (Innova Star) 12.5/6/-1.5/175 - the game flies its own disc
+TECH DISC
+listening api.techdisc.com - throw detected
+angle  aim -0.1 + tech +9.2 = +9.1
+throw 1795136250  4 s ago  RHBH / Hyzer
+armed  (auto release)
+speed 53.4 mph
+spin -972.1 rpm -> 972.1
+hyzer +13.8°
+nose +6.6°
+launch +9.2°
+disc Explorer (Innova Star) 12.5/6/-1.5/175
 ```
 
-What the five inputs are, and what the throw also carries:
+The first three lines are the box's own - the source, the link, the release angle - and
+`tools\panel-test.cmd --print` prints everything from `throw` down, which is
+`TechDiscThrowState.PanelBlock`, without the game. What the five inputs are, and what the
+throw also carries:
 
 | the Tech Disc throw | where it goes in the game | what the line says |
 |---|---|---|
-| `speedMph` | `Throw.launchSpeed` | the disc's release speed |
-| `spinRpm` (negative for backspin) | `Throw.launchRPM` | the magnitude, or the sign kept when `TechDisc.InvertSpin` is on |
-| `hyzerAngle` | `Throw.initialHyzerAngle` | as reported, or the sign flipped when `TechDisc.InvertHyzer` is on |
-| `noseAngle` | `Throw.initialNoseAngle` | the nose angle the disc is thrown with |
-| `launchAngle` | `Throw.direction` — there is no elevation field, so the aim pitch plus this tilts the vector | "added to the aim you are holding", or the whole angle in `LaunchAngleMode = Replace` |
-| `wobble` | nowhere: the game's own wobble torque stands | said as arriving and unused, so it is not mistaken for an input |
-| `discPresetId`, `flightNumbers` | nowhere: the game flies the disc of the hole | names the disc the throw was made with, from the account's presets (`GET /v2/discs`) |
+| `speedMph` | `Throw.launchSpeed` | `speed 53.4 mph` |
+| `spinRpm` (negative for backspin) | `Throw.launchRPM` | `spin -972.1 rpm -> 972.1` when the magnitude or `TechDisc.InvertSpin` changed it, and one number when it did not |
+| `hyzerAngle` | `Throw.initialHyzerAngle` | `hyzer +13.8°`, or `hyzer +13.8° -> -13.8°` when `TechDisc.InvertHyzer` flips the sign |
+| `noseAngle` | `Throw.initialNoseAngle` | `nose +6.6°` |
+| `launchAngle` | `Throw.direction` — there is no elevation field, so the aim pitch plus this tilts the vector | `launch +9.2°`: the throw's own angle. What it is added to - the aim above it, or nothing in `LaunchAngleMode = Replace` - is the `angle` line's business |
+| `wobble` | nowhere: the game's own wobble torque stands | not on the box at all. The throw's log line names it, and the box has no room to spend on a value the game does not take |
+| `discPresetId`, `flightNumbers` | nowhere: the game flies the disc of the hole | `disc Explorer (Innova Star) 12.5/6/-1.5/175`, from the account's presets (`GET /v2/discs`) |
 
-The lines that replace that block say why there is nothing to throw with:
-`no Tech Disc throw yet: the game's own swing gives speed, spin, hyzer, nose and angle`,
-`6.8 mph is under 10, so the API sent an attempt with its speed only - nothing armed` (the
-low-speed rule: the API sends an attempt with its speed alone, and the mod never applies
-one), `read, not written: TechDisc.ApplyThrowToLaunch is off ...` for a throw whose numbers
-arrive while the switch tells the mod to leave the game's values alone, and
-`spin none rpm -> the game keeps its own value` for a value this throw did not carry -
-printed as none, never as a 0 that looks like a measured zero. The reason a throw's numbers
-were not written is said once, on the status line, and each input line says its own short
-version: a `Text` clips to its rect, so a long reason repeated on five lines would push the
-last input out of the panel. The status line
-also distinguishes armed from thrown: `armed for your next swing` when no disc has been
-released with these numbers yet (a throw that lands while you are walking to the next lie),
-`the last disc left with these numbers` once `LaunchTuner` has released one.
+The lines that replace that block say why there is nothing to throw with, in the same few
+words: `no throw yet` before the first one arrives, `not armed - a 6.8 mph attempt` for the
+low-speed rule (the API sends an attempt with its speed alone, and the mod never applies
+one), and `not armed - ApplyThrowToLaunch is off`, `not armed - the source is the game's
+controls`, `not armed - older than the recent window`, `not armed - the game threw a putt`
+for the four ways numbers arrive without reaching the disc. Each input line then ends in
+`  (game)`, which says the game threw its own value, and the reason is said once rather than
+on all five lines: a `Text` clips to its rect. A value this throw did not carry prints
+`spin --` - never a 0 that looks like a measured zero. The state line distinguishes armed
+from thrown: `armed  (auto release)` when no disc has been released with these numbers yet (a
+throw that lands while you are walking to the next lie), `thrown  (you release)` once
+`LaunchTuner` has released one, the bracket saying who releases the disc
+(`TechDisc.AutoThrow`).
 
 `tools\panel-test.cmd` checks those lines and that mapping without the game, the network or
-a play token - `== 63 passed, 0 failed ==`, including that no line is longer than the panel's
-630 px can hold. It compiles the plugin's own
+a play token - `== 99 passed, 0 failed ==`, including that no line is longer than the box's
+302 px text can hold (about 46 characters at font 12). It compiles the plugin's own
 `TechDiscThrowState.cs`, `TechDiscPayload.cs`, `MiniJson.cs` and `ServerClock.cs`, the way
 `src\TechDiscReader` and `src\TechDiscModGui` compile theirs, so it reads the code that
 ships rather than a copy of it: `TechDiscLink` hands the game's config entries to the same
 `TechDiscThrowState.ApplyInputs`, and `StatusHud` prints the same
 `TechDiscThrowState.PanelBlock`. What it cannot reach is the pixels - the panel is a Unity
 Canvas - so a screenshot of a hole is still the check that the block is drawn.
+
+**The line under the source name is the link answering "is it hearing my Tech Disc at all".**
+It says the state and the host, in the few characters the box has: `connecting`,
+`listening api.techdisc.com`, `listening 127.0.0.1:8099 - nothing new` (the long-poll expired
+with 204 and the same cursor went out again), `throw detected (api.techdisc.com)`,
+`53.4 mph - an attempt, not a throw`, `a throw 2 h old - too old, not armed`,
+`no play token: run tools\techdisc-token.cmd`, `token refused (401) - needs a new one`,
+`link error (503: service unavailable) - retry 4 s`, `link off`. Whatever a line leaves out -
+the HTTP body, the cursor, the clock skew, the retry backoff - is in the log, and `Short(...)`
+cuts a server's own error text to what the box can hold. With the throw source on the game's
+own controls the line is `the mod writes nothing: your swing is the throw`, because no
+address is what throws then.
 
 The **play token is not in the plugin and not in the mod's config file**. It sits with the
 game's own data, and rotating it is overwriting that file — no rebuild, no restart, the

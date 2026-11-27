@@ -179,6 +179,8 @@ with every input the game takes from it.
   second (the throw's age moves on its own), printing `PanelBlock`. It is empty when the
   throw source is in-game controls, and the panel is 340 tall with a 190-high stats rect
   because a `Text` clips to its rect and the block is a line per input.
+  (Superseded: see "the box is small, on the left edge" below - the box is 320 x 210 on the
+  left edge, the gauge is gone, and the block is shorter words in a narrower rect.)
 * **Checked by `tools\panel-test.cmd`** → `63 passed, 0 failed` at the time it was written,
   `99 passed, 0 failed` since the putting fix, from
   `src\TechDiscPanelCheck`, which compiles the plugin's own `TechDiscThrowState.cs`,
@@ -204,6 +206,8 @@ with every input the game takes from it.
   `wobble … arrives, unused` (the API sends it, the game's `OffAxisTorque` is not written
   from a Tech Disc throw) and `disc thrown: <name> - the game flies its own disc` (the
   account's disc presets are read for the name; the hole's disc is what flies).
+  (Superseded: the disc line is `disc <name>` now and wobble is off the panel - the throw's
+  log line names it.)
 
 ## Since this file was written: putting with the mouse, and what the mod may write
 
@@ -280,6 +284,61 @@ One machine-environment fact worth keeping: the .NET SDK here is **10.0.302**, w
 `--print` in its header comment. The comment is reworded (the `--print` argument itself is
 unchanged) and the project builds again; any other csproj comment with a double hyphen will
 fail the same way.
+
+## Since this file was written: the box is small, on the left edge, and the game's corner is its own again
+
+Task `fRCfcSfd_LJU`, 2026-11-26. Reported: "some part of the normal game ui has been replaced
+… with that large dialog … bottom left corner. Restore whatever game stuff was being shown in
+that corner and put a much smaller dialog along the left side … the verbiage … is too
+verbose … make it take up less screen area."
+
+Nothing was replaced in the sense of being deleted: `StatusHud` is its own
+`ScreenSpaceOverlay` Canvas at `sortingOrder 1000`, and it simply drew a 760 x 340 dark panel
+over the bottom-left corner - over the game's "Hold to Replay" prompt, and next to its own
+launch-angle dial, where the mod's gauge marks read as part of that dial. The fix is the
+placement and the words, not a restored object:
+
+* **The box is 320 x 210, anchored to the left edge and centred vertically**
+  (`anchorMin = anchorMax = (0, 0.5)`, `pivot = (0, 0.5)`, `anchoredPosition = (16, 0)`). The
+  bottom-left corner is empty of mod pixels again, and the game's text there is visible in a
+  screenshot taken after a disc flew. The children are anchored to the panel rather than to
+  the screen, so it moves as one box.
+* **The launch-angle gauge is gone** (the 240 px track, the 0° tick, the blue and yellow
+  marks). The angle is one line of numbers instead: `angle  aim -0.1 + tech +7.0 = +6.9`,
+  `angle  +7.0  (the whole angle)` in `Replace`, `angle  aim -0.2  (the game's own)` when
+  nothing is armed. The game already shows its own launch angle at the middle of the screen.
+* **Three texts, in order:** the source name (`TECH DISC` green / `GAME CONTROLS` grey, font
+  16), one line of link state (font 12, pale), and one body of numbers (font 12) - the angle
+  line then `TechDiscThrowState.PanelBlock`. The IMGUI fallback draws the same box, from the
+  same constants.
+* **The link's `_status` strings are short, and `TechDiscLink.Host()` prints the address
+  without its scheme**: `connecting`, `listening api.techdisc.com`,
+  `listening 127.0.0.1:8099 - nothing new`, `throw detected (api.techdisc.com)`,
+  `53.4 mph - an attempt, not a throw`, `a throw 2 h old - too old, not armed`,
+  `no play token: run tools\techdisc-token.cmd`, `token refused (401) - needs a new one`,
+  `link error (503: service unavailable) - retry 4 s`, `link off`. No status line is written
+  longer than the box holds — the request path is out of them and `Short(...)` cuts a
+  server's own error text to 18 characters. Measured on pixels: font 12 is ~5.2 px per
+  character, the text rect is 302 px, so 58 characters is the ceiling and the longest line
+  the code can now make is ~47.
+* **`PanelBlock` is numbers, not prose.** One line per input - `speed 53.4 mph`,
+  `spin -972.1 rpm -> 972.1`, `hyzer +13.8°` - a `  (game)` mark on a value the disc did not
+  take, `--` for a value the throw did not carry, `armed  (auto release)` / `thrown  (you
+  release)` / `not armed - <reason>` for the state, and a `disc <name>` line. The words that
+  used to sit around each number - "the disc's release speed", "the magnitude of what Tech
+  Disc reported", "added to the aim you are holding" - are gone, and the arrow carries the
+  mapping instead: `Same(written, reported)` decides whether a line needs it. Wobble left the
+  panel entirely (the throw's log line names it, and the game takes nothing from it). The
+  `Input.InGame` and `Input.Note` fields went with those words.
+* **Checked**: `tools\panel-test.cmd` → `99 passed, 0 failed` (the same 99 checks, reading the
+  new strings, with `MaxLine <= 46` for the narrower box); reader `24 passed`; GUI selftest
+  `51 passed`; plugin builds with 0 warnings. Then the pixels, on the shipped build through
+  the stub (`_sandbox\run-stats.sh`, Canon Park 1, `AutoThrow = false`): the tee box before
+  a throw, the registered block, and the box after the disc flew with those numbers
+  (`launch: mph=58.3 rpm=1120.0 hyzer=10.0 nose=4.0 elev=7.1 … 281.5 ft`), with the game's
+  hole card, disc bag, throw dial and "Hold to Replay" prompt all still on screen. The crop
+  is `_sandbox\crop.py`, which now takes the left edge (`x 0..430`, full height) rather than
+  the old bottom-left box.
 
 ## Prompt for the next session
 
