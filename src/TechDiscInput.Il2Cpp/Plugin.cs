@@ -67,9 +67,10 @@
 // harness's exception, for the calibration runs that measure the four values with the
 // link off. A swing the game is putting with takes only a putt's numbers in either state -
 // a drive's numbers cannot describe a 20-foot touch, and writing them was what made
-// putting broken. StatusHud names the source on screen, and says the launch angle against
-// a 0-degree tick, so which is in use and what angle the disc will leave at are both
-// visible in play.
+// putting broken. StatusHud names the source on screen and prints the release angle, and
+// AngleLines draws a horizontal line across the aiming view at the level direction of the aim -
+// the 0 degrees the crosshairs are offset from - so which source is in use, what angle the disc
+// will leave at, and how far that is from level are all visible in play.
 //
 // The launch angle is added to the game's, not swapped for it: Launch.LaunchAngleMode =
 // Add puts the game's aim angle and the Tech Disc's launchAngle together, and the game's
@@ -134,6 +135,7 @@ namespace TechDiscInput
         internal static ConfigEntry<string> _launchMode;
         internal static ConfigEntry<bool> _keepCourseAngle;
         internal static ConfigEntry<bool> _showHud;
+        internal static ConfigEntry<bool> _showAngleLines;
         internal static ConfigEntry<bool> _uiDriver;
         internal static ConfigEntry<float> _scriptPower;
         internal static ConfigEntry<string> _scriptMethod;
@@ -187,6 +189,8 @@ namespace TechDiscInput
                 "Keep the tilt the game adds by itself on this hole (PlayerDrive.launchAngleModifier, about 5 degrees on Canon Park 1). Off by default: the launch angle then starts at 0, and only what you aim plus what the Tech Disc reports is in it.");
             _showHud = Config.Bind("Debug", "ShowStatusHud", true,
                 "Draw the on-screen status box on the left edge: which source is throwing, what the link is doing, the release angle and the Tech Disc throw's numbers. Off draws nothing.");
+            _showAngleLines = Config.Bind("Debug", "ShowAngleLines", true,
+                "Draw the 0-degree line across the aiming view, so the game's target crosshairs read as an offset from level, and a green line at the angle the disc would leave at while a launch angle is armed. Off draws nothing on the view; the status box is Debug.ShowStatusHud.");
             _uiDriver = Config.Bind("Debug", "EnableUIDriver", false,
                 "Allow F12 to drive the game's menus by pressing its own UI buttons. Off by default: it exists so the harness can reach a hole unattended, and a normal play session should not have it on.");
             _scriptPower = Config.Bind("Launch", "ScriptedPower", 0.8f,
@@ -249,6 +253,8 @@ namespace TechDiscInput
             StatusHud.KeepCourseAngle = _keepCourseAngle;
             StatusHud.LaunchMode = _launchMode;
 
+            AngleLines.ShowLines = _showAngleLines;
+
             Log.LogInfo($"{PluginName} v{PluginVersion} awake (IL2CPP build, BepInEx 6)");
 
             var harmony = new Harmony(PluginGuid);
@@ -270,17 +276,20 @@ namespace TechDiscInput
             ClassInjector.RegisterTypeInIl2Cpp<ScriptedThrow>();
             ClassInjector.RegisterTypeInIl2Cpp<TechDiscLink>();
             ClassInjector.RegisterTypeInIl2Cpp<StatusHud>();
+            ClassInjector.RegisterTypeInIl2Cpp<AngleLines>();
             var go = new GameObject("TechDiscInput_PoC");
             GameObject.DontDestroyOnLoad(go);
             go.AddComponent<ScriptedThrow>();
             go.AddComponent<TechDiscLink>();
             go.AddComponent<StatusHud>();
+            go.AddComponent<AngleLines>();
             Log.LogInfo("Hotkeys: F9 tap = UI pointer step, F9 hold = scripted throw; F10 tap = sample log, F10 hold = launch override; F12 tap = UI driver mode, F12 hold = game debug UI; Ctrl+F12 = the TechDisc link on/off, which is also the throw source");
             Log.LogInfo("THROW SOURCE: " + ThrowSourceName() + " - it is shown on screen too (Debug.ShowStatusHud)");
             Log.LogInfo($"TechDisc link: {(_techOn.Value ? "on" : "off")} (no requests while off); play token {TechDiscTokenStore.Describe(TechDiscTokenStore.ReadToken(TechDiscTokenStore.TokenPath(_techTokenFile.Value), out _))} " +
                         $"in {TechDiscTokenStore.TokenPath(_techTokenFile.Value)} - tools\\techdisc-token.ps1 shows and changes it");
             Log.LogInfo($"launch angle: {_launchMode.Value}, course tilt {(_keepCourseAngle.Value ? "kept" : "dropped, so it starts at 0")}; " +
-                        $"the box on the left prints the game's angle, the Tech Disc's and the sum");
+                        $"the box on the left prints the game's angle, the Tech Disc's and the sum, " +
+                        $"and {(_showAngleLines.Value ? "a line across the view marks 0 degrees" : "the 0-degree line is off (Debug.ShowAngleLines)")}");
             Log.LogInfo(WritesAtLaunch());
             Log.LogInfo("a swing the game is putting with takes only a putt's numbers: a drive's " +
                         "numbers are never written onto a putt, whatever the throw source is");
@@ -660,15 +669,14 @@ namespace TechDiscInput
             /// <summary>
             /// The same aim, tilted to a given elevation, as a unit vector: the game
             /// reads elevation out of direction.y, and there is no separate field for it.
+            /// The arithmetic is AngleProjection's, shared with the 0-degree line on screen,
+            /// so the line on the view and the vector on the disc cannot disagree. (The
+            /// proxies have no Mathf.Deg2Rad, so the trigonometry is System.Math there too.)
             /// </summary>
             public static UnityEngine.Vector3 WithElevation(UnityEngine.Vector3 d, float deg)
             {
-                var h = new UnityEngine.Vector3(d.x, 0f, d.z);
-                if (h.sqrMagnitude < 1e-8f) h = new UnityEngine.Vector3(0f, 0f, 1f);
-                h = h.normalized;
-                double r = deg * Math.PI / 180.0;
-                double cos = Math.Cos(r), sin = Math.Sin(r);
-                return new UnityEngine.Vector3((float)(h.x * cos), (float)sin, (float)(h.z * cos));
+                AngleProjection.WithElevation(d.x, d.y, d.z, deg, out double x, out double y, out double z);
+                return new UnityEngine.Vector3((float)x, (float)y, (float)z);
             }
         }
 
@@ -693,8 +701,8 @@ namespace TechDiscInput
         public static float ElevationDeg(Throw t)
         {
             var d = t.direction;
-            float m = d.magnitude;
-            return m < 1e-6f ? 0f : Mathf.Asin(Mathf.Clamp(d.y / m, -1f, 1f)) * 57.29578f;
+            var e = AngleProjection.ElevationDeg(d.x, d.y, d.z);
+            return double.IsNaN(e) ? 0f : (float)e;
         }
 
         public static string DiscName(Throw t)

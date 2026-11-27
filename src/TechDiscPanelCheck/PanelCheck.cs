@@ -76,6 +76,7 @@ namespace TechDiscPanelCheck
             TheThrowSourceDecidesWhetherTheModWrites();
             APuttIsTheGamesOwnThrow();
             ArmedValueBeatsTheConfig();
+            TheLaunchAngleVector();
 
             // --print: the block a complete throw produces, for reading against a
             // screenshot of the panel without running the game.
@@ -546,6 +547,89 @@ namespace TechDiscPanelCheck
             LaunchOverride.Clear();
             return r;
         }
+
+        // ---- the launch angle as a vector -------------------------------------------------
+
+        /// <summary>
+        /// The direction arithmetic behind the launch angle - AngleProjection, which
+        /// `LaunchTuner.WithElevation` tilts the disc's vector with and `AngleLines` draws the
+        /// 0-degree line from. The two claims the line on the screen makes are arithmetic, so
+        /// they are checked here rather than by throwing a disc: a level direction is level and
+        /// keeps the azimuth the aim was pointing at, and tilting to an angle puts exactly that
+        /// angle in the vector - which is what makes the gap between the crosshairs and the
+        /// drawn line the launch angle rather than a drawing of roughly the right size.
+        /// </summary>
+        private static void TheLaunchAngleVector()
+        {
+            // An aim over the +z azimuth with a little +x in it and 18.8 degrees of pitch:
+            // the shape of what the game's aim holder hands over when the mouse is held above
+            // level. It is deliberately not a unit vector - the game's direction is not.
+            const double ax = 0.6, ay = 0.34, az = 0.8;
+
+            AngleProjection.Level(ax, ay, az, out double lx, out double ly, out double lz);
+            Check("the 0-degree direction of a pitched aim is level", Near(ly, 0.0));
+            Check("and it is a direction, not a length", Near(Len(lx, ly, lz), 1.0));
+            Check("flattening the aim does not turn it", Near(AngleProjection.AzimuthDeg(lx, ly, lz),
+                                                             AngleProjection.AzimuthDeg(ax, ay, az)));
+            Check("0 degrees read back out of it is 0", Near(AngleProjection.ElevationDeg(lx, ly, lz), 0.0));
+
+            var up15 = Tilted(ax, ay, az, 15.0);
+            Check("tilting the aim 15 degrees uphill puts 15 degrees in the vector",
+                  Near(AngleProjection.ElevationDeg(up15[0], up15[1], up15[2]), 15.0));
+            Check("the uphill tilt still throws along the aim's azimuth",
+                  Near(AngleProjection.AzimuthDeg(up15[0], up15[1], up15[2]),
+                       AngleProjection.AzimuthDeg(ax, ay, az)));
+            var down20 = Tilted(ax, ay, az, -20.0);
+            Check("an aim tilted downhill reads negative", Near(AngleProjection.ElevationDeg(down20[0], down20[1], down20[2]), -20.0));
+            var straight = Tilted(ax, ay, az, 90.0);
+            Check("and straight up is 90, with no horizontal aim left", Near(AngleProjection.ElevationDeg(straight[0], straight[1], straight[2]), 90.0));
+
+            var atZero = Tilted(ax, ay, az, 0.0);
+            Check("tilting to 0 degrees is the same line the screen draws",
+                  Near(AngleProjection.ElevationDeg(atZero[0], atZero[1], atZero[2]),
+                       AngleProjection.ElevationDeg(lx, ly, lz)));
+
+            // What the game builds before the mod touches it: aim pitch plus the hole's tilt,
+            // read back out of direction. Tilting a vector to the elevation it already carries
+            // must give that same vector, or the elevation the log prints and the vector the
+            // physics received would drift apart.
+            var carries = AngleProjection.ElevationDeg(ax, ay, az);
+            Check("the elevation read out of a direction is the angle its y says",
+                  Near(carries, Math.Atan2(ay, Math.Sqrt(ax * ax + az * az)) * 180.0 / Math.PI, 1e-6));
+            var same = Tilted(ax, ay, az, carries);
+            var m = Len(ax, ay, az);
+            Check("tilting a direction to the elevation it already holds leaves the direction alone",
+                  Near(same[0], ax / m) && Near(same[1], ay / m) && Near(same[2], az / m));
+
+            // The two degenerate aims, said rather than guessed: an aim holder pointing
+            // straight up has no horizontal aim to flatten, and no vector at all is not an
+            // angle. Both have to be answerable, because AngleLines would otherwise draw a
+            // line from a direction that does not exist.
+            AngleProjection.Level(0.0, 1.0, 0.0, out double ux, out double uy, out double uz);
+            Check("a straight-up aim still has a level direction to draw, taken along +z",
+                  Near(uy, 0.0) && Near(uz, 1.0) && Near(ux, 0.0));
+            AngleProjection.WithElevation(0.0, 0.0, 0.0, 12.0, out double nx, out double ny, out double nz);
+            Check("no vector at all is the +z aim tilted, not a zero-length throw",
+                  Near(nx, 0.0) && Near(ny, Math.Sin(12.0 * Math.PI / 180.0)) && Near(nz, Math.Cos(12.0 * Math.PI / 180.0)));
+            Check("a vector with no length has no elevation, and is said as none rather than 0",
+                  double.IsNaN(AngleProjection.ElevationDeg(0.0, 0.0, 0.0)));
+            Check("so a level azimuth of a straight-up aim is said as none too",
+                  double.IsNaN(AngleProjection.AzimuthDeg(0.0, 1.0, 0.0)));
+        }
+
+        /// <summary>The aim tilted to an elevation, as three doubles.</summary>
+        private static double[] Tilted(double x, double y, double z, double deg)
+        {
+            AngleProjection.WithElevation(x, y, z, deg, out double ox, out double oy, out double oz);
+            return new[] { ox, oy, oz };
+        }
+
+        private static double Len(double x, double y, double z) => Math.Sqrt(x * x + y * y + z * z);
+
+        /// <summary>Within a degree's thousandth: enough to say the trigonometry is the
+        /// game's convention, not enough to pass a wrong angle.</summary>
+        private static bool Near(double a, double b, double tol = 1e-3) =>
+            !double.IsNaN(a) && !double.IsNaN(b) && Math.Abs(a - b) <= tol;
 
         // ---- harness --------------------------------------------------------------------
 

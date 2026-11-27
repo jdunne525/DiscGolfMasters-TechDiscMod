@@ -340,6 +340,70 @@ placement and the words, not a restored object:
   is `_sandbox\crop.py`, which now takes the left edge (`x 0..430`, full height) rather than
   the old bottom-left box.
 
+## Since this file was written: a 0-degree line across the aiming view
+
+Task `sn_KILsKq_ED`, 2026-11-26. Asked for: "the target crosshairs are in the center of the
+screen, and another horizontal line must be shown that shows the 0 degrees orientation. If
+the launch angle is set to e.g. 15 degrees uphill, then a line should be shown relative to
+the crosshairs to show the offset from 0 degrees."
+
+The box on the left already prints the angle; what was missing is the angle as a *place* on
+the view. `AngleLines.cs` is that, and it is drawn rather than numeric because the question
+on the tee is how far off level the throw is, in the same pixels the crosshairs are in:
+
+* **`AngleProjection.cs`** — the direction arithmetic, shared by the seam and the screen so
+  they cannot disagree: `Level` (the aim's azimuth at 0 elevation), `WithElevation` (the aim
+  tilted to an elevation, azimuth kept), `ElevationDeg` (read it back out of `y`),
+  `AzimuthDeg`. `LaunchTuner.WithElevation` and `ElevationDeg` now call it instead of each
+  keeping its own copy, and it is `System.Math` on doubles because the proxies have no
+  `Mathf.Deg2Rad`.
+* **`StatusHud.ReleaseDeg()`** — the release angle in one place, `internal`, the same
+  arithmetic the panel's `angle` line prints. The panel and the line read it, so `+15.2°`
+  beside the crosshairs and `= +15.2` in the box are one number.
+* **`LaunchState.AimDirWorld`** — the aim holder's `forward`, which is the direction the game
+  itself passes to `ThrowDisc`. Its pitch was already read for the angle line; the azimuth
+  comes from the same transform.
+* **The two lines** — a pale one at the level direction and, while a launch angle is armed,
+  a green one at the release angle. Projected through the game's camera
+  (`WorldToScreenPoint` from the camera's own eye, 100 m out along the direction), so FOV,
+  window size and camera pitch are the game's, not assumptions. A direction behind the
+  camera is not projected at all: `WorldToScreenPoint` answers with a mirrored point for
+  that, so it is refused by a dot test and the line is hidden rather than guessed. Each line
+  is a segment at most 640 px wide (`LineFrac` 0.34 of the width, `LineFloor` 260, `LineCeil`
+  640) rather than a full-width bar, with its label at its right end, on a
+  `ScreenSpaceOverlay` canvas at `sortingOrder 1001` - above the status box, so a line that
+  crosses it stays visible. `Debug.ShowAngleLines` (default on) is its own switch: the box is
+  `Debug.ShowStatusHud`, and the two answer different questions.
+* **Nothing armed, no green line.** `ReleaseDeg()` is NaN when no launch angle is armed, and
+  NaN draws nothing. `0°` alone is the game's own angle - drawing a green line on top of the
+  pale one would say "the mod is tilting this throw" when it is not.
+
+**Checked**: plugin builds with 0 warnings; `tools\panel-test.cmd` → `114 passed, 0 failed`
+(14 new checks named "the launch angle vector": the flattened direction is level, is a unit
+vector, keeps the aim's azimuth, reads back as 0; tilting to ±angle puts exactly that angle
+in the vector; tilting to 0 is the line the screen draws; a zero-length vector is said as no
+elevation rather than 0); reader `24 passed`; GUI selftest `51 passed`.
+
+**Seen in play** (`_sandbox\run-lines.sh`, scratch, Canon Park 1, game controls, source on
+IN GAME CONTROLS, `Debug.LaunchOverrideInGameControls = true`, `Launch.LaunchAngleDeg = 15`,
+1920x1080): the panel said `angle  aim +0.2  (the game's own)` with nothing armed and
+`angle  aim +0.2 + tech +15.0 = +15.2` after F10 was held; the throw that followed was
+`launch: mph=53.1 … elev=15.2 source=launch override (config, harness key)`, landed 73.4 m.
+On pixels, in the full-resolution shot: the `0°` line on rows 540-542 — the middle of the
+window, because that aim was level, i.e. the line sits under the crosshairs when the throw is
+level — 640 px wide, exactly as built; the green line on rows 284-286, 253 px above it, which
+is 15.2 degrees at that camera's field of view (~16.6 px per degree at the middle of a 1080-px
+view, i.e. `540 / tan(30°)`, so the game camera's vertical FOV is ~60°). With nothing armed
+the green line is absent, and after the disc flew and the camera pitched, the `0°` line had
+moved to rows 509-511 - the line follows the camera, which is the only way it can be the
+level direction rather than a drawing of it.
+
+**What the harness cannot show** is a pitched aim: injected mouse input does not reach
+Unity's mouse device here (keys only; see "Measured facts"), so aiming uphill with the mouse
+needs a hand. `_sandbox\cropmid.py` (scratch) crops the band across the middle of a shot and
+the pixel measurement above is the rows where a ≥450 px run of near-white pixels appears;
+that detector is how the two lines were told apart from the horizon.
+
 ## Prompt for the next session
 
 ```
@@ -467,6 +531,13 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
   `LaunchTuner.WithElevation` replaces that tilt (logged 12.0 and 30.0, exactly the
   config values) and the azimuth survives. `Throw.initialNoseAngle` only tilts the
   disc's rotation in `DiscBehaviour.Throw`; it is not the launch angle.
+* **The aiming view in pixels**: the gameplay camera's vertical field of view on the shipped
+  build is ≈60°, so at 1080 px tall one degree of launch angle is worth ≈16.6 px at the
+  middle of the view (`540 / tan 30°`). Measured with `AngleLines`: aim +0.2° put the
+  0-degree line on rows 540-542 (the middle, which is where it belongs for a level aim) and
+  the armed +15.2° line on rows 284-286 — 253 px, which is 15.2 degrees by that arithmetic.
+  Use this instead of re-deriving a field of view when a pixel check has to say whether a
+  drawn angle is the right angle.
 * Keys that reach Unity on this machine: **F9, F10, F12** only (F1–F8, F11 are grabbed
   elsewhere). Injected Ctrl/Shift/Alt read as unpressed; injected mouse input reaches
   nothing (Unity's mouse device reads raw relative deltas, and its pointer is a delta

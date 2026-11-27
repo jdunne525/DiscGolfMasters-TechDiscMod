@@ -21,6 +21,9 @@
 //
 // The launch-angle gauge this panel used to carry is gone. It was 240 px tall, it sat beside
 // the game's own gauge, and the three numbers on the angle line say the same thing in one line.
+// The 0-degree reference the numbers are read against is drawn across the aiming view instead,
+// in AngleLines.cs - a line at the level direction of the aim, so the game's crosshairs read as
+// an offset from level rather than as a number someone has to look up in a box.
 //
 // The throw-stats lines themselves are written by TechDiscThrowState.PanelBlock, which is
 // where the API-value-to-game-value mapping lives and where tools\panel-test.cmd checks them.
@@ -45,12 +48,17 @@ namespace TechDiscInput
 {
     /// <summary>
     /// The launch angle of the throw the mod last released, and of the aim the player is
-    /// pointing at now. The HUD reads it; LaunchTuner writes it at the release.
+    /// pointing at now. The HUD and the angle lines read it; LaunchTuner writes it at the
+    /// release, and StatusHud.LiveAim writes the aim every frame.
     /// </summary>
     internal static class LaunchState
     {
         /// The game's own launch angle input right now (the aim pitch). 0 = level. float.NaN when no player is in the scene.
         internal static float AimPitchDeg = float.NaN;
+        /// The direction the aim holder points, in world space, unit length - the azimuth the
+        /// disc throws along as well as its pitch. NaN components when no player is in the scene.
+        /// AngleLines draws the level twin of this and the tilt of it; the throw flies along it.
+        internal static Vector3 AimDirWorld = new Vector3(float.NaN, float.NaN, float.NaN);
         /// What the game adds by itself on this hole (the PlayerDrive's launchAngleModifier). NaN when not measured yet.
         internal static float CourseModDeg = float.NaN;
         /// The elevation the game built into the throw before the mod touched it.
@@ -216,11 +224,28 @@ namespace TechDiscInput
 
             if (float.IsNaN(tech)) return $"angle  aim {Deg(game)}  (the game's own)";
             if (!AddMode()) return $"angle  {Deg(tech)}  (the whole angle)";
-            var total = float.IsNaN(game) ? float.NaN : game + tech;
+            var total = ReleaseDeg();
             return $"angle  aim {Deg(game)} + tech {Deg(tech)} = {Deg(total)}";
         }
 
-        private static string Deg(float v) =>
+        /// <summary>
+        /// The elevation the disc would leave at if it were released now: the aim the player
+        /// holds plus what a Tech Disc throw armed, or the armed value alone in
+        /// `LaunchAngleMode = Replace`. NaN when the aim cannot be read or nothing is armed -
+        /// which is the game's own angle, and the case where AngleLines draws no release line.
+        /// The panel's angle line and the line on the screen are read from here, so the number
+        /// beside the crosshairs and the number in the box are the same number.
+        /// </summary>
+        internal static float ReleaseDeg()
+        {
+            var tech = ArmedTechDeg();
+            if (float.IsNaN(tech)) return float.NaN;
+            if (!AddMode()) return tech;
+            var game = GameBaseDeg();
+            return float.IsNaN(game) ? float.NaN : game + tech;
+        }
+
+        internal static string Deg(float v) =>
             float.IsNaN(v) ? "?" : v.ToString("+0.0;-0.0;0.0", System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>
@@ -279,8 +304,10 @@ namespace TechDiscInput
         }
 
         /// <summary>
-        /// The aim pitch the player is holding right now, from the game's own aim holder.
-        /// Its euler x wraps at 360, so a downward aim reads as 350 and is reported as -10.
+        /// The aim the player is holding right now, from the game's own aim holder: its pitch,
+        /// which is what the angle line prints, and its world direction, which is what the
+        /// angle lines are projected from. Its euler x wraps at 360, so a downward aim reads as
+        /// 350 and is reported as -10.
         /// </summary>
         private static void LiveAim()
         {
@@ -288,15 +315,26 @@ namespace TechDiscInput
             {
                 var p = UnityEngine.Object.FindAnyObjectByType<PlayerBehaviour>();
                 _havePlayer = p != null;
-                if (p == null) { LaunchState.AimPitchDeg = float.NaN; return; }
+                if (p == null) {
+                    LaunchState.AimPitchDeg = float.NaN;
+                    LaunchState.AimDirWorld = new Vector3(float.NaN, float.NaN, float.NaN);
+                    return;
+                }
                 var a = p.GetAimUpAngle();
                 if (a > 180f) a -= 360f;
                 LaunchState.AimPitchDeg = a;
+                // The throwing direction the game itself passes to ThrowDisc is this transform's
+                // forward, so the line on the screen is drawn along what the disc flies with.
+                var holder = p.GetAimHolder();
+                LaunchState.AimDirWorld = holder == null
+                    ? new Vector3(float.NaN, float.NaN, float.NaN)
+                    : holder.forward;
             }
             catch (Exception e)
             {
                 Log($"the aim angle could not be read ({e.Message}); the angle line shows ?");
                 LaunchState.AimPitchDeg = float.NaN;
+                LaunchState.AimDirWorld = new Vector3(float.NaN, float.NaN, float.NaN);
             }
         }
 
