@@ -1,28 +1,40 @@
-// The launch angle, on the aiming view rather than only in words: a horizontal line at the
-// 0-degree direction, so the game's target crosshairs can be read as an offset from level.
+// The launch angle, on the aiming view rather than only in words: a dash at the crosshairs at
+// the 0-degree direction, so the game's target crosshairs can be read as an offset from level.
 //
-// The ask was the crosshairs in the middle of the screen with a line under them for 0 degrees.
-// The crosshairs point where the aim points; a line along the level direction of that same aim
-// is where a throw at 0 degrees would leave, so the gap between the crosshairs and the line IS
-// the launch angle: aim the mouse uphill and the line drops below the crosshairs, hold a Tech
-// Disc throw at +15 degrees and the disc leaves 15 degrees above where the line says level is.
+// The ask was the crosshairs in the middle of the screen with a mark under them for 0 degrees.
+// The crosshairs point where the aim points; a mark along the level direction of that same aim
+// is where a throw at 0 degrees would leave, so the gap between the crosshairs and that mark IS
+// the launch angle: aim the mouse uphill and the dash drops below the crosshairs, hold a Tech
+// Disc throw at +15 degrees and the disc leaves 15 degrees above where the dash says level is.
 //
-// Two lines, both horizontal, both only while a hole is loaded:
+// Two dashes, both horizontal, both only while a shot is being lined up:
 //
-//   * the 0-degree line, pale: the level direction of the aim the player is holding, projected
+//   * the 0-degree dash, pale: the level direction of the aim the player is holding, projected
 //     through the game's own camera. It is the horizon in the direction being thrown at, which
 //     is what "the orientation of 0 degrees" means on a screen;
-//   * the release line, green, only when something is armed to write the launch angle: the
+//   * the release dash, green, only when something is armed to write the launch angle: the
 //     angle the disc would leave at if it were released this instant, which is the same number
 //     the panel's angle line prints (StatusHud.ReleaseDeg) and the same vector the prefix tilts
 //     (AngleProjection.WithElevation). With nothing armed it is not drawn at all, because then
-//     the game throws its own angle and the crosshairs are already that line.
+//     the game throws its own angle and the crosshairs are already that dash.
 //
-// Nothing is assumed about where the crosshairs sit or how the camera is pitched: both lines
+// They are dashes, not bars: three characters of the label's own font wide, which is enough to
+// read as a mark at the crosshairs and leaves the rest of the view to the game. A line across
+// the middle of the screen was a band of pixels the game's view no longer had, and it was long
+// enough to be mistaken for something the game drew.
+//
+// They belong to lining up, so they go when the disc goes: they are drawn while the player is
+// in a state the game lets a disc be released from (LaunchState.LiningUp, the same two states
+// TechDiscLink.ReleaseForTechDiscThrow will release into), and they are hidden from the moment
+// the disc is thrown - InFlight, ThrowComplete, the camera following the flight - until the
+// next lie puts the player back in that state. Nothing is aimed during a flight, and a 0-degree
+// dash hanging over a flying disc is a mark about a shot nobody is making.
+//
+// Nothing is assumed about where the crosshairs sit or how the camera is pitched: both dashes
 // are the game's camera projecting the game's own aim holder, so they land where the game's own
 // view says level and the throw direction are, at any window size, FOV or camera angle. When
-// the camera cannot be found, or the direction is behind it, neither line is drawn - a line
-// drawn from a projection nobody checked would be a line that lies.
+// the camera cannot be found, or the direction is behind it, neither dash is drawn - a mark
+// drawn from a projection nobody checked would be a mark that lies.
 //
 // It is its own ScreenSpaceOverlay Canvas at sortingOrder 1001, above the status box, with two
 // thin semi-transparent RawImages and a label each. The bottom-left corner and the game's own
@@ -37,24 +49,27 @@ using UnityEngine.UI;
 namespace TechDiscInput
 {
     /// <summary>
-    /// The 0-degree reference line, and the line of the angle the disc would leave at.
-    /// It reads LaunchState and the panel's angle arithmetic; it writes nothing.
+    /// The 0-degree reference dash at the crosshairs, and the dash of the angle the disc would
+    /// leave at. It reads LaunchState and the panel's angle arithmetic; it writes nothing.
     /// </summary>
     public class AngleLines : MonoBehaviour
     {
         // Handed to the lines by TechDiscInputPlugin.Load. It reads it; it never writes.
         internal static ConfigEntry<bool> ShowLines;
 
-        // Geometry. The line is a segment across the middle of the view, where the crosshairs
-        // are, rather than a full-width bar: the gap to the crosshairs is the thing being read,
-        // and a bar across the whole screen is a band of pixels the game's view no longer has.
+        // Geometry. The mark at the crosshairs is a dash, not a line across the view: the gap
+        // to the crosshairs is the thing being read, and three characters of the label's font
+        // say "there is a level direction here" without taking the game's pixels away.
         private const float Thickness = 3f;
-        private const float LineFrac = 0.34f;      // of the screen's width
-        private const float LineFloor = 260f;      // px, for a narrow window
-        private const float LineCeil = 640f;       // px, so a 4K window does not get a long bar
+        private const int LabelFont = 12;
+        // The dash is this many characters of that font wide. The build's font (LegacyRuntime,
+        // Liberation Sans in all but name) sets a digit at 0.556 em, so a character is taken as
+        // 0.6 of the font size: three of them at font 12 is ~22 px.
+        private const float DashChars = 3f;
+        private const float CharWidthEm = 0.6f;
+        private const float DashWidth = DashChars * CharWidthEm * LabelFont;
         private const float LabelW = 120f;
         private const float LabelH = 18f;
-        private const int LabelFont = 12;
         // Metres out along the direction it points at. Only the direction is projected - from
         // the camera's eye, where a direction appears on screen does not depend on how far along
         // it the point was taken - but the number has to be far enough out that the difference
@@ -81,7 +96,9 @@ namespace TechDiscInput
             if (_root == null) return;
 
             var aim = LaunchState.AimDirWorld;
-            var want = (ShowLines == null || ShowLines.Value) &&
+            // Only while a shot is being lined up. Once the disc is thrown the player is in
+            // flight, then at the next lie, and the aim on screen is not anyone's shot.
+            var want = (ShowLines == null || ShowLines.Value) && LaunchState.LiningUp &&
                        !float.IsNaN(aim.x) && !float.IsNaN(aim.y) && !float.IsNaN(aim.z);
             var cam = want ? ViewCamera() : null;
 
@@ -95,9 +112,8 @@ namespace TechDiscInput
                 releaseText = StatusHud.Deg(release) + "°";
             }
 
-            var width = LineWidth();
-            Place(_zeroLine, _zeroLabel, zeroY, width, "0°");
-            Place(_releaseLine, _releaseLabel, releaseY, width, releaseText);
+            Place(_zeroLine, _zeroLabel, zeroY, DashWidth, "0°");
+            Place(_releaseLine, _releaseLabel, releaseY, DashWidth, releaseText);
         }
 
         // ---- where the lines go -------------------------------------------------------
@@ -156,14 +172,6 @@ namespace TechDiscInput
             var p = cam.WorldToScreenPoint(cam.transform.position + dir * ProjDist);
             if (float.IsNaN(p.x) || float.IsNaN(p.y)) return float.NaN;
             return p.y;
-        }
-
-        private static float LineWidth()
-        {
-            double w = UnityEngine.Screen.width * LineFrac;
-            if (w < LineFloor) w = Math.Min(UnityEngine.Screen.width * 0.6, LineFloor);
-            if (w > LineCeil) w = LineCeil;
-            return (float)w;
         }
 
         /// <summary>
@@ -235,10 +243,11 @@ namespace TechDiscInput
                 _releaseLine = MakeLine("release-line", ReleaseColor);
                 _releaseLabel = MakeLabel(_releaseLine, font, "", ReleaseColor);
 
-                Log("angle lines built: a line across the aiming view at 0 degrees, so the " +
-                    "crosshairs read as an offset from level" +
+                Log("angle lines built: a dash at the crosshairs marking 0 degrees, so the " +
+                    "aim reads as an offset from level" +
                     (font == null ? " (no font in this build, so the lines carry no labels)" : "") +
-                    "; the line at the angle the disc leaves at appears when a launch angle is armed");
+                    "; the dash at the angle the disc leaves at appears when a launch angle is armed, " +
+                    "and both show only while a shot is being lined up");
             }
             catch (Exception e)
             {

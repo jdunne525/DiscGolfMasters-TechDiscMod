@@ -404,6 +404,74 @@ needs a hand. `_sandbox\cropmid.py` (scratch) crops the band across the middle o
 the pixel measurement above is the rows where a ≥450 px run of near-white pixels appears;
 that detector is how the two lines were told apart from the horizon.
 
+## Since this file was written: the lines became dashes, the numbers got big, and the aim's sign was fixed
+
+Task `vAyMBXNUQ8xC`, 2026-11-27. Asked for: the 0-degree line much shorter - about three
+characters wide, like the label's font; the 0-degree line and its label shown only while a
+shot is being lined up and gone once the disc is thrown until the next lie; the Tech Disc
+side panel's speed / spin / hyzer / nose / launch numbers significantly larger; the selected
+disc off that pane; and the game's aim angle sign fixed so above 0 is positive and below 0
+negative, in the throw as well as on screen.
+
+* **`AngleLines` draws dashes now, not segments.** `DashChars = 3`, `CharWidthEm = 0.6`,
+  `LabelFont = 12` → `DashWidth = 21.6 px`: the width is stated in characters of the label
+  font that sits beside it, which is what the ask was. The old 640 px segment laid pixels
+  over the game's own marker at the middle of the view, and the mark is only there to read a
+  gap against.
+* **They belong to aiming.** `LaunchState.LiningUp` (set in `StatusHud.LiveAim`) is true for
+  `PlayerState.ReadyToThrow` and `PlayerState.RunupOngoing` - the two states
+  `TechDiscLink.ReleaseForTechDiscThrow` will release into - and `AngleLines.Update` draws
+  while it is true and hides both dashes and both labels when it is not. A thrown disc
+  (`InFlight`, `ThrowComplete`, the camera following it), a lie-to-lie dialog and a menu all
+  leave the view with no dash. The box on the left is unaffected: it is a separate switch and
+  it keeps saying what the throw carried.
+* **The box got the size the numbers need**: `PanelW` 320→430, `PanelH` 210→280, body font
+  12→**20**, title 16→22, link status 12→14, text rect 302→410 px (≈41 characters of the
+  build's font at 0.556 em per digit), body rect 148→205 px. `tools\panel-test.cmd` keeps
+  every line at ≤ 40 characters, one short of the rect, because a clipped line is a number
+  nobody can read. The IMGUI fallback reads the same constants.
+* **No disc line.** `TechDiscThrowState.Disc` still holds the disc the throw was made with -
+  named from the account's presets, written in the throw's log line and its record line - but
+  `PanelBlock` no longer prints it: the disc that flies is the hole's, so the box naming the
+  other one only invited a comparison that means nothing.
+* **The aim is read up-positive.** `StatusHud.LiveAim` used `PlayerBehaviour.GetAimUpAngle`,
+  which is the aim holder's local euler x, and Unity tilts a transform *downward* for a
+  positive X (`Rx(θ)·(0,0,1) = (0,-sinθ,cosθ)`) - so that number is the negation of the aim's
+  elevation. As `LaunchTuner`'s Add base it made an uphill aim subtract and a downhill aim
+  add. `LaunchState.AimPitchDeg` is now `AngleProjection.ElevationDeg(aimHolder.forward)` -
+  degrees above the horizontal, up positive - the same read `LaunchTuner` uses on the thrown
+  vector, so the panel's `aim`, the dash on the view and the angle written to the disc are in
+  one convention. `GetAimUpAngle` is called nowhere in the plugin now.
+
+**Checked**: plugin builds with 0 warnings; `tools\panel-test.cmd` → `122 passed, 0 failed`
+(8 new checks: the block is seven lines, no disc line while `Disc` still holds the name, and
+`TheAimSignAddsRatherThanSubtracts` - an aim 10° above level is +10, `+9.2` on it leaves 19.2°
+up, the same `+9.2` off an aim 10° below level leaves -0.8°, a level aim and a 0 throw leave
+level); GUI selftest `51 passed`; reader `32 passed`.
+
+**Seen in play**, all on the shipped build at 1920x1080. `_sandbox\run-sign.sh` (scratch:
+Canon Park 1, source IN GAME CONTROLS, `Launch.Enabled = false` so nothing is armed): the dash
+spans x 948-972 at rows 538-541 - 22 px, three characters - with its `0°` label beside it; the
+box reads `angle  aim 0.0  (the game's own)` at 20 px; mid-flight the view carries no dash at
+all; at the next lie, 85 ft from the basket, the dash is back on rows 500-503. The aim itself
+moved only between -0.4 and +0.2 degrees no matter what was injected (mouse deltas, arrow
+keys, clicks), which is the mouse-device limit in "Measured facts". `_sandbox\run-account-shot.sh`
+(the account's own throw replayed through the stub, `AutoThrow = false`): the box read
+`angle  aim +0.2 + tech +2.1 = +2.3` and the green dash sat on rows 504-506, 35 px above the
+pale one - 2.3 degrees at ~16.6 px per degree; that disc
+released at `launch override: nose->7.6 hyzer->9.7 elev->2.1 (game -0.0 + tech 2.1),
+course tilt 5.0 dropped` and landed 76.9 ft. `screenshots/techdisc-aiming-dashes.png`,
+`screenshots/techdisc-0-degree-dash-at-a-lie.png`, `screenshots/techdisc-dashes-gone-in-flight.png`
+and the two refreshed panel crops are those frames.
+
+**A throw that goes out of bounds is the reason a scripted run stops throwing.** A level aim
+off Canon Park 1's tee lands ~116 ft and the game answers with an `OUT OF BOUNDS` dialog
+(`RE-THROW` / `MOVE TO LIE`); in the gameplay scene the plugin's button dump is
+`scene 'Canon_Park': 0 buttons`, so that dialog cannot be pressed through `Button.onClick`
+and every later `F9` hold logs `swing emitted: … player power 0.00` and
+`after the call: … isThrown=True` with no `launch:` line. That is the game waiting, not the
+change failing - read the screenshot before blaming the code.
+
 ## Prompt for the next session
 
 ```
@@ -524,6 +592,17 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
 * Spin is welded to speed by the game at **20.3 RPM per mph** (53.1 mph → 1079 RPM);
   the function behind it is `Huckit.MPHtoRPM(float mph)`, public static and callable
   through the proxies (55 mph → 1117.6, 63.7 mph → 1295.2).
+* **Angles in this mod are up-positive, and the game's own aim number is not.**
+  `PlayerBehaviour.GetAimUpAngle` is the aim holder's local euler x and Unity tilts a
+  transform downward for a positive X, so it returns a *negative* angle for a forward that
+  points up - the negation of the aim's elevation. Everything in the mod (`LaunchState.AimPitchDeg`,
+  `StatusHud.ReleaseDeg()`, the panel's `angle` line, the dashes, `LaunchTuner`'s tilt) is
+  degrees above the horizontal, read with `AngleProjection.ElevationDeg` off the direction the
+  disc flies along. A positive `Throw` elevation throws above the level direction, measured:
+  an armed `+2.3` drew its dash 35 px above the 0-degree dash and threw `elev=2.1`.
+* **The gameplay scene exposes no `Button`s.** `F12` on a hole logs `scene 'Canon_Park':
+  0 buttons`, so a lie-to-lie or out-of-bounds dialog cannot be pressed with the UI driver
+  (`ui-index.py` answers -1) and scripted throws stall while it is up.
 * **Elevation lives only in `Throw.direction`** — `PlayerDrive.GetPlayerThrow` tilts the
   aim by its own `launchAngleModifier` before building the Throw (Canon Park 1: ≈5°,
   logged `elev=5.1` with nose 0), and nothing between the prefix and

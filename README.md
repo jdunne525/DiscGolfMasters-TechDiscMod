@@ -27,7 +27,7 @@ and a scripted throw releases a disc there with the launch override applied.
 |---|---|
 | `plans/techdisc-input-feasibility.md` | The findings: Steam/store evidence, engine + scripting backend, the throw input pipeline, three mod routes, risks, staged plan |
 | `plans/techdisc-api-v2.md` | The TechDisc V2 API as it is published: the four release numbers, the server-time cursor rules that say a throw is new, low-speed attempts, rate limits, and where the play token is kept |
-| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the small box on the left edge that says which source is throwing, what the link is doing and lists that throw's numbers, and `AngleLines`, the 0-degree line across the aiming view and the line at the angle the disc leaves at |
+| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the box on the left edge that says which source is throwing, what the link is doing and lists that throw's numbers at 20 px, and `AngleLines`, the dash at the crosshairs that marks 0 degrees and the dash at the angle the disc leaves at, both only while a shot is being lined up |
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id, and the documented new-throw wait loop. It compiles the plugin's `MiniJson.cs`, `ServerClock.cs`, `TechDiscTokenStore.cs` and `TechDiscPayload.cs`, so what it tests is what the game runs |
 | `src/TechDiscInput/` | The plugin for the **Mono demo**: same idea, BepInEx 5, reflection into the game's `Managed/*.dll` |
 | `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `techdisc-on`, `techdisc-off`, `play-normal`, `status`. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
@@ -132,12 +132,13 @@ and rebuild). `techdisc-on` / `techdisc-off` — or **Ctrl+F12 in game** — cho
 source, and BepInEx saves that key, so what you last chose in game is what the next launch
 starts with.
 
-**Which source is throwing is said on screen**, in a small box against the left edge of the
+**Which source is throwing is said on screen**, in a box against the left edge of the
 screen, centred vertically, that appears while a hole is loaded: `TECH DISC` in green or
 `GAME CONTROLS` in grey, the link's state on one line under it, the release angle under that,
-and under those the Tech Disc throw the mod has registered - a label and a number per input
-(`Debug.ShowStatusHud = false` hides the box; the log always says the source). It is 320 px
-wide and 210 tall, and it is placed clear of the game's own UI: the bottom-left corner, where
+and under those the Tech Disc throw the mod has registered - a label and a number per input,
+big enough to read at a glance (`Debug.ShowStatusHud = false` hides the box; the log always
+says the source). It is 430 px wide and 280 tall - a 22 px title, a 14 px status line and a
+20 px body - and it is placed clear of the game's own UI: the bottom-left corner, where
 the "Hold to Replay" prompt appears after a disc has flown, is left to the game, and so is
 the game's own launch-angle dial at the middle of the screen. Every throw's log line names
 its source too:
@@ -225,10 +226,10 @@ API sent it (numbers unrounded, the id and the disc kept), and
 `tools/techdisc-stub.py --replay <path> --replay-after <sec>` answers the long poll with that
 record restamped to its own clock, which is what puts it inside `RecentWindowSec` — the
 numbers are the account's, only the arrival is new. Measured on the shipped build, Canon Park
-1, that throw `1795136250` armed `mph=53.5 rpm=972.1 hyzer=13.8 nose=6.6`, threw at
-`elev=9.7 (game 0.4 + tech 9.2)`, and landed 244.8 ft —
-`screenshots/techdisc-inputs-after-the-throw.png` shows the panel naming those inputs with
-`thrown  (you release)` while the game holds the next lie. The capture holds your account's
+1, the account's newest throw `1795809504` armed `mph=51.3 rpm=921.5 hyzer=9.7 nose=7.6
+launch=2.1` and threw at `elev=2.1 (game -0.0 + tech 2.1), course tilt 5.0 dropped`, landing
+76.9 ft - `screenshots/techdisc-inputs-after-the-throw.png` shows the panel naming those inputs
+with `thrown  (you release)` after that disc flew. The capture holds your account's
 own data, so it belongs in `_sandbox/`, never in the repository.
 
 ### The launch angle: added to the game's, on a 0-degree base
@@ -243,6 +244,16 @@ disc is released and then:
 * `KeepCourseLaunchAngle = false` (default) — the hole's tilt is dropped, so the angle
   **starts at 0**: what is in the throw is the aim you are holding plus what the Tech Disc
   reported. Set it to `true` to keep the game's course tilt as well.
+* **The game's angle is read up-positive.** The aim pitch is the elevation of the direction
+  the disc flies along — `AngleProjection.ElevationDeg` of the aim holder's `forward`, so an
+  aim held above level is positive, an aim held below it negative, level is 0. The game's own
+  number for that pitch, `PlayerBehaviour.GetAimUpAngle`, is the aim holder's local euler x,
+  and Unity tilts a transform downward for a positive X, so it signs the aim the other way
+  round; used as the base it turned an uphill aim into a lower release and a downhill aim into
+  a higher one. The base is the direction itself now, which is the convention `LaunchTuner`
+  tilts the vector with, the panel's `aim` number and the dash on the view all use: aiming
+  uphill raises the release, aiming downhill lowers it, and the `angle` line's sum is what the
+  disc is thrown with.
 * The box on the left prints the same in one line: `angle  aim +1.1 + tech +9.2 = +10.3`,
   `angle  +9.2  (the whole angle)` in `Replace`, and `angle  aim +1.1  (the game's own)` when
   nothing is armed. The gauge it used to draw - a white tick at 0° and two marks - is gone:
@@ -264,54 +275,79 @@ Tech Disc throw gives `mph=53.5 rpm=972.1 hyzer=13.8 nose=6.6 elev=9.1`, landing
 `TechDisc.InvertSpin` are left off: positive hyzer drifts left for an RHBH throw, which is
 the game's own convention, and the game's `launchRPM` is a positive magnitude.
 
-### The launch angle on the aiming view: the 0-degree line
+### The launch angle on the aiming view: the 0-degree dash
 
 The crosshairs are the middle of the screen, but a launch angle is measured from level, not
 from the middle of the screen. So the mod draws the level direction, and the angle on top of
 it (`Debug.ShowAngleLines`, on by default; off draws nothing on the view, and the box is the
-separate switch `Debug.ShowStatusHud`):
+separate switch `Debug.ShowStatusHud`). Both marks are **a dash at the crosshairs**, as wide
+as three characters of their own label font - `AngleLines.DashChars` times the 0.6 em that
+font draws and the label's 12 px, so 21.6 px. A segment across the view was the first shape,
+and it laid its pixels over the game's own aim marker, which is what sits at the crosshairs;
+what is wanted is the gap between that marker and the level direction, read against a mark no
+bigger than the word beside it.
 
-* **A pale line across the middle of the view at 0 degrees** — the azimuth the aim holder
-  points along, flattened to 0 elevation (`AngleProjection.Level`), projected through the
-  game's own camera. Where it lands is that camera's answer rather than a fixed pixel, so a
-  view that pitches moves it, and the gap between it and the crosshairs is the angle.
-* **A green line at the angle the disc would leave at**, while a launch angle is armed — the
+* **A pale dash at 0 degrees** - the azimuth the aim holder points along, flattened to 0
+  elevation (`AngleProjection.Level`), projected through the game's own camera. Where it lands
+  is that camera's answer rather than a fixed pixel, so a view that pitches moves it, and the
+  gap between it and the crosshairs is the angle.
+* **A green dash at the angle the disc would leave at**, while a launch angle is armed - the
   same aim tilted to `StatusHud.ReleaseDeg()`, which is the arithmetic `LaunchTuner` puts on
-  the vector the disc flies with and the number the box prints. Nothing armed, no green line:
-  the `0°` line alone is the game's own angle, because 0 is a real angle someone could throw.
+  the vector the disc flies with and the number the box prints. Nothing armed, no green dash:
+  the `0°` dash alone is the game's own angle, because 0 is a real angle someone could throw.
+* **Both only while a shot is being lined up.** They are drawn while the player is in a state
+  the game releases a disc from (`PlayerState.ReadyToThrow`, `PlayerState.RunupOngoing`) and go
+  when the disc is thrown - in flight, while the camera follows it, on a lie-to-lie dialog, on
+  a menu - and come back at the next teepad or lie. A throw already away has no angle left to
+  aim at; the box on the left is the separate switch, and it keeps saying what that throw
+  carried.
 
-Each line is a semi-transparent segment across the middle of the view — at most 640 px wide,
-so it measures the gap to the crosshairs without banding pixels off the game's view — with
-its label (`0°`, `+15.2°`) at its right end, on its own canvas above the status box. The
-aiming line and the box read the same `StatusHud.ReleaseDeg()`, so the number beside the
-crosshairs and the number in the box cannot disagree, and the vector the disc flies with is
-tilted by the same `AngleProjection.WithElevation` the green line is drawn with.
+Each dash is a semi-transparent segment with its label (`0°`, `+15.2°`) at its right end, on
+its own canvas above the status box. The aiming dash and the box read the same
+`StatusHud.ReleaseDeg()`, so the number beside the crosshairs and the number in the box cannot
+disagree, and the vector the disc flies with is tilted by the same
+`AngleProjection.WithElevation` the green dash is drawn with.
 
-What the two lines claim is direction arithmetic, so it is checked without throwing a disc:
+What the dashes claim is direction arithmetic, so it is checked without throwing a disc:
 `tools\panel-test.cmd` compiles `AngleProjection.cs` and checks that the flattened direction
-is level and keeps the aim's azimuth, and that tilting an aim to an angle puts exactly that
-angle in the vector.
+is level and keeps the aim's azimuth, that tilting an aim to an angle puts exactly that angle
+in the vector, and that an aim above level is a positive angle, an aim below it negative, and
+a Tech Disc angle added to either moves the release the same way up.
 
-Measured on the shipped build (`_sandbox\run-lines.sh`, scratch: Canon Park 1, the game's own
-controls, aim +0.2°, `Launch.LaunchAngleDeg = 15` armed with F10 held): the `0°` line on rows
-540-542 of a 1080-px-tall window — the middle of the view, because that aim *was* level — and
-the green line on rows 284-286, 253 px above it. 253 px is what 15.2 degrees is worth at that
-camera's field of view (~16.6 px per degree at the middle of the view), and the disc that flew
-left the hand at `elev=15.2 (game 0.2 + tech 15.0)`. Later in the same run, once the camera
-had pitched to follow the disc, the `0°` line had moved to rows 509-511: it is the level
-direction as the game's camera sees it, not a sticker.
+Measured on the shipped build (`_sandbox\run-sign.sh`, `_sandbox\run-account-shot.sh`, scratch:
+Canon Park 1): the dash spans x 948-972 at rows 538-541 of a 1920x1080 window - 22 px, three
+characters of the 12 px label - in the middle of the view, which is where the level direction of
+a level aim (`angle  aim 0.0  (the game's own)`) belongs. With the account's replayed throw
+armed at `+2.1` on an aim the box read as `+0.2`, the box prints
+`angle  aim +0.2 + tech +2.1 = +2.3` and the green dash is on rows 504-506 - 35 px above the
+pale one, which is 2.3 degrees at that camera's field of view (~16.6 px per degree in the middle
+of the view) - in `screenshots/techdisc-aiming-dashes.png`. That disc left the hand at
+`elev=2.1 (game -0.0 + tech 2.1), course tilt 5.0 dropped`: the sum at the release, from the aim
+as it was then, which is the same arithmetic the dash was drawn from. Nothing armed draws no
+release dash at all, and mid-flight the view carries no dash either,
+`screenshots/techdisc-dashes-gone-in-flight.png`; at the next lie, 85 ft from the basket, the
+`0°` dash is back on rows 500-503 - that lie's horizon - in
+`screenshots/techdisc-0-degree-dash-at-a-lie.png`.
 
-One thing the harness cannot show: aiming uphill with the mouse. Injected mouse input does not
-reach Unity's mouse device here, so a pitched aim needs a hand on the mouse. What was measured
-instead are the two claims that do not depend on it — the armed angle's line sits at exactly
-that angle above the level line, and the level line moves when the view pitches.
+It is a projection rather than a sticker, which the earlier long-line run showed and the dash
+keeps: the same mark sat on rows 540-542 on Canon Park 1's tee and on rows 509-511 once the
+camera had pitched to follow the disc.
+
+One thing the harness cannot show: an aim held above or below level. Injected mouse input does
+not reach Unity's mouse device here, and arrow keys and clicks leave the aim where the lie put
+it - the box read -0.4 to 0.0 degrees across every input tried on hole 2 - so a pitched aim
+needs a hand on the mouse. What is measured instead are the claims that do not depend on it:
+the armed angle's dash sits at exactly that angle above the level dash, the level dash moves
+when the view pitches, and the aim's angle is the elevation of the direction the disc leaves
+along, which is the sign the throw is tilted by.
 
 ### The throw's numbers on screen, as soon as the throw is registered
 
 A throw the link reads from the API is registered then and there, and the box prints it under
-the angle line: one line per input, a label and a number. It shows before a disc has flown
-with those numbers, because the question on the tee is "what will this disc leave with", not
-"what flew last". The whole box for a throw that carries all five inputs looks like this:
+the angle line: one line per input, a label and a number, at a body font of 20 px so the five
+numbers are readable from across the room. It shows before a disc has flown with those numbers,
+because the question on the tee is "what will this disc leave with", not "what flew last". The
+whole box for a throw that carries all five inputs looks like this:
 
 ```
 TECH DISC
@@ -324,8 +360,13 @@ spin -972.1 rpm -> 972.1
 hyzer +13.8°
 nose +6.6°
 launch +9.2°
-disc Explorer (Innova Star) 12.5/6/-1.5/175
 ```
+
+`screenshots/techdisc-inputs-armed-on-the-tee-panel.png` is that block on the shipped build -
+the account's own throw replayed through the stub, `armed  (you release)` on the tee before any
+disc carried it - and `screenshots/techdisc-inputs-after-the-throw-panel.png` the same box
+reading `thrown  (you release)` after a disc flew with it, in
+`screenshots/techdisc-inputs-after-the-throw.png` beside the game's own corner UI.
 
 The first three lines are the box's own - the source, the link, the release angle - and
 `tools\panel-test.cmd --print` prints everything from `throw` down, which is
@@ -340,7 +381,7 @@ throw also carries:
 | `noseAngle` | `Throw.initialNoseAngle` | `nose +6.6°` |
 | `launchAngle` | `Throw.direction` — there is no elevation field, so the aim pitch plus this tilts the vector | `launch +9.2°`: the throw's own angle. What it is added to - the aim above it, or nothing in `LaunchAngleMode = Replace` - is the `angle` line's business |
 | `wobble` | nowhere: the game's own wobble torque stands | not on the box at all. The throw's log line names it, and the box has no room to spend on a value the game does not take |
-| `discPresetId`, `flightNumbers` | nowhere: the game flies the disc of the hole | `disc Explorer (Innova Star) 12.5/6/-1.5/175`, from the account's presets (`GET /v2/discs`) |
+| `discPresetId`, `flightNumbers` | nowhere: the game flies the disc of the hole, whatever the throw was made with | not on the box either. The preset the throw names is looked up from the account's discs (`GET /v2/discs`) and written in the throw's log line and its record line; a box that asked which disc the throw used would be asking about a disc the game is not throwing |
 
 The lines that replace that block say why there is nothing to throw with, in the same few
 words: `no throw yet` before the first one arrives, `not armed - a 6.8 mph attempt` for the
@@ -357,8 +398,10 @@ throw that lands while you are walking to the next lie), `thrown  (you release)`
 (`TechDisc.AutoThrow`).
 
 `tools\panel-test.cmd` checks those lines and that mapping without the game, the network or
-a play token - `== 114 passed, 0 failed ==`, including that no line is longer than the box's
-302 px text can hold (about 46 characters at font 12). It compiles the plugin's own
+a play token - `== 122 passed, 0 failed ==`, including that no line is longer than the 410 px
+the box gives its 20 px body font (the build's font sets a digit at 0.556 em, so about 41
+characters; the check stops at 40, because a clipped line is a number nobody can read). It
+compiles the plugin's own
 `TechDiscThrowState.cs`, `TechDiscPayload.cs`, `MiniJson.cs` and `ServerClock.cs`, the way
 `src\TechDiscReader` and `src\TechDiscModGui` compile theirs, so it reads the code that
 ships rather than a copy of it: `TechDiscLink` hands the game's config entries to the same

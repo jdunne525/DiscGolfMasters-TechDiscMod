@@ -76,7 +76,9 @@
 // Add puts the game's aim angle and the Tech Disc's launchAngle together, and the game's
 // own hole tilt (PlayerDrive.launchAngleModifier, about 5 degrees on Canon Park 1) is
 // dropped unless Launch.KeepCourseLaunchAngle is on - which is what makes the launch
-// angle start at 0, so a Tech Disc throw at 0 degrees leaves level.
+// angle start at 0, so a Tech Disc throw at 0 degrees leaves level. Angles are up positive
+// in every place they are read, written or drawn: an aim above level is positive and adds,
+// an aim below it is negative and subtracts.
 //
 // Each one is left alone when its config value is float.MinValue, so the override
 // can be partial. Values are read from BepInEx/config/com.techdisc.input.cfg at
@@ -289,7 +291,7 @@ namespace TechDiscInput
                         $"in {TechDiscTokenStore.TokenPath(_techTokenFile.Value)} - tools\\techdisc-token.ps1 shows and changes it");
             Log.LogInfo($"launch angle: {_launchMode.Value}, course tilt {(_keepCourseAngle.Value ? "kept" : "dropped, so it starts at 0")}; " +
                         $"the box on the left prints the game's angle, the Tech Disc's and the sum, " +
-                        $"and {(_showAngleLines.Value ? "a line across the view marks 0 degrees" : "the 0-degree line is off (Debug.ShowAngleLines)")}");
+                        $"and {(_showAngleLines.Value ? "a dash at the crosshairs marks 0 degrees" : "the 0-degree dash is off (Debug.ShowAngleLines)")}");
             Log.LogInfo(WritesAtLaunch());
             Log.LogInfo("a swing the game is putting with takes only a putt's numbers: a drive's " +
                         "numbers are never written onto a putt, whatever the throw source is");
@@ -548,7 +550,12 @@ namespace TechDiscInput
                 }
                 // The game builds its own elevation into direction before this prefix runs
                 // (aim pitch + PlayerDrive.launchAngleModifier), so the angle it started with
-                // is read back out of the vector and the Tech Disc's angle is added to it.
+                // is read back out of the vector and the Tech Disc's angle is added to it. Both
+                // are in the one convention - degrees above the horizontal, up positive - which
+                // is what makes the aim add rather than subtract: aiming uphill raises the
+                // release, aiming downhill lowers it. (The game's own aim angle is the aim
+                // holder's local euler x, which runs the other way round; StatusHud.LiveAim
+                // reads the pitch off the direction the disc flies along instead.)
                 var gameElev = ElevationDeg(t);
                 var aim = LaunchState.AimPitchDeg;
                 var courseMod = float.IsNaN(aim) ? float.NaN : gameElev - aim;
@@ -561,7 +568,8 @@ namespace TechDiscInput
                     bool replace = _launchMode != null &&
                                    _launchMode.Value.Trim().StartsWith("Replace", StringComparison.OrdinalIgnoreCase);
                     // The base the Tech Disc's angle is added to: the aim the player is
-                    // holding (0 = level), or that plus what the game adds on this hole.
+                    // holding (up positive, 0 = level), or that plus what the game adds on this
+                    // hole. The same base the panel's angle line and the dash on the view print.
                     float base_ = float.IsNaN(aim) ? gameElev
                               : (_keepCourseAngle != null && _keepCourseAngle.Value ? aim + courseMod : aim);
                     float total = replace ? launchDeg : base_ + launchDeg;

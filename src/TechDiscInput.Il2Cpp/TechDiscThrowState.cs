@@ -2,7 +2,7 @@
 // game's launch interface - in the shape the on-screen panel reads it.
 //
 // PanelBlock is the panel's whole throw block: a label and a number per input, one line
-// each. It is deliberately spare - the panel is a narrow box on the left edge and the game's
+// each. It is deliberately spare - the panel is a box on the left edge and the game's
 // own UI keeps the rest of the screen - so a line gives its number, and when the number the
 // disc took differs from the number Tech Disc reported the arrow shows both.
 //
@@ -82,7 +82,11 @@ namespace TechDiscInput
         /// Whether the throw the Tech Disc reported is a putt. A putt swing takes a putt's
         /// numbers and refuses a drive's, and this is what tells the two apart at the release.
         internal static bool IsPutt;
-        /// The disc the throw was made with, named from the account's presets when they were read.
+        /// The disc the throw was made with, named from the account's presets when they were
+        /// read. It is deliberately not on the panel: the disc that flies is the hole's, not the
+        /// one Tech Disc had in hand, so naming it on the box only invites a comparison that
+        /// means nothing. It stays here for whoever wants it, and the launch log line names the
+        /// disc that actually left the hand.
         internal static string Disc;
         /// Wobble arrives with every throw; the game's off-axis torque is left to the game, so
         /// the panel names it as reported-and-not-used rather than leaving it unmentioned.
@@ -262,14 +266,16 @@ namespace TechDiscInput
         /// The throw block the panel prints: every input the game takes from a Tech Disc
         /// throw, one line each, as a label and a number. It is here rather than in StatusHud
         /// so it can be checked without Unity - and so the strings the panel shows are the
-        /// strings the check reads. Nine lines at most, which is what the panel's body rect is
-        /// sized for, and no line longer than the panel is wide: a `Text` clips to its rect.
+        /// strings the check reads. Seven lines at most (the header, the armed/thrown line, and
+        /// the five inputs), which is what the panel's body rect is sized for with the angle
+        /// line above it, and no line longer than the panel is wide: a `Text` clips to its rect.
         ///
         /// What the words around the numbers used to carry - that a spin is the magnitude of
         /// what was reported, that a sign was flipped, that a value was left to the game - is
         /// said by the numbers themselves: `spin -972.1 rpm -> 972.1` shows the mapping, and
-        /// `(game)` marks a value the disc did not take. The throw's wobble is not on the
-        /// panel at all; the throw's log line names it.
+        /// `(game)` marks a value the disc did not take. Two things are not on the panel at
+        /// all: the throw's wobble, which the throw's log line names, and the disc the throw
+        /// was made with, which is not the disc the hole is throwing.
         /// </summary>
         /// <param name="autoRelease">TechDisc.AutoThrow: whether an arriving throw releases the disc.</param>
         /// <param name="ageText">how old the throw is on TechDisc's clock, or null when the
@@ -324,8 +330,8 @@ namespace TechDiscInput
                     }
                 }
 
-            if (!string.IsNullOrEmpty(Disc)) sb.Append("\ndisc ").Append(Disc);
-
+            // No disc line: see Disc. The box is the throw's numbers, and the disc the Tech
+            // Disc throw was made with is not the disc this hole is throwing.
             return sb.ToString();
         }
 

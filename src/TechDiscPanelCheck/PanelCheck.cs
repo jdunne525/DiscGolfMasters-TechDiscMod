@@ -37,6 +37,11 @@ namespace TechDiscPanelCheck
         private static int _pass;
         private static int _fail;
 
+        /// <summary>The longest line the panel's body rect holds: 410 px at the 20 px body
+        /// font, which is ~41 characters of the build's font. Kept a character short, because
+        /// a clipped line is a number nobody can read.</summary>
+        private const int PanelLineChars = 40;
+
         // The launch-override entries the link writes, replaced by this dictionary.
         private static readonly Dictionary<string, float> Written = new Dictionary<string, float>();
 
@@ -77,6 +82,7 @@ namespace TechDiscPanelCheck
             APuttIsTheGamesOwnThrow();
             ArmedValueBeatsTheConfig();
             TheLaunchAngleVector();
+            TheAimSignAddsRatherThanSubtracts();
 
             // --print: the block a complete throw produces, for reading against a
             // screenshot of the panel without running the game.
@@ -117,7 +123,10 @@ namespace TechDiscPanelCheck
                   Count(block, "\nspin ") == 1 && Count(block, "\nhyzer ") == 1 &&
                   Count(block, "\nnose ") == 1 && Count(block, "\nlaunch ") == 1);
             Check("and no line is so long the panel would wrap it into clipping",
-                  MaxLine(block) <= 46);
+                  MaxLine(block) <= PanelLineChars);
+            Check("and the block is seven lines - header, armed line, five inputs - which with " +
+                  "the angle line above it is the eight the panel's body rect holds",
+                  Count(block, "\n") == 6);
         }
 
         private static void ValuesTheDiscActuallyTakes(string body)
@@ -388,16 +397,24 @@ namespace TechDiscPanelCheck
             Check("the header names the throw type", Has(block, "RHBH / Hyzer"));
             Check("no debug or history label is on it: the only throw the panel can show is one the link waited for",
                   !Has(block, "[debug"));
-            Check("and the block stays inside the panel's width", MaxLine(block) <= 46);
+            Check("and the block stays inside the panel's width", MaxLine(block) <= PanelLineChars);
         }
 
+        /// <summary>
+        /// What the box does not print: the disc the Tech Disc throw was made with, and the
+        /// throw's wobble. The disc that flies is the hole's, not the one Tech Disc had in
+        /// hand, so naming one on the box invites a comparison that means nothing; wobble has no
+        /// game field. Both are still in the throw's log line, which has the room the box does not.
+        /// </summary>
         private static void DiscLineAndWobbleStaysInTheLog(string body)
         {
             var t = ThrowRecord.FromJson(body);
             TechDiscThrowState.Register(t, "Explorer (Innova Star) 12.5/6/-1.5/175");
             var block = TechDiscThrowState.PanelBlock(true, "4 s", false);
-            Check("the disc the throw was made with is named, in its own line",
-                  Has(block, "disc Explorer (Innova Star) 12.5/6/-1.5/175"));
+            Check("the disc the throw was made with is not on the panel",
+                  !Has(block, "disc ") && !Has(block, "Explorer"));
+            Check("and it is still recorded, for whoever reads the throw rather than the box",
+                  TechDiscThrowState.Disc == "Explorer (Innova Star) 12.5/6/-1.5/175");
             Check("wobble is not on the panel: the throw's log line names it, and the panel " +
                   "has no room to spend on a value the game does not take",
                   !Has(block, "wobble"));
@@ -407,7 +424,7 @@ namespace TechDiscPanelCheck
                 "\"hyzerAngle\":12,\"noseAngle\":5,\"launchAngle\":8}");
             TechDiscThrowState.Register(noExtras, null);
             var b2 = TechDiscThrowState.PanelBlock(true, "4 s", false);
-            Check("no disc line when nothing is known about the disc", !Has(b2, "disc "));
+            Check("no disc line when nothing is known about the disc either", !Has(b2, "disc "));
             Check("and still no wobble line", !Has(b2, "wobble "));
         }
 
@@ -617,6 +634,43 @@ namespace TechDiscPanelCheck
                   double.IsNaN(AngleProjection.AzimuthDeg(0.0, 1.0, 0.0)));
         }
 
+        /// <summary>
+        /// The sign the aim goes in with, which is the difference between the disc following
+        /// the mouse and the disc answering it. The game's own aim angle is the aim holder's
+        /// local euler x (`PlayerBehaviour.GetAimUpAngle`), and Unity tilts a transform
+        /// downward for a positive X - so that number, used as the base the Tech Disc's
+        /// launchAngle is added to, aimed uphill into a lower release and downhill into a
+        /// higher one. The pitch is read off the direction the disc flies along instead:
+        /// degrees above the horizontal, up positive, which is the same convention
+        /// `LaunchTuner` tilts the vector with and the same one the panel and the dashes use.
+        /// </summary>
+        private static void TheAimSignAddsRatherThanSubtracts()
+        {
+            // The direction the game hands over for an aim held 10 degrees above level.
+            var uphill = Tilted(0.0, 0.0, 1.0, 10.0);
+            var aimUp = AngleProjection.ElevationDeg(uphill[0], uphill[1], uphill[2]);
+            Check("an aim held above level is a positive angle", Near(aimUp, 10.0));
+            var thrownUp = Tilted(uphill[0], uphill[1], uphill[2], aimUp + 9.2);
+            Check("and a Tech Disc launchAngle of 9.2 on it leaves 19.2 degrees up",
+                  Near(AngleProjection.ElevationDeg(thrownUp[0], thrownUp[1], thrownUp[2]), 19.2));
+            Check("still along the same aim line",
+                  Near(AngleProjection.AzimuthDeg(thrownUp[0], thrownUp[1], thrownUp[2]),
+                       AngleProjection.AzimuthDeg(uphill[0], uphill[1], uphill[2])));
+
+            var downhill = Tilted(0.0, 0.0, 1.0, -10.0);
+            var aimDown = AngleProjection.ElevationDeg(downhill[0], downhill[1], downhill[2]);
+            Check("an aim held below level is a negative angle", Near(aimDown, -10.0));
+            var thrownDown = Tilted(downhill[0], downhill[1], downhill[2], aimDown + 9.2);
+            Check("and the same 9.2 off that downhill aim leaves just below level",
+                  Near(AngleProjection.ElevationDeg(thrownDown[0], thrownDown[1], thrownDown[2]), -0.8));
+
+            var level = Tilted(0.0, 0.0, 1.0, 0.0);
+            var thrownLevel = Tilted(level[0], level[1], level[2],
+                                     AngleProjection.ElevationDeg(level[0], level[1], level[2]) + 0.0);
+            Check("a level aim and a 0-degree throw leave level",
+                  Near(AngleProjection.ElevationDeg(thrownLevel[0], thrownLevel[1], thrownLevel[2]), 0.0));
+        }
+
         /// <summary>The aim tilted to an elevation, as three doubles.</summary>
         private static double[] Tilted(double x, double y, double z, double deg)
         {
@@ -635,8 +689,9 @@ namespace TechDiscPanelCheck
 
         private static bool Has(string text, string needle) =>
             text.IndexOf(needle, StringComparison.Ordinal) >= 0;
-        /// <summary>The longest line. The panel's body rect is 302 px wide at font 12, which
-        /// is about 46 characters: a longer line wraps, and Text clips to its rect.</summary>
+        /// <summary>The longest line. The panel's body rect is 410 px wide at the 20 px body
+        /// font - the build's font sets a digit at 0.556 em, so about 41 characters - and a
+        /// longer line wraps, because Text clips to its rect rather than growing.</summary>
         private static int MaxLine(string text)
         {
             var max = 0;

@@ -14,16 +14,20 @@
 //   * what the link is doing, in one line: listening to which address, a throw detected, an
 //     attempt too slow to be a throw, no play token, a request failing. This is the line that
 //     answers "is it hearing my Tech Disc at all";
-//   * the throw's numbers, one line per input, as a label and a number: `speed 53.4 mph`,
-//     `hyzer +13.8°`. The release angle is the same shape - the aim you hold, what the Tech
-//     Disc adds, and the sum. What a throw did not report, and what the mod does not take from
-//     it, is said in a word rather than left blank.
+//   * the throw's numbers, one line per input, as a label and a number at a size that reads
+//     across a room: `speed 53.4 mph`, `hyzer +13.8°`. The release angle is the same shape -
+//     the aim you hold, what the Tech Disc adds, and the sum. What a throw did not report, and
+//     what the mod does not take from it, is said in a word rather than left blank. Which disc
+//     the game is holding is not on this box at all: the disc is the hole's, and the launch
+//     log line names it when it matters.
 //
 // The launch-angle gauge this panel used to carry is gone. It was 240 px tall, it sat beside
 // the game's own gauge, and the three numbers on the angle line say the same thing in one line.
 // The 0-degree reference the numbers are read against is drawn across the aiming view instead,
-// in AngleLines.cs - a line at the level direction of the aim, so the game's crosshairs read as
-// an offset from level rather than as a number someone has to look up in a box.
+// in AngleLines.cs - a dash at the level direction of the aim, so the game's crosshairs read as
+// an offset from level rather than as a number someone has to look up in a box. The angle line
+// here and that dash read the same number, and both use up-positive angles: an aim above level
+// is positive, an aim below it negative.
 //
 // The throw-stats lines themselves are written by TechDiscThrowState.PanelBlock, which is
 // where the API-value-to-game-value mapping lives and where tools\panel-test.cmd checks them.
@@ -53,8 +57,17 @@ namespace TechDiscInput
     /// </summary>
     internal static class LaunchState
     {
-        /// The game's own launch angle input right now (the aim pitch). 0 = level. float.NaN when no player is in the scene.
+        /// The game's own launch angle input right now (the aim pitch), in the convention every
+        /// angle in this mod uses: degrees above the horizontal, up positive, down negative,
+        /// 0 = level. float.NaN when no player is in the scene. The game's own aim angle
+        /// (PlayerBehaviour.GetAimUpAngle, the aim holder's local euler x) is the other way
+        /// round - Unity tilts a transform downward for a positive X - so it is not what is
+        /// stored here; the pitch is read out of the direction the disc will fly along.
         internal static float AimPitchDeg = float.NaN;
+        /// Whether a shot is being lined up right now: the player is in a state the game
+        /// releases a disc from (ReadyToThrow, RunupOngoing). AngleLines draw while it is true
+        /// and go away the moment the disc is thrown, until the next lie.
+        internal static bool LiningUp;
         /// The direction the aim holder points, in world space, unit length - the azimuth the
         /// disc throws along as well as its pitch. NaN components when no player is in the scene.
         /// AngleLines draws the level twin of this and the tilt of it; the throw flies along it.
@@ -89,18 +102,27 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> KeepCourseAngle;
         internal static ConfigEntry<string> LaunchMode;
 
-        // Geometry: a narrow box against the left edge, centred vertically, clear of the
-        // game's bottom-left prompt and of its throw gauge at the middle of the screen. The
-        // box is sized for the longest block it can hold - the angle line plus nine short
-        // throw-stat lines - because a Text clips to its rect rather than growing.
+        // Geometry: a box against the left edge, centred vertically, clear of the game's
+        // bottom-left prompt and of its throw gauge at the middle of the screen. The throw's
+        // numbers are the reason it is this size: they are the thing a person reads off the
+        // screen mid-throw, so they are set at a size that reads at arm's length rather than at
+        // 12 px. The box is sized for the longest block it can hold - the angle line plus the
+        // throw's six lines - because a Text clips to its rect rather than growing.
         private const float PanelX = 16f;                 // from the left edge of the screen
-        private const float PanelW = 320f;
-        private const float PanelH = 210f;
-        private const float Pad = 9f;
-        private const float TextW = PanelW - 2 * Pad;     // 302 px, about 50 characters at font 12
-        private const float TitleH = 22f;
-        private const float StatusH = 17f;
-        private const float BodyH = 148f;                 // nine lines at font 12
+        private const float PanelW = 430f;
+        private const float PanelH = 280f;
+        private const float Pad = 10f;
+        // ~41 characters at the body font (the build's font sets a digit at 0.556 em), which
+        // is what tools\panel-test.cmd keeps the throw block under.
+        private const float TextW = PanelW - 2 * Pad;     // 410 px
+        private const float TitleH = 28f;
+        private const float StatusH = 19f;
+        private const float BodyH = 205f;                 // eight lines at the body font
+        // The body's font is the throw's numbers, and they are what the eye is looking for:
+        // speed, spin, hyzer, nose, launch, and the angle line above them.
+        private const int BodyFont = 20;
+        private const int TitleFont = 22;
+        private const int StatusFont = 14;
         // Where each block sits, measured DOWN from the panel's top edge.
         private const float TitleY = Pad;
         private const float StatusY = TitleY + TitleH + 1f;
@@ -270,9 +292,10 @@ namespace TechDiscInput
         }
 
         /// <summary>
-        /// The angle the Tech Disc's launchAngle is added to: the aim pitch the mouse sets
-        /// (0 = level, because the hole's own tilt is dropped unless KeepCourseLaunchAngle
-        /// asks for it). NaN when no player is in the scene, printed as "?".
+        /// The angle the Tech Disc's launchAngle is added to: the aim pitch the mouse sets,
+        /// in the up-positive convention (a downhill aim is negative, because that is what the
+        /// disc leaves at), and 0 = level because the hole's own tilt is dropped unless
+        /// KeepCourseLaunchAngle asks for it. NaN when no player is in the scene, printed as "?".
         /// </summary>
         private static float GameBaseDeg()
         {
@@ -304,10 +327,14 @@ namespace TechDiscInput
         }
 
         /// <summary>
-        /// The aim the player is holding right now, from the game's own aim holder: its pitch,
-        /// which is what the angle line prints, and its world direction, which is what the
-        /// angle lines are projected from. Its euler x wraps at 360, so a downward aim reads as
-        /// 350 and is reported as -10.
+        /// The aim the player is holding right now, from the game's own aim holder, and whether
+        /// they are holding it for a shot. The pitch is the elevation of the holder's forward -
+        /// the direction the game passes to ThrowDisc - read with the same
+        /// AngleProjection.ElevationDeg the launch line reads the thrown vector with, so the
+        /// aim's angle and the thrown angle are in the one convention: up positive, down
+        /// negative, 0 level. The game's own GetAimUpAngle is the aim holder's local euler x,
+        /// which Unity tilts downward for a positive value, so reading it directly would say a
+        /// downhill aim is a positive angle - and LaunchTuner would tilt the disc upward for it.
         /// </summary>
         private static void LiveAim()
         {
@@ -318,29 +345,50 @@ namespace TechDiscInput
                 if (p == null) {
                     LaunchState.AimPitchDeg = float.NaN;
                     LaunchState.AimDirWorld = new Vector3(float.NaN, float.NaN, float.NaN);
+                    LaunchState.LiningUp = false;
                     return;
                 }
-                var a = p.GetAimUpAngle();
-                if (a > 180f) a -= 360f;
-                LaunchState.AimPitchDeg = a;
+                // The two states the game releases a disc from - the same pair
+                // TechDiscLink.ReleaseForTechDiscThrow will release into. InFlight,
+                // ThrowComplete and the rest are the disc flying and the camera following it:
+                // no shot is being lined up, so nothing is aimed and the lines on the view go.
+                LaunchState.LiningUp = p.playerState == PlayerState.ReadyToThrow ||
+                                      p.playerState == PlayerState.RunupOngoing;
                 // The throwing direction the game itself passes to ThrowDisc is this transform's
-                // forward, so the line on the screen is drawn along what the disc flies with.
+                // forward, so the line on the screen is drawn along what the disc flies with,
+                // and its elevation is the pitch the angle line prints.
                 var holder = p.GetAimHolder();
-                LaunchState.AimDirWorld = holder == null
-                    ? new Vector3(float.NaN, float.NaN, float.NaN)
-                    : holder.forward;
+                if (holder == null) {
+                    LaunchState.AimPitchDeg = float.NaN;
+                    LaunchState.AimDirWorld = new Vector3(float.NaN, float.NaN, float.NaN);
+                    return;
+                }
+                var fwd = holder.forward;
+                LaunchState.AimDirWorld = fwd;
+                LaunchState.AimPitchDeg = (float)AngleProjection.ElevationDeg(fwd.x, fwd.y, fwd.z);
             }
             catch (Exception e)
             {
                 Log($"the aim angle could not be read ({e.Message}); the angle line shows ?");
                 LaunchState.AimPitchDeg = float.NaN;
                 LaunchState.AimDirWorld = new Vector3(float.NaN, float.NaN, float.NaN);
+                LaunchState.LiningUp = false;
             }
         }
 
         // IMGUI fallback: no font asset, no UGUI. Used when the built-in font is not in
         // this build, which is the only way this HUD can fail to be built. The rectangles are
-        // the same box as the UGUI panel, measured from the top-left as IMGUI wants them.
+        // the same box as the UGUI panel, measured from the top-left as IMGUI wants them, and
+        // the styles carry the panel's own sizes so the fallback says the numbers as loudly as
+        // the canvas does.
+        private GUIStyle _imguiTitle, _imguiStatus, _imguiBody;
+
+        private GUIStyle ImGuiStyle(int size)
+        {
+            var s = new GUIStyle(GUI.skin.label) { fontSize = size };
+            return s;
+        }
+
         private void OnGUI()
         {
             if (!_imgui || !_havePlayer || (ShowHud != null && !ShowHud.Value)) return;
@@ -350,6 +398,12 @@ namespace TechDiscInput
                 _white = new Texture2D(1, 1);
                 _white.SetPixel(0, 0, Color.white);
                 _white.Apply();
+            }
+            if (_imguiBody == null)
+            {
+                _imguiTitle = ImGuiStyle(TitleFont);
+                _imguiStatus = ImGuiStyle(StatusFont);
+                _imguiBody = ImGuiStyle(BodyFont);
             }
 
             var top = (UnityEngine.Screen.height - PanelH) / 2f;   // centred vertically, as the canvas box is
@@ -362,11 +416,11 @@ namespace TechDiscInput
             var body = Body();
 
             GUI.color = TitleColor();
-            GUI.Label(new Rect(PanelX + Pad, top + TitleY, TextW, TitleH), title);
+            GUI.Label(new Rect(PanelX + Pad, top + TitleY, TextW, TitleH), title, _imguiTitle);
             GUI.color = new Color(0.75f, 0.8f, 0.85f);
-            GUI.Label(new Rect(PanelX + Pad, top + StatusY, TextW, StatusH), status);
+            GUI.Label(new Rect(PanelX + Pad, top + StatusY, TextW, StatusH), status, _imguiStatus);
             GUI.color = Color.white;
-            GUI.Label(new Rect(PanelX + Pad, top + BodyY, TextW, BodyH), body);
+            GUI.Label(new Rect(PanelX + Pad, top + BodyY, TextW, BodyH), body, _imguiBody);
             GUI.color = Color.white;
             // The fallback has no text components to update, so it reads what it draws on each
             // repaint. IMGUI repaints every frame anyway, and this path exists only for a build
@@ -408,12 +462,12 @@ namespace TechDiscInput
                 prt.anchoredPosition = new Vector2(PanelX, 0f);
                 prt.sizeDelta = new Vector2(PanelW, PanelH);
 
-                _title = MakeText("title", font, 16, TitleColor(), TitleY, TitleH);
-                _statusText = MakeText("link-status", font, 12, new Color(0.75f, 0.8f, 0.85f), StatusY, StatusH);
-                _body = MakeText("numbers", font, 12, Color.white, BodyY, BodyH);
+                _title = MakeText("title", font, TitleFont, TitleColor(), TitleY, TitleH);
+                _statusText = MakeText("link-status", font, StatusFont, new Color(0.75f, 0.8f, 0.85f), StatusY, StatusH);
+                _body = MakeText("numbers", font, BodyFont, Color.white, BodyY, BodyH);
 
                 Log("status HUD built (UGUI text with the build's own font: source, link state, " +
-                    "release angle and the throw's numbers in a box on the left edge)");
+                    "release angle and the throw's numbers, at " + BodyFont + " px, in a box on the left edge)");
             }
             catch (Exception e)
             {
