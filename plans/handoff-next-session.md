@@ -580,6 +580,56 @@ at all; `tools\mod.cmd play-normal` then `status` reports IN GAME CONTROLS, and 
 carries the four `Controls.*` defaults. AutoThrow still releases (`techdisc throw 1795809504:
 releasing the disc in the game with these numbers`) and lands.
 
+## Since this file was written: the box and the `0°` dash were gone, and the loader was why
+
+Asked 2026-11-28 (task `BP9VTsOEqrll`): "the pane in game is now missing… also I don't see the
+horizontal 0 degree line." Nothing in the plugin had broken; BepInEx was not loading.
+
+**One cause covers both marks.** The box and the two dashes are drawn by the plugin, so when the
+loader is off neither is on screen and the log holds no `TechDiscInput` line at all. `tools\mod.cmd
+status` said it plainly: `installed: yes, doorstop enabled = false -> mod OFF`. The person's install
+(`G:\Games\steam_joe\steamapps\common\Disc Golf Masters\doorstop_config.ini`) held `enabled = false`,
+written 21:31, while `_sandbox\game-full\doorstop_config.ini` — the copy every test run launches —
+still held `enabled = true`. So the side-step commit's "the mod disabled boots with no `TechDiscInput`
+line at all" was taken from a folder that had not been switched off: `_sandbox\run-wtoggle.sh` step 2
+ran `tools\mod.cmd disable` **without `-GameDir`**, and `tools\mod.ps1` then resolves the game folder
+by searching the Steam libraries — the person's install, while the script launches `_sandbox\game-full`.
+Its own output shows the trap: the boot after that `disable` logged `TechDiscInput lines: 30` and
+`BepInEx lines: 11`. The `disable` that wrote the install's `enabled = false` at 21:31 was followed by
+a boot of the sandbox copy (`_sandbox\player-final.log`, 21:32), not of the install, and nothing
+pressed `enable` afterwards — so every launch of the installed game since has been the game as
+shipped, while X0.m.22 and X0.m.23 were photographed in the copy.
+
+**The other half of the sentence is a shape, not a fault.** The 0-degree mark has been a **dash**
+since X0.m.19 — ~22 px at the crosshairs with a `0°` label, drawn only while a shot is being lined
+up — so there is no horizontal line across the aiming view to look for, and a menu, a lie-to-lie
+dialog or a disc in flight rightly shows nothing.
+
+**Handed back on `enable` + `play-normal`** (mod loaded, source IN GAME CONTROLS, config at the
+play defaults), and checked on the install itself rather than on the copy
+(`_sandbox\run-steam-check.sh`, scratch): rebuild 0 warnings, `Harmony patches applied: 6`,
+`status HUD built …`, `angle lines built …`, then Canon Park 1's tee with
+`GAME CONTROLS / the mod writes nothing: your swing is the throw / angle  aim 0.0  (the game's own)
+/ sidestep  at the lie  (Z left, X right)` and `ctrl+f12 to enable techdisc`, and after Ctrl+F12
+`TECH DISC / listening api.techdisc.com / … / no throw yet` with `ctrl+f12 to disable techdisc`.
+The pale `0°` dash measured x 944-975 on rows 538-541 of the 1920x1080 window in both states.
+`screenshots/techdisc-box-back-in-the-installed-game.png` and
+`screenshots/techdisc-0-degree-dash-in-the-installed-game.png` are those two views.
+
+**Two things not to re-derive:**
+
+* `tools\mod.cmd disable|enable|techdisc-on|techdisc-off|play-normal` with no `-GameDir` act on the
+  person's Steam install; `_sandbox\game-full` has its own `doorstop_config.ini`. A check that
+  switches one off must say which folder it switched and hand the machine back with `enable` —
+  otherwise the next launch of the real game shows no box, no dashes, and no plugin log lines.
+* The install cannot be started by running its exe: it exits with code 0 after
+  `[ServiceBootloader] Boot step failed: IPlatformService - Platform service failed to initialize.`
+  Start it through the client (`steam://run/2819400`); pass **no** extra arguments, because custom
+  ones make Steam wait on its "Launch Game with custom arguments" dialog, which sits on the screen
+  until someone clicks Cancel. Its EA build then needs `Enter` for the modification prompt, and the
+  window must be foreground for injected keys — `_sandbox\fg.ps1` before every key. `_sandbox\game-full`
+  runs directly only because it carries `steam_appid.txt`.
+
 ## Prompt for the next session
 
 ```
@@ -796,6 +846,11 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
 4. Re-dump proxies and re-check the patched signatures after every game update
    (`tools\gen-proxies.ps1`, then the startup log's patched count must stay 6), then
    `tools\mod.cmd install` again if the game folder's two files went with the update.
+
+**Handing the machine over**: `tools\mod.cmd status` must read `MOD ON` unless the person asked for
+the game exactly as shipped. The box on the left, the two dashes and every throw line depend on one
+word in the install's `doorstop_config.ini`, and a check that disables the loader takes them away
+from the person's game — see the note above on the disabled-mod check.
 
 Keep the harness reusable where it is: the generic look/act/sequence scripts belong in
 the `drive-game-from-screenshots` skill, and only this game's menu route and hotkeys

@@ -111,6 +111,42 @@ font puts its 20 px lines on), reading `ctrl+f12 to enable techdisc` in the GAME
 `THROW SOURCE is now TECH DISC`, and `enable` again after the press that logged
 `THROW SOURCE is now IN GAME CONTROLS`.
 
+**The box needs the loader, and that is the whole of "the pane is gone".** It is drawn by the
+plugin, so with BepInEx not loading nothing is drawn — no box, no dashes, no `TechDiscInput`
+lines in the log — and the game is the one as shipped. Measured 2026-11-28 on the installed game:
+`tools\mod.cmd status` read `installed: yes, doorstop enabled = false -> mod OFF`, and
+`G:\Games\steam_joe\steamapps\common\Disc Golf Masters\doorstop_config.ini` held `enabled = false`,
+written at 21:31 while the test runs were being done. What wrote it was a check rather than a
+change: `tools\mod.cmd disable` with no `-GameDir` resolves to the person's Steam install
+(`tools\mod.ps1` searches the library folders), while every `_sandbox` run launches
+`_sandbox\game-full`, which keeps its own `doorstop_config.ini` and still held `enabled = true`.
+So the check meant to prove "the mod off logs nothing" pressed the switch on the folder nobody was
+launching and photographed the copy that was still on — `_sandbox\run-wtoggle.sh` step 2 is that
+shape exactly (`MOD IS OFF`, then `TechDiscInput lines: 30`), and the `disable` that wrote the
+install's `enabled = false` at 21:31 was followed by a boot of the sandbox copy
+(`_sandbox\player-final.log`, 21:32). Nothing pressed `enable` after it, so every launch of the
+installed game since — from Steam — has been the game as shipped, and X0.m.22 and X0.m.23 were
+photographed in the copy. `tools\mod.cmd enable` then `play-normal` puts the box back; a check
+that disables one folder must hand the machine back with `enable`, and it must say which folder
+it disabled.
+
+After that, the installed game launched through Steam (`steam://run/2819400`, no extra arguments —
+custom arguments make the client wait on its "Launch Game with custom arguments" dialog, and the
+exe run directly exits with code 0 after `[ServiceBootloader] Boot step failed: IPlatformService -
+Platform service failed to initialize.`) logged
+`Harmony patches applied: 6`, `status HUD built …` and `angle lines built …`, and Canon Park 1's
+tee drew the box as its two states: `GAME CONTROLS`, `the mod writes nothing: your swing is the
+throw`, `angle  aim 0.0  (the game's own)`, `sidestep  at the lie  (Z left, X right)` with
+`ctrl+f12 to enable techdisc` at the bottom, and after one Ctrl+F12 `TECH DISC`,
+`listening api.techdisc.com`, `no throw yet` with `ctrl+f12 to disable techdisc` —
+`screenshots/techdisc-box-back-in-the-installed-game.png` is the first of those. The pale `0°`
+dash was at the crosshairs in both, `screenshots/techdisc-0-degree-dash-in-the-installed-game.png`.
+The staged dll was rebuilt from HEAD before the run and already held the note: both of its strings,
+`ctrl+f12 to enable techdisc` and `ctrl+f12 to disable techdisc`, are in the dll as UTF-16. One line
+in the game's own log looks like the mod's and is not: `Unable to use a named GUIStyle without a
+current skin` appears in every player log of this build, sandbox copy included, on runs where the
+box was built as UGUI.
+
 ## Side step: how a step works, and where the disc leaves from
 
 The game's own lean-out is a **hold**. Its bindings read a control held while the move
@@ -384,6 +420,14 @@ release dash at all, and mid-flight the view carries no dash either,
 `screenshots/techdisc-dashes-gone-in-flight.png`; at the next lie, 85 ft from the basket, the
 `0°` dash is back on rows 500-503 - that lie's horizon - in
 `screenshots/techdisc-0-degree-dash-at-a-lie.png`.
+
+Its shape is the reason "I don't see the 0 degree line" is not the same complaint as "the pane is
+gone": X0.m.19 made the mark a dash, so there is no horizontal line across the aiming view to
+look for — the mark is 22 px at the crosshairs with its `0°` label, and it is absent in a menu, on
+a dialog and over a flying disc by design. In the installed game, with the loader switched back on
+and the source on the game's own controls, it is x 944-975 on rows 538-541 of a 1920x1080 window —
+the same 22 px mark measured before — with its `0°` label from x 979, below the game's own
+`341 FT` marker, in `screenshots/techdisc-0-degree-dash-in-the-installed-game.png`.
 
 It is a projection rather than a sticker, which the earlier long-line run showed and the dash
 keeps: the same mark sat on rows 540-542 on Canon Park 1's tee and on rows 509-511 once the

@@ -157,9 +157,17 @@ panel is built and why it reads and writes the plugin's own token store, are in
   names its source whatever the box does.
 * **Two dashes at the crosshairs** while a shot is being lined up: a pale one at the 0-degree
   direction, and a green one at the angle the disc would leave at when a Tech Disc launch
-  angle is armed. `Debug.ShowAngleLines = false` draws nothing on the view.
+  angle is armed. Each is about 22 px wide with its label beside it, not a line across the
+  view, and it is drawn only while a shot is being lined up — a menu, a lie-to-lie dialog and
+  a disc already in flight carry no dash. `Debug.ShowAngleLines = false` draws nothing on the view.
 * **Nothing written on a throw** when the source is the game's own controls: your swing, and
   the game's own speed, spin, hyzer, nose and angle, whatever the config file holds.
+
+The box and the dashes are drawn by the mod, so a screen showing **neither** is a screen the
+mod is not in: `tools\mod.cmd status` answers whether BepInEx will load at the next launch, and
+`tools\mod.cmd enable` puts it back. (`tools\mod.cmd disable` is the state where the game starts
+as shipped, and it is also what a check of "the mod off boots clean" leaves behind — see
+[plans/techdisc-implementation.md](plans/techdisc-implementation.md), "The status box".)
 
 The box's size and placement, the exact wording of its lines, the arithmetic the angle line
 adds up, and how each of those marks is checked are in
