@@ -38,8 +38,8 @@
 // shipped build the HUD falls back to IMGUI (GUI.Label + GUI.DrawTexture), which needs no
 // font asset at all. Which path it took is logged, so a blank HUD is diagnosable.
 //
-// Everything it prints is read from the config entries, from LaunchState and from
-// TechDiscThrowState - it changes nothing. With Debug.ShowStatusHud = false the canvas is
+// Everything it prints is read from the config entries, from LaunchState, from
+// TechDiscThrowState and from SideStep's current shift - it changes nothing. With Debug.ShowStatusHud = false the canvas is
 // disabled and the mod draws nothing.
 
 using BepInEx.Configuration;
@@ -167,8 +167,9 @@ namespace TechDiscInput
         // bottom-left prompt and of its throw gauge at the middle of the screen. The throw's
         // numbers are the reason it is this size: they are the thing a person reads off the
         // screen mid-throw, so they are set at a size that reads at arm's length rather than at
-        // 12 px. The box is sized for the longest block it can hold - the angle line plus the
-        // throw's six lines - because a Text clips to its rect rather than growing.
+        // 12 px. The box is sized for the longest block it can hold - the angle line, the side
+        // step line and the throw's six lines - because a Text clips to its rect rather than
+        // growing.
         private const float PanelX = 16f;                 // from the left edge of the screen
         private const float PanelW = 430f;
         private const float PanelH = 280f;
@@ -291,6 +292,13 @@ namespace TechDiscInput
         {
             var sb = new System.Text.StringBuilder();
             sb.Append(AngleLine());
+
+            // Where the disc would leave from: the side step, said while a shot is being
+            // lined up. It is the other half of "where is this throw going" - the angle line
+            // above says the direction, this says the position - and it is what makes a step
+            // you cannot see indistinguishable from a step that never happened.
+            var step = SideStep.HudLine;
+            if (!string.IsNullOrEmpty(step)) sb.Append('\n').Append(step);
 
             if (TechOn != null && TechOn.Value)
             {

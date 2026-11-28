@@ -524,6 +524,62 @@ swing after it, with nothing armed, was left to the game - no `launch override:`
 `elev=3.1` off aim -1.9 with the hole's 5 degrees, 200.7 ft. So the armed path, the game's own
 path and the numbers beside the angle all still do what they did.
 
+## Since this file was written: a side step you can throw from, because it is a tap
+
+Asked 2026-11-27 (task `DpolxLOhvBvP`): side stepping moved away only while a key was held, and
+the round needed the opposite — step to one side gradually, stay there, and throw the Tech Disc
+throw from that spot with nothing held.
+
+**The game's own lean-out cannot be that.** Its bindings read a control held while the move
+happens (`InputActions` actions `LeanOutLeft` / `LeanOutRight`: mouse middle button plus a
+sideways move, gamepad left trigger, left stick), and `PlayerInput` holds it as a mode switched
+on and off (`OnXStepModeChanged(active, snapToPosition)`). Nothing on the keyboard is bound to
+it, so a network throw could never use it.
+
+**`src/TechDiscInput.Il2Cpp/SideStep.cs` is the mod's own.** `Z` steps left of the aim, `X`
+right, `Backspace` walks back to the lie: one press one step of `Controls.SideStepDistanceM`
+(1 m) over `Controls.SideStepSeconds` (0.45 s), and the player stays there until the game moves
+them to the next lie. Only while `playerState == ReadyToThrow`, so a swing, a flight or a
+walkup is the game's. The move goes through `PlayerBehaviour.TeleportPlayer`. Left and right are
+the aim's, read from `GetAimHolder().forward` with `GetDirectionToBasket()` as the fall-back —
+read only, never written, for the reasons in the note above about the aim holder. Four
+`Controls.*` config keys, `Controls.SideStep` off takes the keys away.
+
+**Two things the game turned out to do, measured on Canon Park 1** (`_sandbox\run-sidestep.sh`,
+`_sandbox\run-wauto.sh`, scratch):
+
+* The game places the disc at **where the player stands**, so a throw after a step leaves from
+  the step: `the player stands 2 m ... at (551.7, 40.4, 592.5)`, then
+  `after the call: ... player=(551.7, 40.4, 592.5) discPos=(552.0, 41.2, 592.8)` and
+  `launch: ... source=techdisc throw 1795809504 start=(552.0, 41.8, 592.4) sidestep=2 m (6.6 ft)
+  right of the lie`. That was a Tech Disc throw thrown by hand from a stepped fairway lie
+  (stub, `AutoThrow` off, armed values `mph=51.3 hyzer=9.7 nose=7.6 elev=2.1`), landed 78.3 ft.
+* On the **tee pad** the game puts the player back on the spot it chose when the throw starts,
+  so the tee shot leaves from the pad: `after the call: ... player=(541.9, 40.0, 674.0)` with
+  `sidestep=none`, whatever was stepped. That is `PlayerInput.UpdatePlayerPositionOnTeepad`,
+  `PlayerBehaviour.IsPositionAtTheTeepad`, `HoleSettings.IsOnActiveTeepad`; the mod does not
+  fight it.
+
+Because the game has its own say about a position, **everything the control reports is measured
+from the player, never from the ask**, and a step the game shortened is said as such
+(`the game kept the player at 0.6 m ... not 2 m`). `launch:` gained `start=` and `sidestep=`,
+and `after the call:` gained `player=` and `discPos=` — a drift line measures the flight against
+the aim line from the throw's own start, so without `start=` a moved start is invisible in it.
+`StatusHud` prints `sidestep  +2.0 m (6.6 ft) right of the lie` on the line under the angle.
+
+**A gotcha worth keeping**: an injected key pressed and released inside one frame is invisible to
+`isPressed` on both frames — measured, a bare injected `Backspace` produced nothing while only
+`isPressed` was read — so the three keys are read on `wasPressedThisFrame`. `Z`, `X` and
+`Backspace` are keys this build's gameplay map binds nothing to (`W A S D E F R H N C`, space,
+enter, escape, shift, ctrl, alt).
+
+**Checked**: builds 0 warnings 0 errors; `tools\panel-test.cmd` 122 passed; `Harmony patches
+applied: 6`; `Ctrl+F12` still toggles the source both ways; the mod disabled
+(`tools\mod.ps1 -Action disable -GameDir _sandbox\game-full`) boots with no `TechDiscInput` line
+at all; `tools\mod.cmd play-normal` then `status` reports IN GAME CONTROLS, and `normal-play.cfg`
+carries the four `Controls.*` defaults. AutoThrow still releases (`techdisc throw 1795809504:
+releasing the disc in the game with these numbers`) and lands.
+
 ## Prompt for the next session
 
 ```

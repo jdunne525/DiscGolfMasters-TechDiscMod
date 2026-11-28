@@ -37,6 +37,15 @@
 // only injected ones are not. That is the demo build's key, kept so both builds
 // share it.
 //
+// The side step's keys are a different shape: Z steps left, X steps right, Backspace
+// walks back to the lie (SideStep.cs). They carry one action each and no hold, because
+// the point of them is that nothing has to be held: a Tech Disc throw arrives over the
+// network while nobody is at the keyboard, and a position you hold a key to keep is a
+// position you cannot throw from. They are chosen from the keys this build's InputActions
+// bind nothing to (its gameplay map uses W A S D E F R H N C, space, enter, escape,
+// shift, ctrl and alt), so a step does not also change the disc, the throw style or
+// anything else.
+//
 // In UI driver mode the plugin presses the game's own menu buttons through UGUI
 // (Button.onClick.Invoke), because injected mouse input does not reach Unity's
 // Input System here: relative deltas are what that device reads, and SendInput's
@@ -158,6 +167,14 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> _techAutoThrow;
         internal static ConfigEntry<bool> _harnessLaunch;
 
+        // The side step: Z and X move the player sideways off the line they are throwing
+        // along, one press one step, gradually, and the player stays where the step landed.
+        // Its behaviour is in SideStep.cs; the keys are read in the frame loop below.
+        internal static ConfigEntry<bool> _sideStep;
+        internal static ConfigEntry<float> _sideStepM;
+        internal static ConfigEntry<float> _sideStepSecs;
+        internal static ConfigEntry<float> _sideStepMaxM;
+
         // A Tech Disc throw's numbers go onto LaunchOverride (memory, for the one disc that
         // flies with them), not onto the Launch.* config entries: BepInEx saves those, so a
         // throw written there outlived the session and threw every later disc - including
@@ -216,6 +233,20 @@ namespace TechDiscInput
                 "Write a received throw's numbers onto the launch override, switching Launch.Enabled on to use them. On by default: with the link on, that is what makes a Tech Disc throw fly as it was thrown. Turn it off to watch the numbers arrive without the game changing.");
             _techAutoThrow = Config.Bind("TechDisc", "AutoThrow", true,
                 "Release the disc in the game when a throw arrives from TechDisc: you throw the Tech Disc, the game throws the disc. Off = the numbers come from TechDisc but you release with the game's own controls. Only a throw inside the recent window releases, and only when the game is ready to throw.");
+            _sideStep = Config.Bind("Controls", "SideStep", true,
+                "Let Z and X step the player left or right of the aim they are holding: one press is one step, the step is taken over Controls.SideStepSeconds rather than as a jump, and the player stays there until the game moves them to the next lie. Off makes those keys do nothing and leaves the game's own lean-out controls the only ones.");
+            _sideStepM = Config.Bind("Controls", "SideStepDistanceM", 1f,
+                "How far one press steps, in Unity's metres (1 m is 3.3 ft). Press again to take another step in the same direction, or the other key to step back.");
+            _sideStepSecs = Config.Bind("Controls", "SideStepSeconds", 0.45f,
+                "How long a step takes. It is the difference between walking a step and appearing at the end of it.");
+            _sideStepMaxM = Config.Bind("Controls", "SideStepMaxM", 5f,
+                "How far from the lie a run of presses may ask to stand, either side. It is there so pressing the same key repeatedly cannot walk the player out of the playing area. The game has its own say about a position and can keep the player closer than this; what the panel and the log report is where the player actually stands.");
+
+            SideStep.Enabled = _sideStep;
+            SideStep.StepM = _sideStepM;
+            SideStep.Seconds = _sideStepSecs;
+            SideStep.MaxM = _sideStepMaxM;
+
             _harnessLaunch = Config.Bind("Debug", "LaunchOverrideInGameControls", false,
                 "Harness only: let the Launch.Enabled override apply while the throw source is IN GAME CONTROLS. That is what the calibration runs measured (the four values from the config file, with the link off). Off by default: playing with the mouse or gamepad then throws exactly as the game ships, whatever Launch.Enabled and the Launch.* values say.");
             _techRecentWindowSec = Config.Bind("TechDisc", "RecentWindowSec", 120f,
@@ -286,6 +317,11 @@ namespace TechDiscInput
             go.AddComponent<StatusHud>();
             go.AddComponent<AngleLines>();
             Log.LogInfo("Hotkeys: F9 tap = UI pointer step, F9 hold = scripted throw; F10 tap = sample log, F10 hold = launch override; F12 tap = UI driver mode, F12 hold = game debug UI; Ctrl+F12 = the TechDisc link on/off, which is also the throw source");
+            Log.LogInfo($"side step: Z steps left, X steps right of the aim you are holding, Backspace walks back to the lie. " +
+                        $"One press is one step ({(_sideStepM != null ? _sideStepM.Value : 1f):0.##} m, {(_sideStepM != null ? _sideStepM.Value : 1f) * 3.28084:0.#} ft) taken over " +
+                        $"{(_sideStepSecs != null ? _sideStepSecs.Value : 0.45f):0.00} s, and the player stays there - no holding, so the throw (yours, or a Tech Disc throw releasing itself) " +
+                        $"leaves from that position. Up to {(_sideStepMaxM != null ? _sideStepMaxM.Value : 5f):0.##} m from the lie " +
+                        $"(Controls.SideStepMaxM); {(_sideStep != null && _sideStep.Value ? "on" : "off")} (Controls.SideStep)");
             Log.LogInfo("THROW SOURCE: " + ThrowSourceName() + " - it is shown on screen too (Debug.ShowStatusHud)");
             Log.LogInfo($"TechDisc link: {(_techOn.Value ? "on" : "off")} (no requests while off); play token {TechDiscTokenStore.Describe(TechDiscTokenStore.ReadToken(TechDiscTokenStore.TokenPath(_techTokenFile.Value), out _))} " +
                         $"in {TechDiscTokenStore.TokenPath(_techTokenFile.Value)} - tools\\techdisc-token.ps1 shows and changes it");
@@ -412,11 +448,19 @@ namespace TechDiscInput
             internal static void DiscThrowPostfix(Throw t)
             {
                 if (t == null) return;
+                // Where the disc left from, and the side step the player stood at when it
+                // left: the two together are how a shifted position is read back from a throw,
+                // because a drift line measures the flight against the aim line from the start
+                // and so cannot see a start that moved.
+                var sp = t.startPosition;
+                var step = SideStep.ReleaseText();
                 Log.LogInfo($"launch: mph={t.launchSpeed:0.0} rpm={t.launchRPM:0.0} " +
                             $"hyzer={t.initialHyzerAngle:0.0} nose={t.initialNoseAngle:0.0} " +
                             $"oatTorque={t.throwPenalties.offAxisTorque:0.00} elev={ElevationDeg(t):0.0} " +
                             $"putt={t.isPutt} forehand={t.forehand} lefty={t.lefty} disc={DiscName(t)} " +
-                            $"source={LaunchState.Source}");
+                            $"source={LaunchState.Source} " +
+                            $"start=({sp.x:0.0}, {sp.y:0.0}, {sp.z:0.0})" +
+                            (step == null ? "" : $" sidestep={step}"));
             }
 
             /// <summary>
@@ -780,6 +824,8 @@ namespace TechDiscInput
 
             private bool _uiMode;
             private bool _ctrlOn12;
+            // The side step's keys, edge-detected: Z left, X right, Backspace back to the lie.
+            private bool _zWasDown, _xWasDown, _backWasDown;
             private string _uiScene = "";
             private readonly List<UnityEngine.UI.Button> _uiButtons = new List<UnityEngine.UI.Button>();
             private readonly List<string> _uiPaths = new List<string>();
@@ -884,9 +930,37 @@ namespace TechDiscInput
                         () => { var c = _ctrlOn12; _ctrlOn12 = false; if (c) ToggleTechDisc(); else ToggleDebugUI(); });
 
                     if (kb.f9Key.isPressed && (kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed) && player != null) Fire();
+
+                    // The side step. One press, one step: these are edge-detected rather than
+                    // read as held, which is the whole point of the control - a Tech Disc throw
+                    // arrives while nobody is holding anything, so a position you have to hold
+                    // a key to keep is a position you cannot throw from.
+                    Press(kb.zKey, ref _zWasDown, () => SideStep.Step(player, -1));
+                    Press(kb.xKey, ref _xWasDown, () => SideStep.Step(player, +1));
+                    Press(kb.backspaceKey, ref _backWasDown, () => SideStep.Back(player));
                 }
 
+                SideStep.Tick(player, Time.deltaTime);
+
                 if (_phase != Phase.Idle) Step();
+            }
+
+            /// <summary>
+            /// One action per press, on the frame the key goes down. A key held out is one
+            /// step, not a march: the press edge is what a tap means.
+            ///
+            /// wasPressedThisFrame is the point: a tap that begins and ends between two frames
+            /// is invisible to isPressed on both of them, and an injected key is exactly that -
+            /// measured here, a bare Backspace press produced nothing while the mod read only
+            /// isPressed. The device's own record of what it saw since the last update is what
+            /// makes a tap a tap. isPressed still catches a key that is down on this frame and
+            /// was seen going down, so a press fires once, not twice.
+            /// </summary>
+            private void Press(UnityEngine.InputSystem.Controls.KeyControl key, ref bool wasDown, Action onTap)
+            {
+                var down = key.isPressed;
+                if (key.wasPressedThisFrame || (down && !wasDown)) onTap();
+                wasDown = down;
             }
 
             /// <summary>
@@ -1147,9 +1221,17 @@ namespace TechDiscInput
             {
                 var disc = UnityEngine.Object.FindAnyObjectByType<DiscBehaviour>();
                 var t = player.GetLatestThrow();
+                var pp = player.transform.position;
+                var dp = disc == null ? Vector3.zero : disc.transform.position;
+                // The player's spot and the disc's, at the moment the game took the throw:
+                // they are not the same spot, and which one the flight starts from is the whole
+                // question about a side step, so both are printed rather than assumed.
                 Log.LogInfo($"after the call: disc={(disc == null ? "none" : disc.name)} " +
                             $"isThrown={(disc == null ? "?" : disc.IsThrown.ToString())} " +
-                            $"latestThrow={(t == null ? "none" : $"mph={t.launchSpeed:0.0} rpm={t.launchRPM:0.0} nose={t.initialNoseAngle:0.0}")}");
+                            $"latestThrow={(t == null ? "none" : $"mph={t.launchSpeed:0.0} rpm={t.launchRPM:0.0} nose={t.initialNoseAngle:0.0}")} " +
+                            $"player=({pp.x:0.0}, {pp.y:0.0}, {pp.z:0.0}) " +
+                            $"discPos=({dp.x:0.0}, {dp.y:0.0}, {dp.z:0.0})");
+                if (disc != null && t != null) SideStep.ApplyToThrow(player, disc);
             }
         }
     }

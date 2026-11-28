@@ -27,7 +27,7 @@ and a scripted throw releases a disc there with the launch override applied.
 |---|---|
 | `plans/techdisc-input-feasibility.md` | The findings: Steam/store evidence, engine + scripting backend, the throw input pipeline, three mod routes, risks, staged plan |
 | `plans/techdisc-api-v2.md` | The TechDisc V2 API as it is published: the four release numbers, the server-time cursor rules that say a throw is new, low-speed attempts, rate limits, and where the play token is kept |
-| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the box on the left edge that says which source is throwing, what the link is doing and lists that throw's numbers at 20 px, and `AngleLines`, the dash at the crosshairs that marks 0 degrees and the dash at the angle the disc leaves at, both only while a shot is being lined up |
+| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the box on the left edge that says which source is throwing, what the link is doing and lists that throw's numbers at 20 px, and `AngleLines`, the dash at the crosshairs that marks 0 degrees and the dash at the angle the disc leaves at, both only while a shot is being lined up, and `SideStep`, the tap-based side step: `Z`/`X` walk you one step left or right of the aim and leave you there to throw from |
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id, and the documented new-throw wait loop. It compiles the plugin's `MiniJson.cs`, `ServerClock.cs`, `TechDiscTokenStore.cs` and `TechDiscPayload.cs`, so what it tests is what the game runs |
 | `src/TechDiscInput/` | The plugin for the **Mono demo**: same idea, BepInEx 5, reflection into the game's `Managed/*.dll` |
 | `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `techdisc-on`, `techdisc-off`, `play-normal`, `status`. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
@@ -76,6 +76,87 @@ plugin's config file back to that play state in one command (`tools/normal-play.
 file it copies), and the play token is deliberately not in it.
 
 What the game ships is `tools\mod.cmd disable`: BepInEx does not load at all.
+
+### Side step: one press moves you to one side, and you stay there
+
+The game's own lean-out is a **hold**. Its bindings read a control held while the move
+happens — the mouse's middle button with a sideways move, the gamepad's left trigger or the
+left stick pushed sideways (`InputActions` map actions `LeanOutLeft` / `LeanOutRight`), and
+`PlayerInput` keeps it as a mode that is switched on and off again
+(`OnXStepModeChanged(active, snapToPosition)`). Nothing on the keyboard is bound to it, and a
+Tech Disc throw arrives over the network while nobody is at the keyboard at all, so a position
+you hold a key to keep is a position you cannot throw from.
+
+The mod's own side step (`src/TechDiscInput.Il2Cpp/SideStep.cs`) is a tap instead:
+
+| key | what one press does |
+|---|---|
+| `Z` | one step to the **left** of the aim you are holding |
+| `X` | one step to the **right** of it |
+| `Backspace` | walk back to the lie the game put you at |
+
+One press is one step of `Controls.SideStepDistanceM` (1 m, about 3.3 ft), taken over
+`Controls.SideStepSeconds` (0.45 s) so the player walks it rather than appearing at the end
+of it, and the player **stays where the step landed** — through the throw and the flight after
+it. Press again for another step in the same direction, or press the other key to step back;
+`Controls.SideStepMaxM` (5 m) caps how far from the lie the mod asks for, so a run of presses
+cannot walk you out of the playing area. `Controls.SideStep` off puts the keys away and leaves
+the game's own lean-out controls the only ones. Nothing is held: a Tech Disc throw arrives over
+the network with nobody at the keyboard, which is what this control is for.
+
+Left and right are the aim's left and right, so a step goes sideways to the line being thrown
+and the aim itself is untouched: the aim holder travels with the player, pointing where it
+pointed. What ends a shift is the game moving the player itself (the next lie, a re-throw, a
+restarted hole): the step belonged to the lie it was taken from, so the next one starts from
+where you stand now.
+
+**Where the disc leaves from.** The game puts the disc at where the player stands — measured on
+Canon Park 1, the player 2 m right of the lie at (551.7, 40.4, 592.5) and the disc placed at
+(552.0, 41.2, 592.8), the usual 0.35 m between feet and release point — so a throw after a step
+leaves from the stepped spot. Checked with a Tech Disc throw thrown from a stepped lie:
+
+```text
+side step: the game moved the player to a new lie at (553.5, 40.4, 591.6) - the step is dropped and the next one starts from here
+side step: right 1 m (3.3 ft), taken over 0.45 s, asking for 2 m (6.6 ft) from the lie
+side step: the player stands 2 m (6.6 ft) from the lie, +2.0 m from the line being thrown (right of it), at (551.7, 40.4, 592.5), and stays there - the throw leaves from here
+after the call: ... player=(551.7, 40.4, 592.5) discPos=(552.0, 41.2, 592.8)
+launch: mph=51.3 rpm=921.5 ... source=techdisc throw 1795809504 start=(552.0, 41.8, 592.4) sidestep=2 m (6.6 ft) right of the lie
+```
+
+**The tee is the game's, not the mod's.** On the tee pad the game puts the player back on the
+spot it chose for them when the throw starts, and the disc leaves from there: the same check on
+the tee box left `after the call: ... player=(541.9, 40.0, 674.0)` — back at the lie, not the
+0.3 m the player had been stepped to — and the release line reads `sidestep=none`. A step on
+the tee still moves where you stand and what you are aiming at, which is what you use it for
+while lining up; the tee shot itself comes off the pad, because that is the game's rule
+(`PlayerInput.UpdatePlayerPositionOnTeepad`, `PlayerBehaviour.IsPositionAtTheTeepad`,
+`HoleSettings.IsOnActiveTeepad`). Every shot after the first is thrown from wherever the step
+put you.
+
+Everything said about a step is **measured from the player**, never from what was asked for, so
+the game having its own say about a position shows up rather than being hidden:
+
+```text
+side step: the lie is at (553.5, 40.4, 591.6) - a step starts from here
+side step: right 1 m (3.3 ft), taken over 0.45 s, asking for 1 m (3.3 ft) from the lie
+side step: the player stands 1 m (3.3 ft) from the lie, +1.0 m from the line being thrown (right of it), at (552.6, 40.4, 592.1), and stays there - the throw leaves from here
+side step: the game kept the player at 0.6 m (2.0 ft) from this lie, not 2 m (6.6 ft) - it does not let them stand that far from it, so the next step starts from here
+sidestep  +1.0 m (3.3 ft) right of the lie            <- the box on the left edge, while you line up
+```
+
+`launch:` carries `start=` and `sidestep=` for exactly this reason: a drift line measures the
+flight against the aim line from the throw's own start, so it cannot see a start that moved —
+with `start=` beside the lie's own position, the shift on the disc is readable. `after the call:`
+prints the player's and the disc's positions at the moment the game took the throw, which is
+what says whether the throw left from the step or from the lie.
+
+The keys are chosen from the ones this build's `InputActions` bind nothing to — its gameplay
+map uses `W A S D E F R H N C`, `space`, `enter`, `escape`, `shift`, `ctrl` and `alt` — so a
+step does not also change the disc, the throw style or the runup. Like the mod's other keys
+they are read from `Keyboard.current` in the plugin's frame loop, and each press is taken on
+`wasPressedThisFrame` rather than `isPressed`: a key injected and released inside one frame is
+invisible to `isPressed` on both frames, and a bare injected Backspace was measured producing
+nothing while only `isPressed` was read.
 
 ## The control panel: the same switches in a window
 
