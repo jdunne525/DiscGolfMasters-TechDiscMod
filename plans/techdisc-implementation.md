@@ -21,7 +21,7 @@ hold are still written down in one place.
 |---|---|
 | `plans/techdisc-input-feasibility.md` | The findings: Steam/store evidence, engine + scripting backend, the throw input pipeline, three mod routes, risks, staged plan |
 | `plans/techdisc-api-v2.md` | The TechDisc V2 API as it is published: the four release numbers, the server-time cursor rules that say a throw is new, low-speed attempts, rate limits, and where the play token is kept |
-| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the box on the left edge that says which source is throwing, what the link is doing and lists that throw's numbers at 20 px, and `AngleLines`, the dash at the crosshairs that marks 0 degrees and the dash at the angle the disc leaves at, both only while a shot is being lined up, and `SideStep`, the tap-based side step: `Z`/`X` walk you one step left or right of the aim and leave you there to throw from |
+| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the box on the left edge that says which source is throwing, what the link is doing, lists that throw's numbers at 20 px and puts `ctrl+f12 to enable techdisc` / `ctrl+f12 to disable techdisc` under them, and `AngleLines`, the dash at the crosshairs that marks 0 degrees and the dash at the angle the disc leaves at, both only while a shot is being lined up, and `SideStep`, the tap-based side step: `Z`/`X` walk you one step left or right of the aim and leave you there to throw from |
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id, and the documented new-throw wait loop. It compiles the plugin's `MiniJson.cs`, `ServerClock.cs`, `TechDiscTokenStore.cs` and `TechDiscPayload.cs`, so what it tests is what the game runs |
 | `src/TechDiscInput/` | The plugin for the **Mono demo**: same idea, BepInEx 5, reflection into the game's `Managed/*.dll` |
 | `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `techdisc-on`, `techdisc-off`, `play-normal`, `status`. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
@@ -75,11 +75,11 @@ screen, centred vertically, that appears while a hole is loaded: `TECH DISC` in 
 `GAME CONTROLS` in grey, the link's state on one line under it, the release angle under that,
 and under those the Tech Disc throw the mod has registered - a label and a number per input,
 big enough to read at a glance (`Debug.ShowStatusHud = false` hides the box; the log always
-says the source). It is 430 px wide and 280 tall - a 22 px title, a 14 px status line and a
-20 px body - and it is placed clear of the game's own UI: the bottom-left corner, where
-the "Hold to Replay" prompt appears after a disc has flown, is left to the game, and so is
-the game's own launch-angle dial at the middle of the screen. Every throw's log line names
-its source too:
+says the source). It is 430 px wide and 305 tall - a 22 px title, a 14 px status line, a
+20 px body and a 14 px note under it - and it is placed clear of the game's own UI: the
+bottom-left corner, where the "Hold to Replay" prompt appears after a disc has flown, is
+left to the game, and so is the game's own launch-angle dial at the middle of the screen.
+Every throw's log line names its source too:
 
 ```
 launch: mph=53.5 rpm=972.1 hyzer=13.8 nose=6.6 elev=9.1 ... source=techdisc throw 1795136250
@@ -92,6 +92,24 @@ state line reads `the mod writes nothing: your swing is the throw` and the angle
 a test run's config file had been cleared with `tools\mod.cmd play-normal`: `mph=53.1
 rpm=1079.3 hyzer=0.0 nose=0.0 elev=4.8`, 275.0 ft, 38.6 ft left of the aim line — the game's
 own throw.
+
+**The note under the block names the press that switches the source**, in the smallest type on
+the box: `ctrl+f12 to enable techdisc` while the game's own controls throw, `ctrl+f12 to
+disable techdisc` while a Tech Disc throw does. It says what that press would do from where the
+source is now rather than saying "toggle", because a note that does not name the next press
+leaves you finding out by pressing it. `StatusHud.SourceHint` reads the same config entry the
+title does, so the colour at the top and the note at the bottom cannot disagree; Ctrl+F12 is
+the only switch mid-round — the config file is read at launch and a running game rewrites it on
+exit — so the box that names the source is where the key is said. Measured at 1920x1080 with
+`_sandbox/run-off.sh`, which drives to Canon Park 1, shoots, presses Ctrl+F12, shoots, and
+presses it again: the darkened backing spans rows 387..691 — the box is centred, so the 25 px
+it gained went 12 rows up and 12 down, and the course sign below it is still the game's — with
+the note's glyphs on rows 666..674, eight rows under where the ninth and longest body line
+lands (the angle line, the side step line and the throw's seven, on the 23 px pitch this build's
+font puts its 20 px lines on), reading `ctrl+f12 to enable techdisc` in the GAME CONTROLS shot,
+`ctrl+f12 to disable techdisc` in the shot after the press that logged
+`THROW SOURCE is now TECH DISC`, and `enable` again after the press that logged
+`THROW SOURCE is now IN GAME CONTROLS`.
 
 ## Side step: how a step works, and where the disc leaves from
 

@@ -151,8 +151,10 @@ panel is built and why it reads and writes the plugin's own token store, are in
   loaded: `TECH DISC` in green or `GAME CONTROLS` in grey, the link's state on one line under
   it, the release angle under that, and under those the Tech Disc throw the mod has
   registered — a label and a number per input, big enough to read at a glance.
-  `Debug.ShowStatusHud = false` hides the box; every throw's log line names its source
-  whatever the box does.
+  At the bottom of the box, in small type, the key that changes that answer: `ctrl+f12 to
+  enable techdisc` while the game's own controls throw, `ctrl+f12 to disable techdisc` while
+  a Tech Disc throw does. `Debug.ShowStatusHud = false` hides the box; every throw's log line
+  names its source whatever the box does.
 * **Two dashes at the crosshairs** while a shot is being lined up: a pale one at the 0-degree
   direction, and a green one at the angle the disc would leave at when a Tech Disc launch
   angle is armed. `Debug.ShowAngleLines = false` draws nothing on the view.

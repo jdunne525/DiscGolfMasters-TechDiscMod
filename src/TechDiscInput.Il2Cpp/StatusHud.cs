@@ -7,7 +7,7 @@
 // neither: it is one column of short words and numbers with its own dark backing, and it shows
 // only while a hole is loaded.
 //
-// Three things, all visible in the game rather than only in the log:
+// Four things, all visible in the game rather than only in the log:
 //
 //   * which source is throwing - TECH DISC or GAME CONTROLS - named, in a colour, so there is
 //     no guessing whether the mod is driving the throw or not;
@@ -19,7 +19,12 @@
 //     the aim you hold, what the Tech Disc adds, and the sum. What a throw did not report, and
 //     what the mod does not take from it, is said in a word rather than left blank. Which disc
 //     the game is holding is not on this box at all: the disc is the hole's, and the launch
-//     log line names it when it matters.
+//     log line names it when it matters;
+//   * and at the bottom, in the smallest type on the box, the key that changes the answer above:
+//     `ctrl+f12 to enable techdisc` while the game's own controls throw, `ctrl+f12 to disable
+//     techdisc` while a Tech Disc throw does. It is written as what that press would do from
+//     where you stand now, so the box that names the source also says how to switch it - the
+//     one line here that offers an action rather than reporting a state.
 //
 // The launch-angle gauge this panel used to carry is gone. It was 240 px tall, it sat beside
 // the game's own gauge, and the three numbers on the angle line say the same thing in one line.
@@ -168,11 +173,11 @@ namespace TechDiscInput
         // numbers are the reason it is this size: they are the thing a person reads off the
         // screen mid-throw, so they are set at a size that reads at arm's length rather than at
         // 12 px. The box is sized for the longest block it can hold - the angle line, the side
-        // step line and the throw's six lines - because a Text clips to its rect rather than
-        // growing.
+        // step line and the throw's seven lines - because a Text clips to its rect rather than
+        // growing, and the key note below that block is its own line at the status font.
         private const float PanelX = 16f;                 // from the left edge of the screen
         private const float PanelW = 430f;
-        private const float PanelH = 280f;
+        private const float PanelH = 305f;
         private const float Pad = 10f;
         // ~41 characters at the body font (the build's font sets a digit at 0.556 em), which
         // is what tools\panel-test.cmd keeps the throw block under.
@@ -180,8 +185,10 @@ namespace TechDiscInput
         private const float TitleH = 28f;
         private const float StatusH = 19f;
         private const float BodyH = 205f;                 // eight lines at the body font
+        private const float HintH = 20f;                  // the key note, one line
         // The body's font is the throw's numbers, and they are what the eye is looking for:
-        // speed, spin, hyzer, nose, launch, and the angle line above them.
+        // speed, spin, hyzer, nose, launch, and the angle line above them. The key note is at
+        // the status font: it is a reminder of a key, not another reading to take off the box.
         private const int BodyFont = 20;
         private const int TitleFont = 22;
         private const int StatusFont = 14;
@@ -189,16 +196,25 @@ namespace TechDiscInput
         private const float TitleY = Pad;
         private const float StatusY = TitleY + TitleH + 1f;
         private const float BodyY = StatusY + StatusH + 4f;
+        // 8 px under the body's rect: the longest body the box holds is nine lines - the angle
+        // line, the side step line and the throw's seven - and this build's font puts a 20 px
+        // line on a 23 px pitch (measured on a screenshot: two body lines 23 rows apart), so the
+        // ninth line reaches a few rows past its rect and the note begins clear of it.
+        private const float HintY = BodyY + BodyH + 8f;
+        // The note is dimmer than the readings above it, and one colour rather than two: the
+        // source already has its colour in the title, and a note that changed colour with the
+        // source would read as another state rather than as something you can press.
+        private static readonly Color HintColor = new Color(0.68f, 0.74f, 0.8f);
 
         private static GameObject _root;
-        private static Text _title, _statusText, _body;
+        private static Text _title, _statusText, _body, _hint;
         private static GameObject _panelGo;
         // Whether a hole is loaded right now: the panel says what is throwing a disc, so it
         // shows while one can be thrown and not in the menus.
         private static bool _havePlayer;
         private static bool _imgui;
         private static Texture2D _white;
-        private static string _lastTitle = "", _lastStatus = "", _lastBody = "";
+        private static string _lastTitle = "", _lastStatus = "", _lastBody = "", _lastHint = "";
         // The status line carries the link's retry timer and the throw's age, both of which
         // move on their own. Re-read them a few times a second rather than every frame, so a
         // registered throw does not rebuild the text mesh for a number that changes once a second.
@@ -214,6 +230,7 @@ namespace TechDiscInput
         private void Update()
         {
             var title = Title();
+            var hint = SourceHint();
             LiveAim();
 
             // Only while a hole is actually loaded. What the panel says only matters when a
@@ -233,6 +250,14 @@ namespace TechDiscInput
                     // so it follows the source the same way the IMGUI drawing does.
                     _title.color = TitleColor();
                 }
+            }
+
+            // The note names the press that would change the source, so it moves with the
+            // source and with nothing else: read on every frame, written only when it differs.
+            if (hint != _lastHint)
+            {
+                _lastHint = hint;
+                if (_hint != null) _hint.text = hint;
             }
 
             if (Time.unscaledTime >= _nextRead)
@@ -276,6 +301,23 @@ namespace TechDiscInput
             var on = TechOn != null && TechOn.Value;
             if (!on) return "the mod writes nothing: your swing is the throw";
             return TechDiscLink.HudStatus();
+        }
+
+        /// <summary>
+        /// The one line that offers an action rather than a reading: the key that switches the
+        /// throw source, said as what it does from where the source is now. With a Tech Disc
+        /// throw driving the disc the press turns it off and the game's own controls take the
+        /// throw back; with the game's controls driving it the press turns the Tech Disc on.
+        /// Ctrl+F12 is the only way to switch mid-round - the config file is read at launch and
+        /// a running game rewrites it on exit - so the box that names the source has to say what
+        /// presses it. Same words either way but for the one verb, because a note that says
+        /// "toggle" does not say what the next press does.
+        /// </summary>
+        private static string SourceHint()
+        {
+            return (TechOn != null && TechOn.Value)
+                ? "ctrl+f12 to disable techdisc"
+                : "ctrl+f12 to enable techdisc";
         }
 
         private static bool AddMode() =>
@@ -495,6 +537,7 @@ namespace TechDiscInput
                 _imguiStatus = ImGuiStyle(StatusFont);
                 _imguiBody = ImGuiStyle(BodyFont);
             }
+            var hint = SourceHint();
 
             var top = (UnityEngine.Screen.height - PanelH) / 2f;   // centred vertically, as the canvas box is
 
@@ -511,6 +554,10 @@ namespace TechDiscInput
             GUI.Label(new Rect(PanelX + Pad, top + StatusY, TextW, StatusH), status, _imguiStatus);
             GUI.color = Color.white;
             GUI.Label(new Rect(PanelX + Pad, top + BodyY, TextW, BodyH), body, _imguiBody);
+            GUI.color = HintColor;
+            // The status style, because the note is the same size as the link's line: it is the
+            // small type on the box, and the two are read alike.
+            GUI.Label(new Rect(PanelX + Pad, top + HintY, TextW, HintH), hint, _imguiStatus);
             GUI.color = Color.white;
             // The fallback has no text components to update, so it reads what it draws on each
             // repaint. IMGUI repaints every frame anyway, and this path exists only for a build
@@ -555,9 +602,11 @@ namespace TechDiscInput
                 _title = MakeText("title", font, TitleFont, TitleColor(), TitleY, TitleH);
                 _statusText = MakeText("link-status", font, StatusFont, new Color(0.75f, 0.8f, 0.85f), StatusY, StatusH);
                 _body = MakeText("numbers", font, BodyFont, Color.white, BodyY, BodyH);
+                _hint = MakeText("source-key-note", font, StatusFont, HintColor, HintY, HintH);
 
                 Log("status HUD built (UGUI text with the build's own font: source, link state, " +
-                    "release angle and the throw's numbers, at " + BodyFont + " px, in a box on the left edge)");
+                    "release angle and the throw's numbers, at " + BodyFont + " px, with the " +
+                    "Ctrl+F12 note under them, in a box on the left edge)");
             }
             catch (Exception e)
             {
@@ -565,7 +614,7 @@ namespace TechDiscInput
                 _imgui = true;
                 if (_root != null) UnityEngine.Object.Destroy(_root);
                 _root = null;
-                _title = _statusText = _body = null;
+                _title = _statusText = _body = _hint = null;
                 _panelGo = null;
                 Log($"the UGUI status HUD could not be built ({e.Message}); drawing it with IMGUI instead");
             }
