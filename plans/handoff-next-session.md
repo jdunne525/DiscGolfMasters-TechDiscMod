@@ -779,8 +779,9 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
    real numbers onto the launch state on the shipped build — but a throw made on the Tech
    Disc *during* a round is the person's to make. `tools\mod.cmd enable`, `tools\reader.cmd
    watch` in another window, then play; `_sandbox\run-mode.sh` shows how the log lines look.
-   Photograph the panel while you do: the throw-stats block (`README.md`, "The throw's
-   numbers on screen") has only been checked offline so far, and `_sandbox\run-stats.sh`
+   Photograph the panel while you do: the throw-stats block
+   (`plans/techdisc-implementation.md`, "The throw's numbers on
+   screen") has only been checked offline so far, and `_sandbox\run-stats.sh`
    is the scripted version of the same look.
 2. **Stage 2 — calibration.** Log real human gamepad/mouse swings the same way (F10 tap
    logs every sample) to get the game's sample rate and the Tech Disc → sample-stream
