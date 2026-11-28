@@ -57,21 +57,82 @@ namespace TechDiscInput
     /// </summary>
     internal static class LaunchState
     {
-        /// The game's own launch angle input right now (the aim pitch), in the convention every
-        /// angle in this mod uses: degrees above the horizontal, up positive, down negative,
-        /// 0 = level. float.NaN when no player is in the scene. The game's own aim angle
+        /// The game's own launch angle input (the aim pitch), in the convention every angle in
+        /// this mod uses: degrees above the horizontal, up positive, down negative, 0 = level.
+        /// float.NaN when no player is in the scene. The game's own aim angle
         /// (PlayerBehaviour.GetAimUpAngle, the aim holder's local euler x) is the other way
         /// round - Unity tilts a transform downward for a positive X - so it is not what is
         /// stored here; the pitch is read out of the direction the disc will fly along.
+        /// While a shot is being lined up it is the aim the holder points at; once a disc is
+        /// away it is the aim that disc was released along, from the release record. It is not
+        /// read during a throw: the game turns this transform over the throw and re-points it at
+        /// the basket for the next lie, so what it carries then is not the aim of a shot.
         internal static float AimPitchDeg = float.NaN;
         /// Whether a shot is being lined up right now: the player is in a state the game
         /// releases a disc from (ReadyToThrow, RunupOngoing). AngleLines draw while it is true
-        /// and go away the moment the disc is thrown, until the next lie.
+        /// and go away the moment the disc is thrown, until the next lie. It is also what says
+        /// whether AimPitchDeg is a live aim or the aim of the disc that flew.
         internal static bool LiningUp;
         /// The direction the aim holder points, in world space, unit length - the azimuth the
         /// disc throws along as well as its pitch. NaN components when no player is in the scene.
         /// AngleLines draws the level twin of this and the tilt of it; the throw flies along it.
+        /// It follows the same rule as AimPitchDeg: live while lining up, the released direction
+        /// while a disc is away.
         internal static Vector3 AimDirWorld = new Vector3(float.NaN, float.NaN, float.NaN);
+        /// The aim the disc just released was pointed along, as the game itself passed it to
+        /// PlayerBehaviour.ThrowDisc - the vector the Throw's direction was built from, before
+        /// the hole's own tilt was turned onto it. Recorded by the ThrowDisc hook and taken by
+        /// LaunchTuner, which runs when the throwing sequence finishes: the aim holder is not a
+        /// record of an aim, because the game turns it over the throw and re-points it for the
+        /// next lie, so the base has to come from this record and not from a read. NaN when
+        /// nothing has been released.
+        internal static Vector3 ReleaseAimDirWorld = new Vector3(float.NaN, float.NaN, float.NaN);
+        internal static float ReleaseAimPitchDeg = float.NaN;
+        /// Time.unscaledTime of that record: the throwing sequence is a fraction of a second, so
+        /// a record older than ReleaseAimValidSec belongs to a disc that is already gone.
+        internal static float ReleaseAimAt = -1f;
+        private const float ReleaseAimValidSec = 5f;
+
+        /// <summary>
+        /// Note the direction the game released a disc along, called from the
+        /// PlayerBehaviour.ThrowDisc hook with the vector the game itself handed over. A vector
+        /// with no length is not an aim and is not recorded.
+        /// </summary>
+        internal static void RecordReleaseAim(Vector3 dir)
+        {
+            if (float.IsNaN(dir.x) || float.IsNaN(dir.y) || float.IsNaN(dir.z)) return;
+            if (dir.sqrMagnitude < 1e-8f) return;
+            ReleaseAimDirWorld = dir;
+            ReleaseAimPitchDeg = (float)AngleProjection.ElevationDeg(dir.x, dir.y, dir.z);
+            ReleaseAimAt = Time.unscaledTime;
+        }
+
+        /// <summary>
+        /// The aim of the disc just released, read without taking the record: the panel shows it
+        /// while the disc is in the air, so the aim on the screen is the aim on the disc. False
+        /// when no release stands behind it, or one too old to be the disc in front of us.
+        /// </summary>
+        internal static bool PeekReleaseAim(out float pitchDeg, out Vector3 dir)
+        {
+            pitchDeg = ReleaseAimPitchDeg;
+            dir = ReleaseAimDirWorld;
+            if (float.IsNaN(pitchDeg)) return false;
+            return Time.unscaledTime - ReleaseAimAt <= ReleaseAimValidSec;
+        }
+
+        /// <summary>
+        /// The aim of the disc about to be thrown, or false when no release stands behind it -
+        /// a disc thrown before this hook was in place, or one left to the game's own release a
+        /// few seconds ago. Taken once and cleared with it: the record describes one disc, not
+        /// every disc after it.
+        /// </summary>
+        internal static bool TakeReleaseAim(out float pitchDeg, out Vector3 dir)
+        {
+            var taken = PeekReleaseAim(out pitchDeg, out dir);
+            ReleaseAimPitchDeg = float.NaN;
+            ReleaseAimDirWorld = new Vector3(float.NaN, float.NaN, float.NaN);
+            return taken;
+        }
         /// What the game adds by itself on this hole (the PlayerDrive's launchAngleModifier). NaN when not measured yet.
         internal static float CourseModDeg = float.NaN;
         /// The elevation the game built into the throw before the mod touched it.
@@ -327,14 +388,19 @@ namespace TechDiscInput
         }
 
         /// <summary>
-        /// The aim the player is holding right now, from the game's own aim holder, and whether
-        /// they are holding it for a shot. The pitch is the elevation of the holder's forward -
-        /// the direction the game passes to ThrowDisc - read with the same
+        /// The aim the player is holding for the shot being lined up, from the game's own aim
+        /// holder, and whether they are holding it for a shot. The pitch is the elevation of the
+        /// holder's forward - the direction the game passes to ThrowDisc - read with the same
         /// AngleProjection.ElevationDeg the launch line reads the thrown vector with, so the
         /// aim's angle and the thrown angle are in the one convention: up positive, down
         /// negative, 0 level. The game's own GetAimUpAngle is the aim holder's local euler x,
         /// which Unity tilts downward for a positive value, so reading it directly would say a
         /// downhill aim is a positive angle - and LaunchTuner would tilt the disc upward for it.
+        /// This transform is only ever read, never written: the game recomputes its rotation from
+        /// its own aim state as a throw runs (measured: a pitch written into it is gone by the
+        /// release), so a pitch given to it is not an aim the disc is thrown with, and a pitch
+        /// read from it after the release is not the aim of the throw that flew. What stands
+        /// through a throw and the flight after it is the aim taken from the release record.
         /// </summary>
         private static void LiveAim()
         {
@@ -364,6 +430,22 @@ namespace TechDiscInput
                     return;
                 }
                 var fwd = holder.forward;
+                // Read only while a shot is being lined up. After the release this transform is
+                // not anybody's aim: the game turns it through the throw and, for the next lie,
+                // points it at the basket plus Vector3.down * 0.15f (PlayerBehaviour.MoveToLie),
+                // a pitch of about -8.5 degrees at any distance. A read taken there is the number
+                // a person sees jump at the moment of the throw, so the aim of the disc that flew
+                // stands instead: the release record while it stands, and after it what LaunchTuner
+                // wrote on the disc.
+                if (!LaunchState.LiningUp)
+                {
+                    if (LaunchState.PeekReleaseAim(out var releasedPitch, out var releasedDir))
+                    {
+                        LaunchState.AimPitchDeg = releasedPitch;
+                        LaunchState.AimDirWorld = releasedDir;
+                    }
+                    return;
+                }
                 LaunchState.AimDirWorld = fwd;
                 LaunchState.AimPitchDeg = (float)AngleProjection.ElevationDeg(fwd.x, fwd.y, fwd.z);
             }

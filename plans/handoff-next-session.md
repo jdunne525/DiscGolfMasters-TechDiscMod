@@ -472,6 +472,58 @@ and every later `F9` hold logs `swing emitted: … player power 0.00` and
 `after the call: … isThrown=True` with no `launch:` line. That is the game waiting, not the
 change failing - read the screenshot before blaming the code.
 
+## Since this file was written: the launch angle is added to the aim the disc was released with
+
+Task `qkacBS4yE8Fd`, 2026-11-28. Asked for: something strange at the moment of the throw - the
+aim angle looks like it changes suddenly and the disc leaves on a very negative launch angle
+instead of where it should.
+
+* **The base the angle was added to was a reading, not the throw.** `LaunchTuner.Prefix` runs when
+  the game finishes the throwing sequence and calls `DiscBehaviour.Throw`, a few frames after the
+  disc left the hand, and Add mode puts `LaunchState.AimPitchDeg` under the disc. That value used
+  to be the aim holder's pitch from whichever frame `StatusHud.LiveAim` last ran. The holder is
+  the game's own transform, driven from the game's aim state, turned over the throw and then
+  pointed at the basket for the next lie (`PlayerBehaviour.MoveToLie`: `aimHolder.forward =
+  basket.CenterChains.position + Vector3.down * 0.15f - aimHolder.position`, about -8.5 degrees at
+  any distance). So the pitch in the box at the moment of the throw was wherever the player is
+  standing pointed - downhill on a fairway lie - and the whole of that went under the disc.
+* **A throw's aim is recorded where the game states it.** The `PlayerBehaviour.ThrowDisc` hook
+  notes the `throwingDirection` argument it is handed - the vector the `Throw` was built from,
+  before the hole's tilt is turned onto it - as `LaunchState.ReleaseAimDirWorld` /
+  `ReleaseAimPitchDeg` (`RecordReleaseAim`, stamped with `Time.unscaledTime`, valid 5 s: a
+  sequence that finishes in a fraction of a second, so an older record is a disc already gone).
+  `LaunchTuner.Prefix` takes that record once, at the top of the prefix and before anything
+  decides whether the mod touches this disc, so a record belongs to the disc leaving now and never
+  to one that comes later. No record - a disc the game threw without a `ThrowDisc` call - leaves
+  the aim in hand as the base, and no player in the scene leaves the elevation the game built.
+* **The holder is read and never written, and only while a shot is being lined up.** `LiveAim`
+  reads it while `LaunchState.LiningUp` is true; otherwise the aim of the disc that flew stands -
+  the release record while it is fresh, then what `LaunchTuner` wrote onto the disc. A scratch key
+  that wrote a pitch into the holder was tried and dropped: held at **+15°** the game still
+  released along **+0.2°**, and the read taken on the `Throw` prefix still said +15
+  (`aim diag: base=+0.2 read-now=+15.0 game-elev=+5.1`). The mod cannot hold an aim the game did
+  not aim with, so there is no such switch.
+* **What that looks like on screen**: the box's `aim` is the aim this disc left with for as long
+  as it is in the air, so it does not jump to a lie's pitch mid-throw, and `+ tech` sums against
+  the number the disc actually carries.
+
+**Checked**: plugin builds with 0 warnings; `tools\panel-test.cmd` `122 passed, 0 failed`; GUI
+selftest `51 passed`; reader `32 passed`; `Harmony patches applied: 6` unchanged.
+
+**Seen in play** on the shipped build, Canon Park 1, `_sandbox\run-release-aim.sh` (scratch:
+source IN GAME CONTROLS with the harness key, `Launch.LaunchAngleDeg = 9.2`, Add mode, course tilt
+dropped): the tee released along aim -0.1 and left at `elev->9.1 (game -0.1 + tech 9.2)`; the next
+lie released along aim -2.5 and left at `elev->6.7 (game -2.5 + tech 9.2)`, landing 218.3 ft with
+`drift: 3.0 ft right of the aim line, 218.1 ft along it`. Mid-flight the box reads
+`angle  aim -2.5 + tech +9.2 = +6.7` - the aim of the disc in the air, not the pitch of the next
+lie. `_sandbox\run-armed.sh` (scratch: the stub API, a throw with `launchAngle 14.0` arriving on
+the hole with `AutoThrow` on) gave `hook: PlayerBehaviour.ThrowDisc dir=(0.02, 0.01, -1.00)
+aim=+0.4` then `launch override: nose->-2.0 hyzer->-6.5 elev->14.4 (game 0.4 + tech 14.0), course
+tilt 5.0 dropped mph->48.2 rpm->905.4 [source: techdisc throw 1799999001]`, landed 185.3 ft; the
+swing after it, with nothing armed, was left to the game - no `launch override:` line, its own
+`elev=3.1` off aim -1.9 with the hole's 5 degrees, 200.7 ft. So the armed path, the game's own
+path and the numbers beside the angle all still do what they did.
+
 ## Prompt for the next session
 
 ```
@@ -600,6 +652,19 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
   degrees above the horizontal, read with `AngleProjection.ElevationDeg` off the direction the
   disc flies along. A positive `Throw` elevation throws above the level direction, measured:
   an armed `+2.3` drew its dash 35 px above the 0-degree dash and threw `elev=2.1`.
+* **The aim holder is the game's, not a record of an aim.** `PlayerBehaviour.GetAimHolder().forward`
+  is rewritten from the game's own aim state as a throw runs and re-pointed for the next lie -
+  `PlayerBehaviour.MoveToLie` sets `aimHolder.forward = basket.CenterChains.position +
+  Vector3.down * 0.15f - aimHolder.position`, a pitch of about -8.5 degrees at any distance -
+  so a pitch written into it is gone by the release (measured: a pitch held on it at **+15°**
+  still left the game releasing along **-0.2°**, and a read taken at the `DiscBehaviour.Throw`
+  prefix still said **+15.0**: `aim diag: base=-0.2 read-now=+15.0 game-elev=+4.8`, 15 degrees
+  of aim belonging to nothing), and a read taken after a release is the lie's pitch rather than
+  a shot's. The only trustworthy aim is the `throwingDirection` argument the game hands to
+  `PlayerBehaviour.ThrowDisc`: it is the vector the `Throw` is built from, and read back with
+  `AngleProjection.ElevationDeg` it accounts for the elevation the game put in - the hole's tilt
+  is exactly the difference (release aim +0.4 with `course tilt 5.0` logged; a hand throw nobody
+  wrote left along aim -1.9 at `elev=3.1`). Nothing in the plugin writes the holder.
 * **The gameplay scene exposes no `Button`s.** `F12` on a hole logs `scene 'Canon_Park':
   0 buttons`, so a lie-to-lie or out-of-bounds dialog cannot be pressed with the UI driver
   (`ui-index.py` answers -1) and scripted throws stall while it is up.

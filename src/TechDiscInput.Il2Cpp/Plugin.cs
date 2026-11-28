@@ -293,6 +293,11 @@ namespace TechDiscInput
                         $"the box on the left prints the game's angle, the Tech Disc's and the sum, " +
                         $"and {(_showAngleLines.Value ? "a dash at the crosshairs marks 0 degrees" : "the 0-degree dash is off (Debug.ShowAngleLines)")}");
             Log.LogInfo(WritesAtLaunch());
+            Log.LogInfo("the base the launch angle is added to is the aim the game released the " +
+                        "disc along, recorded at the release (PlayerBehaviour.ThrowDisc): the game " +
+                        "re-points the aim holder around a throw and at the basket for the next " +
+                        "lie, so a base read from that transform as the disc leaves the hand is the " +
+                        "aim of wherever the player is standing then, not of the throw that flew");
             Log.LogInfo("a swing the game is putting with takes only a putt's numbers: a drive's " +
                         "numbers are never written onto a putt, whatever the throw source is");
         }
@@ -391,7 +396,13 @@ namespace TechDiscInput
             [HarmonyPatch(typeof(PlayerBehaviour), nameof(PlayerBehaviour.ThrowDisc))]
             internal static void ThrowDiscPostfix(UnityEngine.Vector3 throwingDirection, float noseAngle, float hyzerAngle, ThrowPenalty throwPenalty)
             {
-                Log.LogInfo($"hook: PlayerBehaviour.ThrowDisc dir={throwingDirection} nose={noseAngle:0.00} hyzer={hyzerAngle:0.00} " +
+                // The aim this disc is on its way with, recorded here and read back at
+                // DiscBehaviour.Throw: this is the moment the game decided where the disc goes,
+                // and the only moment that a throw's aim can be read from the game's own vector.
+                LaunchState.RecordReleaseAim(throwingDirection);
+                Log.LogInfo($"hook: PlayerBehaviour.ThrowDisc dir={throwingDirection} " +
+                            $"aim={StatusHud.Deg((float)AngleProjection.ElevationDeg(throwingDirection.x, throwingDirection.y, throwingDirection.z))} " +
+                            $"nose={noseAngle:0.00} hyzer={hyzerAngle:0.00} " +
                             $"lineDeviation={throwPenalty.lineAimdeviationPercentage:0.00} runupDeviation={throwPenalty.runupDeviationPercentage:0.00}");
             }
 
@@ -473,6 +484,29 @@ namespace TechDiscInput
             internal static void Prefix(Throw t)
             {
                 if (t == null) return;
+
+                // The aim this disc was released along, recorded when the game called
+                // PlayerBehaviour.ThrowDisc: that call is the moment the game decides where the
+                // disc goes, and the vector it hands over is the one the Throw was built from.
+                // Taken here, before anything decides whether the mod touches this disc, so a
+                // record describes the disc leaving now and never a disc that comes after it.
+                // The aim holder is not such a record - the game drives that transform from its
+                // own aim state, so a pitch put into it is gone by the release (measured on the
+                // shipped build: held at +15 degrees, the game still released along +0.2 degrees),
+                // and once the disc is gone the game turns the holder to the next lie, where its
+                // pitch is the basket's rather than a shot's. A read taken there is the number a
+                // person sees jump at the moment of the throw, and Add mode puts whatever base it
+                // is given under the disc - so the base is this record, not a read.
+                float releaseAim;
+                UnityEngine.Vector3 releaseDir;
+                var hasRelease = LaunchState.TakeReleaseAim(out releaseAim, out releaseDir);
+                if (hasRelease)
+                {
+                    // The box and the dash say the aim this disc left with, for as long as it is
+                    // in the air, so the number on the screen is the number on the disc.
+                    LaunchState.AimPitchDeg = releaseAim;
+                    LaunchState.AimDirWorld = releaseDir;
+                }
 
                 var techOn = _techOn != null && _techOn.Value;
                 var harness = _harnessLaunch != null && _harnessLaunch.Value;
@@ -557,7 +591,12 @@ namespace TechDiscInput
                 // holder's local euler x, which runs the other way round; StatusHud.LiveAim
                 // reads the pitch off the direction the disc flies along instead.)
                 var gameElev = ElevationDeg(t);
-                var aim = LaunchState.AimPitchDeg;
+                // The base the Tech Disc's angle is added to is that release aim when the record
+                // stands behind this disc. With none - a disc the game threw on its own, with no
+                // PlayerBehaviour.ThrowDisc call to record - the aim in hand stands, and when no
+                // player is in the scene there is no aim at all, so the elevation the game built
+                // into this direction stands (the NaN path below).
+                var aim = hasRelease ? releaseAim : LaunchState.AimPitchDeg;
                 var courseMod = float.IsNaN(aim) ? float.NaN : gameElev - aim;
                 LaunchState.GameElevDeg = gameElev;
                 LaunchState.CourseModDeg = courseMod;
