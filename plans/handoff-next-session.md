@@ -630,6 +630,62 @@ The pale `0°` dash measured x 944-975 on rows 538-541 of the 1920x1080 window i
   window must be foreground for injected keys — `_sandbox\fg.ps1` before every key. `_sandbox\game-full`
   runs directly only because it carries `steam_appid.txt`.
 
+## Since this file was written: no throw-source switch, the launch angle back in the box, and the nose sign
+
+Asked 2026-11-28 (task `HTKQ9ukOIQk5`): take away the ability to disable the Tech Disc
+controls, put the launch angle back in the side pane (it "shows briefly after the throw and
+then disappears"), drop the `thrown (auto release)` line, put the side step's keys where
+`ctrl+f12 …` was, and find out why a flat-ground throw with `nose 9.2, launch 7.1` went 102 ft
+where Tech Disc's physics say 213 ft.
+
+**The throw source is no longer a switch.** Gone: `TechDisc.Enabled`, `Ctrl+F12`,
+`Debug.LaunchOverrideInGameControls`, `StatusHud.TechOn`/`HarnessLaunch`, the grey
+`GAME CONTROLS` title, the link's `link off` state, `TechDiscThrowState.NotWrittenSource`,
+`ModTasks.SourceOnAsync`/`SourceOffAsync` and `tools\mod.cmd techdisc-on|techdisc-off`. The
+box's title is `TECH DISC` and the link runs from the moment the plugin loads — what stops it
+asking anything is a missing play token. `LaunchOverride.Writes(overrideEnabled, putting,
+armedIsPutt)` is now the whole write rule, and *nothing armed means nothing written*: with no
+Tech Disc throw and `Launch.Enabled` off, the game's own swing throws, which is what a mouse
+throw and a putt need. `tools\mod.cmd disable` is the way to play with no mod at all, and
+`play-normal` now also drops the two keys the plugin stopped reading; `status` names them as
+stale when an old file still holds them. The control panel's group became "What the mod does in
+game" with `AutoThrow`, `ShowStatusHud` and `InvertNose`, and the source line says there is no
+switch.
+
+**The pane lost a line, and that is why the launch angle came back.** `PanelBlock` was seven
+lines — id and age on one, `armed`/`thrown` on another, five inputs — and with the angle line
+and the side step line above it that is nine body lines on a rect that holds eight. A Unity
+`Text` clips to its rect and does not scroll, so the ninth line was never drawn, and the ninth
+line was always `launch`. That is the whole of "shows briefly then disappears". The state is now
+folded onto the id line (`armed  <id>  <age> ago` / `thrown  <id>  <age> ago`; the
+`auto release` / `you release` bracket only ever named `TechDisc.AutoThrow`, which the log and
+the panel both say), the block is six lines, and the launch line carries its own base:
+`launch +7.1°  + aim 0.0° = +7.1°`, `(the whole angle)` in `Replace`, `(aim unread)` with no
+player in the scene. The note under the box is `z left  x right  backspace to the lie`.
+Checked with `tools\panel-test.cmd` (`== 132 passed, 0 failed ==`) and in play on Canon Park 1
+with one throw's numbers through the stub: the eight body lines occupy rows 452..635 of the
+1920x1080 window, the launch line 606..635, the rect ends at 656, the note's glyphs are at
+665..678 — nothing is drawn past the rect.
+
+**The nose angle was the short flight, and the game's positive is nose-DOWN.**
+`DiscBehaviour.Throw` does `transform.localEulerAngles.x += t.initialNoseAngle`, and Unity tilts
+a transform downward for a positive X, so Tech Disc's nose-up positive is the game's nose-down
+positive. `TechDisc.InvertNose` (new, default **true**) negates it; the panel shows both numbers,
+`nose +9.2° -> -9.2°`. Same tee, same disc, same `mph=53.1 rpm=973.6 hyzer=1.1 elev=7.1`,
+`noseAngle 9.2`, differing only in that switch (`_sandbox\run-nose.sh`):
+`InvertNose = false` → `nose=9.2`, **102.3 ft in 2.8 s** (the skim the person described, against
+Tech Disc's 213 ft); `InvertNose = true` → `nose=-9.2`, **218.4 ft in 8.7 s**. The launch angle
+was not at fault: both runs logged `elev->7.1 (game -0.0 + tech 7.1)`. A nose-down release
+presents a negative angle of attack, and `DiscFlightBehaviour.AngleOfAttack()` is what feeds
+`flightCurves.GetCl`/`GetCd`, which is where the lift was lost.
+
+**Handed back on `play-normal` + `enable`** (mod loads on the person's install, config at the
+play defaults, token untouched): rebuild 0 warnings / 0 errors, `Harmony patches applied: 6`,
+`THROW SOURCE: TECH DISC … it is always the Tech Disc`, `TechDisc link: listening from launch`,
+GUI `--selftest` `== 51 passed, 0 failed ==`. The two measurements above were taken on
+`_sandbox\game-full`; the install itself is ON, so the next launch from Steam has the box, the
+dashes and the nose fix.
+
 ## Prompt for the next session
 
 ```

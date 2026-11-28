@@ -56,8 +56,10 @@ namespace TechDiscModGui
 
         // ---- ini / plugin config -------------------------------------------------------
 
-        // BepInEx writes the plugin's config with Enabled in [Launch] and in [TechDisc]: the
-        // panel must not read the launch override's switch as the throw source.
+        // BepInEx writes the plugin's config with Enabled in [Launch] and - in a file an older
+        // plugin left behind - in [TechDisc]: a reader that ignores sections would read the
+        // launch override's switch as the throw source's key, which is the mistake this scoping
+        // is here to prevent.
         private static void IniSectionScoping()
         {
             var text = "[Launch]\nEnabled = false\n\n[TechDisc]\nEnabled = true\n";
@@ -196,8 +198,8 @@ namespace TechDiscModGui
             Check("no game is said plainly", st.Banner().StartsWith("No Disc Golf Masters install found"));
             var off = new ModState { HasGame = true, Installed = true, DoorstopEnabled = "false" };
             Check("installed but off says the game is untouched", off.Banner().StartsWith("MOD IS OFF"));
-            var on = new ModState { HasGame = true, Installed = true, DoorstopEnabled = "true", ThrowSourceEnabled = "true" };
-            Check("on says what throws", on.Banner().Contains("TECH DISC") && on.ModOn && on.SourceIsTechDisc);
+            var on = new ModState { HasGame = true, Installed = true, DoorstopEnabled = "true" };
+            Check("on says what throws", on.Banner().Contains("TECH DISC") && on.ModOn);
             var notInstalled = new ModState { HasGame = true };
             Check("nothing installed is said plainly", notInstalled.Banner().StartsWith("NOT INSTALLED"));
         }

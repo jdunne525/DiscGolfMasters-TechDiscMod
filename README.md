@@ -41,7 +41,7 @@ how each of those was measured — is in
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id |
 | `src/TechDiscModGui/`, `tools/mod-gui.cmd` | The switches in a window instead of a prompt |
 | `src/TechDiscPanelCheck/`, `tools/panel-test.cmd` | The on-screen throw stats checked without the game |
-| `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `techdisc-on`, `techdisc-off`, `play-normal`, `status` |
+| `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `play-normal`, `status` |
 | `tools/techdisc-token.ps1`, `tools/techdisc-token.cmd` | Where the play token lives, when it expires, and how to change it (the token is never printed) |
 | `tools/reader.cmd` | The command-line reader without typing the `dotnet run` line |
 | `tools/techdisc-stub.py`, `tools/techdisc-reader-test.sh` | A local stand-in for the API's contract, and the checks that run the reader against it |
@@ -70,22 +70,25 @@ tools\mod.cmd disable     :: the game launches untouched; the files stay, ready 
 tools\mod.cmd uninstall   :: or remove the two files entirely
 ```
 
-`tools\mod.cmd status` answers "what is where, and which of the two is throwing next time I
-launch?" — the game folder, whether BepInEx will load, which plugin dll and when it was
-built, where the log is, whether a play token is present, and the throw source at launch. It
-also lists any play change the plugin's config file still holds — a launch override left on,
-a drive's numbers in a `Launch.*` key, the menu driver allowed — because BepInEx saves that
-file and a test run's values survive it.
+`tools\mod.cmd status` answers "what is where, and what the next launch does?" — the game
+folder, whether BepInEx will load, which plugin dll and when it was built, where the log is,
+whether a play token is present, and what is armed at launch. The throw source is the same
+answer every time: with the plugin loaded the Tech Disc throws, and there is no switch for
+it. It also lists any play change the plugin's config file still holds — a launch override
+left on, a drive's numbers in a `Launch.*` key, the menu driver allowed, a `TechDisc.Enabled`
+key an older plugin wrote — because BepInEx saves that file and a test run's values survive it.
 
-### Playing with the mouse or gamepad
+### Playing without the mod writing on your throw
 
-`tools\mod.cmd techdisc-off` (or `Ctrl+F12` in play) leaves the mod loaded but throws come
-from the game's own controls, and then **the mod writes nothing on a throw**: your swing,
-and the game's own speed, spin, hyzer, nose and angle, whatever the config file holds. A
-putt is the game's own throw in either source — a drive's numbers are never put on a putt
-swing, so putting cannot be made to fly like a drive. `tools\mod.cmd play-normal` puts the
-plugin's config file back to that play state in one command (`tools/normal-play.cfg` is the
-file it copies), and the play token is deliberately not in it.
+There is no throw-source switch to turn off: the Tech Disc is the source whenever the plugin
+loads, and a throw that arrives from your account puts its numbers on the next disc. What
+leaves a throw to the game is the absence of anything armed — **nothing armed means nothing
+written**: with no Tech Disc throw and `Launch.Enabled` off, your swing gives the disc the
+game's own speed, spin, hyzer, nose and angle, whatever the config file holds. A putt is the
+game's own throw whatever is armed — a drive's numbers are never put on a putt swing, so
+putting cannot be made to fly like a drive. `tools\mod.cmd play-normal` puts the plugin's
+config file back to that play state in one command (`tools/normal-play.cfg` is the file it
+copies), and the play token is deliberately not in it.
 
 What the game ships is `tools\mod.cmd disable`: BepInEx does not load at all.
 
@@ -127,7 +130,7 @@ One window, five groups, no tabs:
 |---|---|
 | Where it is | the game folder and its backend, the deploy folder, the plugin dll and when it was built, the mod's config file, the log — each said as present or missing, never assumed |
 | The mod's switch | `Install`, `Turn ON`, `Turn OFF`, `Uninstall`, `Rebuild plugin`, `Refresh`, and starting the game directly or through Steam |
-| Throw source | Tech Disc or the game's own controls, plus `TechDisc.AutoThrow` and `Debug.ShowStatusHud` |
+| What the mod does in game | `TechDisc.AutoThrow`, `Debug.ShowStatusHud` and `TechDisc.InvertNose`. The throw source has no switch: the Tech Disc throws whenever the mod loads, and the line says so |
 | Tech Disc API key | paste a Play token, save it, see its length/fingerprint/expiry, remove it, and "Check it works" against the API the game will call |
 | What happened | the output of whatever just ran, and the tail of `LogOutput.log` |
 
@@ -147,21 +150,22 @@ panel is built and why it reads and writes the plugin's own token store, are in
 
 ## What is on screen while you play
 
-* **Which source is throwing**, in a box against the left edge of the screen while a hole is
-  loaded: `TECH DISC` in green or `GAME CONTROLS` in grey, the link's state on one line under
-  it, the release angle under that, and under those the Tech Disc throw the mod has
-  registered — a label and a number per input, big enough to read at a glance.
-  At the bottom of the box, in small type, the key that changes that answer: `ctrl+f12 to
-  enable techdisc` while the game's own controls throw, `ctrl+f12 to disable techdisc` while
-  a Tech Disc throw does. `Debug.ShowStatusHud = false` hides the box; every throw's log line
-  names its source whatever the box does.
+* **The Tech Disc's side of the throw**, in a box against the left edge of the screen while a
+  hole is loaded: `TECH DISC` in green, the link's state on one line under it, the release
+  angle under that, where the side step left you, and under those the Tech Disc throw the mod
+  has registered — a label and a number per input, big enough to read at a glance, the launch
+  angle among them with the aim it is added to and the angle that comes out of the two.
+  At the bottom of the box, in small type, the keys of the side step: `z left  x right
+  backspace to the lie`. `Debug.ShowStatusHud = false` hides the box; every throw's log line
+  says what wrote it whatever the box does.
 * **Two dashes at the crosshairs** while a shot is being lined up: a pale one at the 0-degree
   direction, and a green one at the angle the disc would leave at when a Tech Disc launch
   angle is armed. Each is about 22 px wide with its label beside it, not a line across the
   view, and it is drawn only while a shot is being lined up — a menu, a lie-to-lie dialog and
   a disc already in flight carry no dash. `Debug.ShowAngleLines = false` draws nothing on the view.
-* **Nothing written on a throw** when the source is the game's own controls: your swing, and
-  the game's own speed, spin, hyzer, nose and angle, whatever the config file holds.
+* **Nothing written on a throw** while nothing is armed: your swing, and the game's own speed,
+  spin, hyzer, nose and angle, whatever the config file holds. The box says `not armed — …`
+  with the reason when a throw arrived and was not put on a disc.
 
 The box and the dashes are drawn by the mod, so a screen showing **neither** is a screen the
 mod is not in: `tools\mod.cmd status` answers whether BepInEx will load at the next launch, and
@@ -176,7 +180,7 @@ adds up, and how each of those marks is checked are in
 
 ## Playing a round with Tech Disc
 
-With `TechDisc.Enabled` on and the token stored, a round plays like this: you throw your
+With the mod loaded and the token stored, a round plays like this: you throw your
 Tech Disc, the mod reads that throw from the API within a second or two, and the disc in
 the game releases with your speed, spin, hyzer, nose angle and launch angle
 (`TechDisc.AutoThrow`, on by default). Turn `AutoThrow` off if you would rather release
@@ -184,11 +188,14 @@ with the game's own controls and only borrow the numbers. A throw only releases 
 game is ready to throw and no disc is in flight — a throw that lands while you are walking
 to the next lie arms the numbers and says so instead of firing into a menu.
 
-`TechDisc.Enabled` (off by default, and `tools\mod.cmd enable` turns it on) makes the
-plugin read this account's throws from `https://api.techdisc.com` and put their
-`speedMph`, `spinRpm`, `hyzerAngle`, `noseAngle` and `launchAngle` on the launch override;
-`ApplyThrowToLaunch` is what lets it write. What the API gives, and how a throw is known to
-be new, is [plans/techdisc-api-v2.md](plans/techdisc-api-v2.md).
+The plugin reads this account's throws from `https://api.techdisc.com` and puts their
+`speedMph`, `spinRpm`, `hyzerAngle`, `noseAngle` and `launchAngle` on the launch override as
+soon as it loads — there is no `TechDisc.Enabled` to turn that on, and nothing else asks;
+`ApplyThrowToLaunch` is what lets it write. The nose angle goes in with its sign flipped
+(`TechDisc.InvertNose`, on by default): Tech Disc gives nose-up as positive, while the game's
+nose field tilts the nose *down* for a positive value, so a reported nose-up throw written as
+it came pitched into its own climb and flew far short of what it measured. What the API gives,
+and how a throw is known to be new, is [plans/techdisc-api-v2.md](plans/techdisc-api-v2.md).
 
 ## The Tech Disc play token
 
@@ -250,8 +257,8 @@ demo: `tools\build-deploy.ps1`. `tools\install-mod.ps1` and `tools\uninstall-mod
 game folder at the mod — two files added, nothing removed — and `tools\mod.cmd` is the same
 thing as the on/off switch described above.
 
-The commands in full, the harness keys in play (`F9`, `F10`, `F12`, `Ctrl+F12`, each carrying
-a tap and a hold action), the scripted end-to-end run `tools/drive-to-hole.sh`, and the
+The commands in full, the harness keys in play (`F9`, `F10`, `F12`, each carrying a tap and a
+hold action), the scripted end-to-end run `tools/drive-to-hole.sh`, and the
 gotchas around menu driving, the proxy cache, and the EA build's modification dialog are in
 [plans/techdisc-implementation.md](plans/techdisc-implementation.md), "Build and run against
 the shipped game (IL2CPP)" and "Build and run the proof-of-concept (Mono demo)".

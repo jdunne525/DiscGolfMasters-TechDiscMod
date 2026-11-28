@@ -3,23 +3,23 @@
 #
 #   tools\mod.cmd status              what is installed where, and whether it is on
 #   tools\mod.cmd install             put the mod's two files in the game folder (off)
-#   tools\mod.cmd enable              inject on the next launch, with the Tech Disc as the
-#                                     throw source (a running game is unaffected)
+#   tools\mod.cmd enable              inject on the next launch (a running game is unaffected)
 #   tools\mod.cmd disable             stop injecting: the game launches exactly as Valve
 #                                     shipped it, and the mod's files stay put
 #   tools\mod.cmd uninstall           delete those two files again (nothing else is deleted)
-#   tools\mod.cmd techdisc-off        mod stays in, but throws come from the game's controls
-#   tools\mod.cmd techdisc-on         and back to the Tech Disc, without relaunching twice
 #   tools\mod.cmd play-normal         the plugin's config back to the game's own play: the
-#                                     source off, the launch override off, the harness keys
-#                                     off. What a test run left in the file goes with it.
+#                                     launch override off, the harness keys off. What a test run
+#                                     left in the file goes with it.
 #
-# Two switches, in the order they matter:
-#   1. doorstop_config.ini in the game folder: does BepInEx load at all?  enable/disable.
-#   2. TechDisc.Enabled in the plugin's config: which source throws?        techdisc-on/off,
-#      or Ctrl+F12 in game - BepInEx saves that key, so the choice you make in game is what
-#      the next launch starts with.
-# While BepInEx is not loaded nothing of the mod runs, whatever those two keys say.
+# One switch, in the game folder:
+#   doorstop_config.ini - does BepInEx load at all?  enable/disable.
+# While BepInEx is not loaded nothing of the mod runs. There is no second switch: the Tech
+# Disc is the throw source whenever the plugin is loaded, and there is no key and no config
+# key that hands the throw back to the game's own controls - tools\mod.cmd disable takes the
+# plugin out, which is the game exactly as shipped. What the plugin's config still decides is
+# which numbers go onto which disc (Launch.Enabled and the Launch.* values, and the TechDisc
+# keys), and LaunchOverride.Writes is the rule that says whether a throw is written at all:
+# nothing armed - no Tech Disc throw and Launch.Enabled off - and the game's own swing throws.
 #
 # Enabling and disabling is a one-line change in the game folder's doorstop_config.ini:
 # `enabled = true` hands the process to BepInEx, `enabled = false` leaves it alone. That
@@ -40,7 +40,7 @@
 #   powershell -File tools\mod.ps1 -Action enable -Build
 
 param(
-    [ValidateSet('status', 'install', 'uninstall', 'enable', 'disable', 'techdisc-on', 'techdisc-off', 'play-normal')]
+    [ValidateSet('status', 'install', 'uninstall', 'enable', 'disable', 'play-normal')]
     [string]$Action = 'status',
     [string]$GameDir = '',
     [string]$RepoDir = (Split-Path -Parent $PSScriptRoot),
@@ -99,36 +99,22 @@ function Set-Enabled([string]$on) {
 # the one key we want is enough - BepInEx fills in the rest with the plugin's defaults.
 $pluginCfg = Join-Path $DeployDir 'BepInEx\config\com.techdisc.input.cfg'
 
-function TechDisc-ConfigState {
-    if (-not (Test-Path $pluginCfg)) { return $null }
-    $t = Get-Content $pluginCfg -Raw
-    if ($t -match '(?ms)\[TechDisc\].*?^\s*Enabled\s*=\s*(\w+)') { return $Matches[1].ToLower() }
-    return $null
-}
-
-function Set-TechDiscConfig([string]$on) {
-    if (-not (Test-Path $pluginCfg)) {
-        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $pluginCfg) | Out-Null
-        Set-Content -Path $pluginCfg -Value "[TechDisc]`r`nEnabled = $on`r`n" -Encoding ASCII
-        return
-    }
-    $t = Get-Content $pluginCfg -Raw
-    if ($t -match '(?ms)\[TechDisc\].*?^\s*Enabled\s*=\s*\w+') {
-        $t = [regex]::Replace($t, '(?ms)(\[TechDisc\].*?^\s*Enabled\s*=\s*)\w+', "`$1$on")
-    } else {
-        $t += "`r`n[TechDisc]`r`nEnabled = $on`r`n"
-    }
-    Set-Content -Path $pluginCfg -Value $t -Encoding ASCII
-}
-
 # What the plugin's config holds for the launch override and the harness keys. BepInEx saves
 # the file when something changes in game, so a test run can leave the override on, a drive's
 # numbers in the value keys and the menu driver allowed - all three are play changes, and the
-# person who only wants to play should be able to see and undo that in one line.
+# person who only wants to play should be able to see and undo that in one line. Keys the
+# plugin no longer reads are named too: they say nothing, and leaving them in the file makes
+# it look like there is a switch behind them.
 function Plugin-Config-Notes {
     if (-not (Test-Path $pluginCfg)) { return @() }
     $t = Get-Content $pluginCfg -Raw
     $notes = @()
+    if ($t -match '(?ms)\[TechDisc\].*?^\s*Enabled\s*=\s*(\w+)') {
+        $notes += "TechDisc.Enabled = $($Matches[1]) is a key the plugin no longer reads: the Tech Disc is the throw source. tools\mod.cmd play-normal writes the file without it"
+    }
+    if ($t -match '(?ms)\[Debug\].*?^\s*LaunchOverrideInGameControls\s*=\s*(\w+)') {
+        $notes += "Debug.LaunchOverrideInGameControls = $($Matches[1]) is a key the plugin no longer reads: there is no harness exception to the write rule"
+    }
     if ($t -match '(?ms)\[Launch\].*?^\s*Enabled\s*=\s*(\w+)') {
         if ($Matches[1] -eq 'true') { $notes += 'Launch.Enabled is ON (the launch override is armed at launch)' }
     }
@@ -144,9 +130,6 @@ function Plugin-Config-Notes {
     }
     if ($t -match '(?ms)\[Debug\].*?^\s*EnableUIDriver\s*=\s*(\w+)') {
         if ($Matches[1] -eq 'true') { $notes += "Debug.EnableUIDriver is ON (F12 drives the game's menus: a harness feature)" }
-    }
-    if ($t -match '(?ms)\[Debug\].*?^\s*LaunchOverrideInGameControls\s*=\s*(\w+)') {
-        if ($Matches[1] -eq 'true') { $notes += "Debug.LaunchOverrideInGameControls is ON (the override applies with the source on the game's controls)" }
     }
     if ($t -match '(?ms)\[TechDisc\].*?^\s*BaseUrl\s*=\s*([^\r\n]+)') {
         if ($Matches[1].Trim() -ne 'https://api.techdisc.com') {
@@ -196,12 +179,15 @@ switch ($Action) {
             throw "the deploy folder $DeployDir has no BepInEx - the mod cannot load from it. Re-run tools\build-deploy-il2cpp.ps1."
         }
         Set-Enabled 'true'
-        Set-TechDiscConfig 'true'
         Write-Host "MOD IS ON for the next launch of $GameDir"
-        Write-Host "  throw source at launch: TECH DISC (Ctrl+F12 in game switches to the game's own controls, and back)"
+        Write-Host '  the Tech Disc is the throw source: a throw on your Tech Disc puts its numbers'
+        Write-Host '  on the next disc and releases it (TechDisc.AutoThrow, on by default).'
         Write-Host "  the EA build shows a 'game modification identified' dialog on launch: press Enter."
         Write-Host "  Online play is not available while the mod is on; solo and offline rounds are."
-        Write-Host "  In game, the box on the left edge says GAME CONTROLS (grey) or TECH DISC (green)."
+        Write-Host "  In game, the box on the left edge is the link's state and the throw's numbers,"
+        Write-Host "  with the side step's keys (Z, X, Backspace) on its last line."
+        Write-Host "  Nothing is written while nothing is armed: with no Tech Disc throw and Launch.Enabled"
+        Write-Host "  off, the game's own swing gives every throw its speed, spin, hyzer, nose and angle."
         Write-Host "  Turn it off again with tools\mod.cmd disable (the game then starts as shipped)."
     }
 
@@ -212,24 +198,6 @@ switch ($Action) {
         Write-Host "  Bring it back with tools\mod.cmd enable."
     }
 
-    'techdisc-on' {
-        Set-TechDiscConfig 'true'
-        Write-Host 'throw source: TECH DISC, from the next launch. A throw you make on your Tech Disc releases the disc in the game.'
-        Write-Host '  needs the mod enabled: tools\mod.cmd status says whether it is.'
-    }
-
-    'techdisc-off' {
-        Set-TechDiscConfig 'false'
-        Write-Host "throw source: IN GAME CONTROLS, from the next launch. $(if ((Enabled-State) -eq 'true') { 'The mod is still loaded (its status panel still shows on screen): tools\mod.cmd disable takes it out.' } else { 'The mod is not loaded anyway.' })"
-        Write-Host '  Ctrl+F12 in game switches back to the Tech Disc.'
-        $notes = Plugin-Config-Notes
-        if ($notes.Count -gt 0) {
-            Write-Host '  the plugin config still holds play changes a test run left behind:'
-            foreach ($n in $notes) { Write-Host "    - $n" }
-            Write-Host "  tools\mod.cmd play-normal puts that file back to the game's own play."
-        }
-    }
-
     'play-normal' {
         $template = Join-Path $PSScriptRoot 'normal-play.cfg'
         if (-not (Test-Path $template)) { throw "no normal-play template at $template" }
@@ -238,12 +206,13 @@ switch ($Action) {
         }
         Copy-Item -Path $template -Destination $pluginCfg -Force
         Write-Host "the plugin's config is the normal-play one: $pluginCfg"
-        Write-Host '  throw source IN GAME CONTROLS, the launch override off, every Launch value unset,'
-        Write-Host '  the menu driver and the other harness keys off, the API at its real address.'
-        Write-Host "  a putt swing takes only a putt's numbers, whatever those keys say."
-        Write-Host "  $(if ((Enabled-State) -eq 'true') { 'The mod is still loaded, so its status box shows on the left edge of the screen (it says GAME CONTROLS). tools\mod.cmd disable takes the mod out altogether, and the game then starts exactly as shipped.' } else { 'The mod is not loaded: the game starts exactly as shipped.' })"
+        Write-Host '  the launch override off, every Launch value unset, the menu driver and the'
+        Write-Host '  other harness keys off, the API at its real address. Keys the plugin no longer'
+        Write-Host '  reads - TechDisc.Enabled, Debug.LaunchOverrideInGameControls - go with the file,'
+        Write-Host '  which is replaced whole.'
+        Write-Host "  a swing the game is putting with takes only a putt's numbers, whatever those keys say."
+        Write-Host "  $(if ((Enabled-State) -eq 'true') { 'The mod is still loaded, so a Tech Disc throw still throws the disc and its box shows on the left edge: tools\mod.cmd disable takes the mod out altogether, and the game then starts exactly as shipped.' } else { 'The mod is not loaded: the game starts exactly as shipped.' })"
         Write-Host "  The play token is untouched: it lives with the game's own data, not in this file."
-        Write-Host '  tools\mod.cmd techdisc-on brings the Tech Disc source back.'
         $notes = Plugin-Config-Notes
         if ($notes.Count -gt 0) { Write-Host '  still holding something:'; foreach ($n in $notes) { Write-Host "    - $n" } }
     }
@@ -266,12 +235,17 @@ switch ($Action) {
             Write-Host 'installed: no (no winhttp.dll + doorstop_config.ini of ours in the game folder)'
         }
         Write-Host "log:    $log $(if (Test-Path $log) { '' } else { '(none yet)' })"
-        $t = TechDisc-ConfigState
-        Write-Host "throw source at the next launch: $(if ($t -eq 'true') { 'TECH DISC' } elseif ($t -eq 'false') { 'IN GAME CONTROLS' } else { 'IN GAME CONTROLS (no config file yet - the plugin writes its defaults on the first launch)' })$(if ((Enabled-State) -ne 'true') { ', and the mod is not loaded at all' } else { '' })"
-        Write-Host "  tools\mod.cmd techdisc-on | techdisc-off changes it, or Ctrl+F12 in game"
+        Write-Host 'throw source: TECH DISC whenever the plugin is loaded - there is no switch for it,'
+        Write-Host '  and no key that presses one. tools\mod.cmd disable takes the plugin out.'
+        if ((Enabled-State) -ne 'true') {
+            Write-Host '  the mod is not loaded, so nothing is read and nothing is written.'
+        } else {
+            $armedAtLaunch = (Test-Path $pluginCfg) -and ((Get-Content $pluginCfg -Raw) -match '(?ms)\[Launch\].*?^\s*Enabled\s*=\s*true')
+            Write-Host "  what is armed at the next launch: $(if ($armedAtLaunch) { "Launch.Enabled is on, so the config's values go onto every throw" } else { "nothing: the game's own swing throws until a Tech Disc throw arrives" })"
+        }
         $notes = Plugin-Config-Notes
         if ($notes.Count -gt 0) {
-            Write-Host '  the plugin config holds play changes beyond that switch:'
+            Write-Host '  the plugin config holds play changes beyond that:'
             foreach ($n in $notes) { Write-Host "    - $n" }
             Write-Host "  tools\mod.cmd play-normal puts that file back to the game's own play"
         }

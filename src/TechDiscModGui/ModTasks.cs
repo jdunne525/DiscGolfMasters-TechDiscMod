@@ -86,12 +86,6 @@ namespace TechDiscModGui
         public static Task<RunResult> UninstallAsync(string toolsDir, string gameDir, IProgress<string> onLine, CancellationToken ct) =>
             RunToolAsync(toolsDir, "mod.ps1", WithGameDir(new[] { "-Action", "uninstall" }, gameDir), onLine, ct);
 
-        public static Task<RunResult> SourceOnAsync(string toolsDir, string gameDir, IProgress<string> onLine, CancellationToken ct) =>
-            RunToolAsync(toolsDir, "mod.ps1", WithGameDir(new[] { "-Action", "techdisc-on" }, gameDir), onLine, ct);
-
-        public static Task<RunResult> SourceOffAsync(string toolsDir, string gameDir, IProgress<string> onLine, CancellationToken ct) =>
-            RunToolAsync(toolsDir, "mod.ps1", WithGameDir(new[] { "-Action", "techdisc-off" }, gameDir), onLine, ct);
-
         /// <summary>
         /// Rebuild the plugin and stage it. Which build script depends on the game's
         /// scripting backend, the same way install-mod.ps1 decides, and the game folder is

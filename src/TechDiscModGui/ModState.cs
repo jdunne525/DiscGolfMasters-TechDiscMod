@@ -6,7 +6,9 @@
 //   which game, which backend, where BepInEx and the plugin dll are,
 //   are the two files in the game folder (installed),
 //   will BepInEx load at the next launch (doorstop enabled),
-//   which source throws at the next launch (TechDisc.Enabled in the plugin's config),
+//   the throw source - the Tech Disc, whenever the mod loads: there is no key for it, so
+//   what this class reads instead is whether the config still holds the key the plugin no
+//   longer reads, and the two switches a player does flip (auto-release, the panel),
 //   is there a play token, how big it is, when it dies - never what it says.
 
 using System;
@@ -51,9 +53,12 @@ namespace TechDiscModGui
 
         /// "true", "false", or null when the ini has no enabled line.
         public string DoorstopEnabled;
-        /// The value of TechDisc.Enabled in the plugin's config, or null with no config file.
-        public string ThrowSourceEnabled;
+        /// The value of TechDisc.Enabled in the plugin's config, or null when there is none.
+        /// The plugin no longer reads that key - the Tech Disc is the throw source, with nothing
+        /// to switch - so a config a previous run left behind holds it and says nothing.
+        public string StaleSourceKey;
         public bool AutoThrow;
+        public bool InvertNose;
         public bool ShowStatusHud;
 
         public DateTime PluginBuiltUtc;
@@ -146,10 +151,11 @@ namespace TechDiscModGui
             {
                 try { cfgText = File.ReadAllText(s.ConfigPath); } catch (Exception) { cfgText = null; }
             }
-            s.ThrowSourceEnabled = cfgText == null ? null : IniFile.Read(cfgText, "TechDisc", "Enabled");
+            s.StaleSourceKey = cfgText == null ? null : IniFile.Read(cfgText, "TechDisc", "Enabled");
             // the plugin's own defaults, so an absent config file still shows the truth about
             // the next launch rather than an empty box
             s.AutoThrow = cfgText == null || !IsFalse(IniFile.Read(cfgText, "TechDisc", "AutoThrow"));
+            s.InvertNose = cfgText == null || !IsFalse(IniFile.Read(cfgText, "TechDisc", "InvertNose"));
             s.ShowStatusHud = cfgText == null || !IsFalse(IniFile.Read(cfgText, "Debug", "ShowStatusHud"));
             s.BaseUrl = cfgText == null ? TechDiscClient.DefaultBaseUrl : NonEmpty(IniFile.Read(cfgText, "TechDisc", "BaseUrl"), TechDiscClient.DefaultBaseUrl);
 
@@ -189,7 +195,6 @@ namespace TechDiscModGui
         }
 
         public bool ModOn => string.Equals(DoorstopEnabled, "true", StringComparison.OrdinalIgnoreCase);
-        public bool SourceIsTechDisc => string.Equals(ThrowSourceEnabled, "true", StringComparison.OrdinalIgnoreCase);
         public bool TokenPresent => TokenSource == "env" || TokenSource == "file";
         public bool TokenExpiresSoon => TokenExpiryKnown && (TokenExpiryUtc - DateTime.UtcNow).TotalDays < 7;
 
@@ -199,8 +204,8 @@ namespace TechDiscModGui
             if (!HasGame) return "No Disc Golf Masters install found. Pick the game folder.";
             if (!Installed) return "NOT INSTALLED - the game folder holds none of the mod's files.";
             if (ModOn)
-                return "MOD IS ON - BepInEx loads at the next launch. Throw source: " +
-                       (SourceIsTechDisc ? "TECH DISC" : "IN GAME CONTROLS") + ".";
+                return "MOD IS ON - BepInEx loads at the next launch, and the throw source is TECH DISC: " +
+                       "a throw on your Tech Disc releases the disc in the game.";
             return "MOD IS OFF - the game starts exactly as shipped. The mod's files are in place, ready to re-enable.";
         }
 
@@ -227,11 +232,9 @@ namespace TechDiscModGui
                         : "not installed: no winhttp.dll + doorstop_config.ini of ours"));
             }
             Line("mod switch", ModOn ? "ON for the next launch" : (Installed ? "OFF (files present, game untouched)" : "not installed"));
-            Line("throw source", SourceIsTechDisc
-                ? "TECH DISC"
-                : (ThrowSourceEnabled == null
-                    ? "IN GAME CONTROLS (no plugin config file yet - the plugin writes its defaults on the first launch)"
-                    : "IN GAME CONTROLS") + (ModOn ? "" : ", and the mod is not loaded at all"));
+            Line("throw source", "TECH DISC whenever the mod loads - there is no switch for it"
+                + (ModOn ? "" : ", and the mod is not loaded at all")
+                + (StaleSourceKey == null ? "" : $"  (the config still holds a TechDisc.Enabled = {StaleSourceKey} key that the plugin no longer reads; tools\\mod.cmd play-normal writes the file without it)"));
             Line("auto-release", s_AutoThrow());
             Line("status panel", ShowStatusHud ? "shown in game" : "hidden (Debug.ShowStatusHud = false)");
             Line("config", s0(ConfigPath, "(none)") + (ConfigPresent ? "" : "  (none yet)"));

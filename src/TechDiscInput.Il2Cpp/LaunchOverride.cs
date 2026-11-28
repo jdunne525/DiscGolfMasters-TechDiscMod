@@ -3,10 +3,12 @@
 // Two rules live here, both of them the answer to "I'm playing with the mouse and the disc
 // flew like a drive when I was putting":
 //
-//   * the throw source decides. With TechDisc.Enabled off - the box on the left says GAME
-//     CONTROLS - the person is throwing with the mouse or gamepad and the game's own launch
-//     state stands, whatever the config file holds. A stale config from a test run cannot
-//     change a throw someone is making by hand;
+//   * nothing armed means nothing written. The values live here only while something put
+//     them on the override - a Tech Disc throw the link brought back, or Launch.Enabled with
+//     the config file's values - and with neither armed the game's own launch state stands.
+//     There is no switch for the throw source: the Tech Disc is the source, and the way to
+//     play with nothing written is to have nothing armed (or to take the plugin out with
+//     tools\mod.cmd disable);
 //   * a swing the game is putting with takes only a putt's numbers. A putt's speed comes
 //     from the distance to the basket, and the four numbers a Tech Disc drive reports
 //     describe a drive, so they are never written onto one; a Tech Disc putt keeps its own
@@ -15,8 +17,8 @@
 // The numbers a Tech Disc throw brought are held here, in memory, for the one disc that
 // flies with them. They are deliberately NOT the Launch.* config entries: BepInEx saves
 // those to com.techdisc.input.cfg, so writing a throw onto them left that throw's speed in
-// the file - the next session, with the source back on IN GAME CONTROLS, threw every disc
-// at the last Tech Disc throw's speed. That is what this class exists to stop.
+// the file, and the next session threw every disc at it - including every putt. That is
+// what this class exists to stop.
 //
 // No Unity or BepInEx type appears in this file on purpose: src\TechDiscPanelCheck compiles
 // it and checks both rules without the game (tools\panel-test.cmd).
@@ -55,8 +57,7 @@ namespace TechDiscInput
             Armed = true;
         }
 
-        /// Drop what is armed: the throw flew, the source was switched back to the game's
-        /// controls, a putt took the disc, or the link stopped.
+        /// Drop what is armed: the throw flew, a putt took the disc, or the link stopped.
         internal static void Clear()
         {
             Armed = false;
@@ -71,22 +72,16 @@ namespace TechDiscInput
         /// <summary>
         /// Does the mod write on this throw?
         /// </summary>
-        /// <param name="techSourceOn">TechDisc.Enabled - the throw source is TECH DISC.</param>
-        /// <param name="harnessAllowed">Debug.LaunchOverrideInGameControls - the calibration
-        /// runs that measure the four values with the link off. Off by default, so a person
-        /// playing with the game's own controls never has the mod writing on their throw.</param>
-        /// <param name="overrideEnabled">Launch.Enabled, the config master switch or the F10 hold.</param>
+        /// <param name="overrideEnabled">Launch.Enabled, the config master switch or the F10
+        /// hold. It is the only way the config file's values reach a disc.</param>
         /// <param name="putting">The swing the game is putting with.</param>
         /// <param name="armedIsPutt">The throw the Tech Disc reported is itself a putt, so
         /// those numbers are the putt's own and the swing may take them.</param>
-        internal static bool Writes(bool techSourceOn, bool harnessAllowed, bool overrideEnabled,
-                                    bool putting, bool armedIsPutt)
+        internal static bool Writes(bool overrideEnabled, bool putting, bool armedIsPutt)
         {
-            if (!(techSourceOn || harnessAllowed)) return false;
+            // Nothing armed - no Tech Disc throw, and Launch.Enabled off - is the game's own
+            // throw, whatever the Launch.* keys hold.
             if (!(overrideEnabled || Armed)) return false;
-            // A Launch.Enabled a test run left switched on must not reach a throw made with
-            // the game's own controls: only the harness key lets the config through then.
-            if (!techSourceOn && overrideEnabled && !harnessAllowed) return false;
             if (putting && !armedIsPutt) return false;
             return true;
         }

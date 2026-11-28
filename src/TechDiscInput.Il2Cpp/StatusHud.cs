@@ -1,5 +1,5 @@
-// The on-screen status panel: which throw source is in use, what the TechDisc link is doing
-// right now, and the Tech Disc throw's numbers as plain labels and numbers.
+// The on-screen status panel: what the TechDisc link is doing right now, and the Tech Disc
+// throw's numbers as plain labels and numbers.
 //
 // It is a narrow box against the LEFT edge of the screen, centred vertically. The bottom-left
 // corner belongs to the game - the "hold to replay" prompt and the course sign are there, and
@@ -9,8 +9,6 @@
 //
 // Four things, all visible in the game rather than only in the log:
 //
-//   * which source is throwing - TECH DISC or GAME CONTROLS - named, in a colour, so there is
-//     no guessing whether the mod is driving the throw or not;
 //   * what the link is doing, in one line: listening to which address, a throw detected, an
 //     attempt too slow to be a throw, no play token, a request failing. This is the line that
 //     answers "is it hearing my Tech Disc at all";
@@ -20,11 +18,10 @@
 //     what the mod does not take from it, is said in a word rather than left blank. Which disc
 //     the game is holding is not on this box at all: the disc is the hole's, and the launch
 //     log line names it when it matters;
-//   * and at the bottom, in the smallest type on the box, the key that changes the answer above:
-//     `ctrl+f12 to enable techdisc` while the game's own controls throw, `ctrl+f12 to disable
-//     techdisc` while a Tech Disc throw does. It is written as what that press would do from
-//     where you stand now, so the box that names the source also says how to switch it - the
-//     one line here that offers an action rather than reporting a state.
+//   * the side step: where you stand relative to the lie, on its own line above the numbers;
+//   * and at the bottom, in the smallest type on the box, the keys of that step:
+//     `z left  x right  backspace to the lie`. It is the one line here that offers an action
+//     rather than reporting a state - the others are readings.
 //
 // The launch-angle gauge this panel used to carry is gone. It was 240 px tall, it sat beside
 // the game's own gauge, and the three numbers on the angle line say the same thing in one line.
@@ -36,6 +33,9 @@
 //
 // The throw-stats lines themselves are written by TechDiscThrowState.PanelBlock, which is
 // where the API-value-to-game-value mapping lives and where tools\panel-test.cmd checks them.
+// The block and the two lines above it are eight lines at most, which is what the body rect
+// holds; a ninth line is drawn past the rect and cut off, and the line that used to be cut off
+// was the launch angle.
 //
 // It is UGUI (Canvas + Text + RawImage) built from code, because the game has no HUD slot
 // a mod can fill and injected mouse input cannot reach its own UI. The legacy Text needs a
@@ -157,12 +157,7 @@ namespace TechDiscInput
     public class StatusHud : MonoBehaviour
     {
         // Handed to the HUD by TechDiscInputPlugin.Load. It reads them; it never writes.
-        internal static ConfigEntry<bool> TechOn;
         internal static ConfigEntry<bool> LaunchOn;
-        /// Debug.LaunchOverrideInGameControls: the harness's permission to write while the
-        /// source is IN GAME CONTROLS. It only moves what the angle line may say is armed; with
-        /// it off and the source on the game's controls, nothing is armed and nothing is written.
-        internal static ConfigEntry<bool> HarnessLaunch;
         internal static ConfigEntry<bool> ShowHud;
         internal static ConfigEntry<float> TechLaunchDeg;
         internal static ConfigEntry<bool> KeepCourseAngle;
@@ -172,9 +167,10 @@ namespace TechDiscInput
         // bottom-left prompt and of its throw gauge at the middle of the screen. The throw's
         // numbers are the reason it is this size: they are the thing a person reads off the
         // screen mid-throw, so they are set at a size that reads at arm's length rather than at
-        // 12 px. The box is sized for the longest block it can hold - the angle line, the side
-        // step line and the throw's seven lines - because a Text clips to its rect rather than
-        // growing, and the key note below that block is its own line at the status font.
+        // 12 px. The box is sized for the longest body it can hold - the angle line, the side
+        // step line and the throw's six lines, eight lines at the body font's 23 px pitch -
+        // because a Text clips to its rect rather than growing, and the key note below that
+        // block is its own line at the status font.
         private const float PanelX = 16f;                 // from the left edge of the screen
         private const float PanelW = 430f;
         private const float PanelH = 305f;
@@ -196,14 +192,13 @@ namespace TechDiscInput
         private const float TitleY = Pad;
         private const float StatusY = TitleY + TitleH + 1f;
         private const float BodyY = StatusY + StatusH + 4f;
-        // 8 px under the body's rect: the longest body the box holds is nine lines - the angle
-        // line, the side step line and the throw's seven - and this build's font puts a 20 px
-        // line on a 23 px pitch (measured on a screenshot: two body lines 23 rows apart), so the
-        // ninth line reaches a few rows past its rect and the note begins clear of it.
+        // 8 px under the body's rect: the longest body the box holds is eight lines - the angle
+        // line, the side step line and the throw's six - and this build's font puts a 20 px line
+        // on a 23 px pitch (measured on a screenshot: two body lines 23 rows apart), so eight
+        // lines end well inside the rect and the note begins clear of them.
         private const float HintY = BodyY + BodyH + 8f;
-        // The note is dimmer than the readings above it, and one colour rather than two: the
-        // source already has its colour in the title, and a note that changed colour with the
-        // source would read as another state rather than as something you can press.
+        // The note is dimmer than the readings above it: it is a reminder of a key, not another
+        // reading to take off the box.
         private static readonly Color HintColor = new Color(0.68f, 0.74f, 0.8f);
 
         private static GameObject _root;
@@ -230,7 +225,7 @@ namespace TechDiscInput
         private void Update()
         {
             var title = Title();
-            var hint = SourceHint();
+            var hint = SidestepHint();
             LiveAim();
 
             // Only while a hole is actually loaded. What the panel says only matters when a
@@ -246,14 +241,12 @@ namespace TechDiscInput
                 if (_title != null)
                 {
                     _title.text = title;
-                    // The colour is the answer to "is the mod driving the throw" at a glance,
-                    // so it follows the source the same way the IMGUI drawing does.
                     _title.color = TitleColor();
                 }
             }
 
-            // The note names the press that would change the source, so it moves with the
-            // source and with nothing else: read on every frame, written only when it differs.
+            // The note names the keys of the side step; it moves with nothing, so it is read
+            // on every frame and written only when it differs from what is on screen.
             if (hint != _lastHint)
             {
                 _lastHint = hint;
@@ -280,45 +273,26 @@ namespace TechDiscInput
 
         // ---- what is shown --------------------------------------------------------------
 
-        /// <summary>The source line: named, in a colour, before anything else.</summary>
-        private static string Title()
-        {
-            var on = TechOn != null && TechOn.Value;
-            return on ? "TECH DISC" : "GAME CONTROLS";
-        }
+        /// <summary>The box's name: the Tech Disc throws, which is all it can be now that there
+        /// is no other source to name. It says the plugin is in the game and listening.</summary>
+        private static string Title() => "TECH DISC";
 
-        /// <summary>Green while a Tech Disc throw drives the disc, grey for the game's own.</summary>
-        private static Color TitleColor() =>
-            (TechOn != null && TechOn.Value) ? new Color(0.2f, 1f, 0.45f) : new Color(0.85f, 0.85f, 0.85f);
+        /// <summary>Green, the colour of a Tech Disc throw. There is no grey state to draw: a
+        /// game with the plugin taken out has no box on it at all.</summary>
+        private static Color TitleColor() => new Color(0.2f, 1f, 0.45f);
 
         /// <summary>
-        /// The one line of connection and state: what the link is doing, said briefly. With
-        /// the source on the game's controls the link is not what throws, and the line says so
-        /// rather than printing an address nobody is throwing through.
+        /// The one line of connection and state: what the link is doing, said briefly.
         /// </summary>
-        private static string Status()
-        {
-            var on = TechOn != null && TechOn.Value;
-            if (!on) return "the mod writes nothing: your swing is the throw";
-            return TechDiscLink.HudStatus();
-        }
+        private static string Status() => TechDiscLink.HudStatus();
 
         /// <summary>
-        /// The one line that offers an action rather than a reading: the key that switches the
-        /// throw source, said as what it does from where the source is now. With a Tech Disc
-        /// throw driving the disc the press turns it off and the game's own controls take the
-        /// throw back; with the game's controls driving it the press turns the Tech Disc on.
-        /// Ctrl+F12 is the only way to switch mid-round - the config file is read at launch and
-        /// a running game rewrites it on exit - so the box that names the source has to say what
-        /// presses it. Same words either way but for the one verb, because a note that says
-        /// "toggle" does not say what the next press does.
+        /// The one line that offers an action rather than a reading: the side step's keys. The
+        /// step moves the lie you throw from and has no control of the game's own to point at -
+        /// the line above the numbers says where you ended up, this says what presses it. It is
+        /// the one line on this box with nothing else on screen for it.
         /// </summary>
-        private static string SourceHint()
-        {
-            return (TechOn != null && TechOn.Value)
-                ? "ctrl+f12 to disable techdisc"
-                : "ctrl+f12 to enable techdisc";
-        }
+        private static string SidestepHint() => "z left  x right  backspace to the lie";
 
         private static bool AddMode() =>
             LaunchMode == null || !LaunchMode.Value.Trim().StartsWith("Replace", StringComparison.OrdinalIgnoreCase);
@@ -342,11 +316,8 @@ namespace TechDiscInput
             var step = SideStep.HudLine;
             if (!string.IsNullOrEmpty(step)) sb.Append('\n').Append(step);
 
-            if (TechOn != null && TechOn.Value)
-            {
-                var stats = Stats();
-                if (!string.IsNullOrEmpty(stats)) sb.Append('\n').Append(stats);
-            }
+            var stats = Stats();
+            if (!string.IsNullOrEmpty(stats)) sb.Append('\n').Append(stats);
             return sb.ToString();
         }
 
@@ -390,16 +361,17 @@ namespace TechDiscInput
         /// </summary>
         private static string Stats()
         {
-            if (TechOn == null || !TechOn.Value) return "";
-
             var age = TechDiscThrowState.HasTime && ServerClock.HasAnchor
                 ? TechDiscLink.AgeText(Math.Round(ServerClock.AgeSec(TechDiscThrowState.ThrowTimeMs)))
                 : null;
 
+            // The launch line carries the aim its angle is added to, which is the same base the
+            // angle line above prints; Replace mode says so instead.
             return TechDiscThrowState.PanelBlock(
-                TechDiscLink.AutoThrow != null && TechDiscLink.AutoThrow.Value,
                 age,
-                LaunchState.ThrownThrowId != null && LaunchState.ThrownThrowId == TechDiscThrowState.ThrowId);
+                LaunchState.ThrownThrowId != null && LaunchState.ThrownThrowId == TechDiscThrowState.ThrowId,
+                !AddMode(),
+                GameBaseDeg());
         }
 
         /// <summary>
@@ -407,6 +379,8 @@ namespace TechDiscInput
         /// in the up-positive convention (a downhill aim is negative, because that is what the
         /// disc leaves at), and 0 = level because the hole's own tilt is dropped unless
         /// KeepCourseLaunchAngle asks for it. NaN when no player is in the scene, printed as "?".
+        /// It is also the number the launch line prints beside the throw's launch angle, and the
+        /// base the `0°` dash on the aiming view is measured from.
         /// </summary>
         private static float GameBaseDeg()
         {
@@ -421,17 +395,16 @@ namespace TechDiscInput
         /// The launch angle sitting on the override now: what a Tech Disc throw armed (in
         /// memory, for the disc that flies with it), or the config value a harness run set.
         /// NaN when nothing is armed - printed as "the game's own" rather than as 0, because
-        /// 0 is a real angle someone could throw. With the throw source on IN GAME CONTROLS
-        /// nothing is ever armed here, which is the panel saying the game throws its own angle.
+        /// 0 is a real angle someone could throw. Nothing is armed until a Tech Disc throw
+        /// arrives, or Launch.Enabled puts a config value on the override, which is the panel
+        /// saying the game throws its own angle.
         /// </summary>
         private static float ArmedTechDeg()
         {
-            var techOn = TechOn != null && TechOn.Value;
-            var harness = HarnessLaunch != null && HarnessLaunch.Value;
             var tuneOn = LaunchOn != null && LaunchOn.Value;
             // The two putt arguments are false: the angle line says what a throw would go to,
             // and whether the next swing is a putt is only known when the disc leaves.
-            if (!LaunchOverride.Writes(techOn, harness, tuneOn, false, false)) return float.NaN;
+            if (!LaunchOverride.Writes(tuneOn, false, false)) return float.NaN;
             var deg = LaunchOverride.Effective(LaunchOverride.LaunchAngle,
                                                tuneOn && TechLaunchDeg != null ? TechLaunchDeg.Value : LaunchOverride.Unset);
             return deg == LaunchOverride.Unset ? float.NaN : deg;
@@ -537,7 +510,7 @@ namespace TechDiscInput
                 _imguiStatus = ImGuiStyle(StatusFont);
                 _imguiBody = ImGuiStyle(BodyFont);
             }
-            var hint = SourceHint();
+            var hint = SidestepHint();
 
             var top = (UnityEngine.Screen.height - PanelH) / 2f;   // centred vertically, as the canvas box is
 
@@ -602,11 +575,11 @@ namespace TechDiscInput
                 _title = MakeText("title", font, TitleFont, TitleColor(), TitleY, TitleH);
                 _statusText = MakeText("link-status", font, StatusFont, new Color(0.75f, 0.8f, 0.85f), StatusY, StatusH);
                 _body = MakeText("numbers", font, BodyFont, Color.white, BodyY, BodyH);
-                _hint = MakeText("source-key-note", font, StatusFont, HintColor, HintY, HintH);
+                _hint = MakeText("sidestep-key-note", font, StatusFont, HintColor, HintY, HintH);
 
-                Log("status HUD built (UGUI text with the build's own font: source, link state, " +
-                    "release angle and the throw's numbers, at " + BodyFont + " px, with the " +
-                    "Ctrl+F12 note under them, in a box on the left edge)");
+                Log("status HUD built (UGUI text with the build's own font: the Tech Disc as the " +
+                    "source, the link's state, the release angle and the throw's numbers, at " +
+                    BodyFont + " px, with the side step's keys under them, in a box on the left edge)");
             }
             catch (Exception e)
             {

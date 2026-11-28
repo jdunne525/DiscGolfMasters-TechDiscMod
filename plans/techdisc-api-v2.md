@@ -45,13 +45,18 @@ So the four values the throw interface already takes — `Launch.SpeedMph`, `Lau
 `hyzerAngle`, `launchAngle`, and `noseAngle` maps to `Launch.NoseAngleDeg`. Nothing else
 has to be derived: they arrive as plain numbers in one response.
 
-Sign conventions are the first thing the manual test has to settle, so both are config
+Sign conventions are the first thing the manual test has to settle, so all three are config
 switches rather than assumptions: the API's `spinRpm` for a right-hand backspin throw is
 negative in its own example (`-1071.56`), while the game's `Throw.launchRPM` is positive
 (the game welds spin to speed at 20.3 RPM per mph, `Huckit.MPHtoRPM`). `TechDisc.InvertSpin`
 defaults to **false**, which writes the magnitude — positive, matching what the game
-produces on its own. `TechDisc.InvertHyzer` defaults to false too, because the game's
-hyzer input already takes the disc-angle sign.
+produces on its own. `TechDisc.InvertHyzer` defaults to false too, because a reported
+positive hyzer drifts an RHBH disc left in the game, which is a hyzer. `TechDisc.InvertNose`
+defaults to **true**, because the two nose conventions are mirror images: Tech Disc gives
+nose-up as positive, and the game's `Throw.initialNoseAngle` is added to the disc's world X
+euler (`transform.localEulerAngles.x += t.initialNoseAngle` in `DiscBehaviour.Throw`), which
+Unity turns *downward* for a positive value. Writing the reported number therefore threw a
+nose-up disc nose-down; the measurement is in "What has been run" below.
 
 ## Reading it
 
@@ -234,12 +239,10 @@ variable, then the file.
   throw log with the server's timestamp on it.
   **That switch is gone** (task `p1hA30CiE0P9`): reading the account's history into the game
   is how a past throw's speed ended up on a putt made with the mouse, and nothing in play
-  needs it. The same measurement is now made without a history read — take the throw's four
-  numbers from `tools\reader.cmd`, put them in the plugin config's `Launch.*` keys with
-  `Launch.Enabled = true` and `Debug.LaunchOverrideInGameControls = true` (the harness key
-  that lets the config apply while the throw source is IN GAME CONTROLS), and throw; or serve
-  the throw from `tools\techdisc-stub.py` on the shipping wait path, which is what the
-  current runs do.
+  needs it. The throw-source switch went with it, and `Debug.LaunchOverrideInGameControls`
+  with it: there is no `TechDisc.Enabled` any more, so the measurement is made by serving the
+  throw's four numbers from `tools\techdisc-stub.py` on the shipping wait path, which is what
+  the current runs do — `_sandbox\run-nose.sh` is one of them.
 * **A throw arriving while playing, released by itself**: with the stub serving the shipping
   wait path and `AutoThrow = true`, an arrival at `age 0.16 s` armed the override and
   released the disc with no key press — `launch: mph=58.3 rpm=1120.0 hyzer=10.0 nose=4.0
@@ -247,6 +250,18 @@ variable, then the file.
   (`_sandbox\run-mode.sh F-auto-throw`). The same run shows the guard's other side: an
   arrival while the player is not ready, or with a disc in flight, is armed and reported,
   not fired.
+* **The nose angle's sign, measured against the stub (2026-11-28, `_sandbox\run-nose.sh`).**
+  One throw's numbers served twice on the shipping wait path — `speedMph 53.1`, `spinRpm
+  973.6`, `hyzerAngle 1.1`, `noseAngle 9.2`, `launchAngle 7.1` — on Canon Park 1, same tee
+  (`start=(542.2, 41.4, 674.0)`), same disc (`Explorer`), same elevation (`elev=7.1`, course
+  tilt dropped), the only difference `TechDisc.InvertNose`:
+  - `InvertNose = false` — `launch: nose=9.2` — **`distance=31.2 m (102.3 ft)`, `duration=2.8 s`**,
+    which is the flight the person described as skimming the ground, against the 213 ft the
+    Tech Disc physics report for these numbers;
+  - `InvertNose = true` — `launch: nose=-9.2` — **`distance=66.6 m (218.4 ft)`, `duration=8.7 s`**.
+  So the game's positive nose is nose-DOWN and the reported value has to be negated; the panel
+  shows both numbers (`nose +9.2° -> -9.2°`) so the mapping is readable off the screen. The
+  launch angle itself was not the shortfall: both runs released along `elev=7.1`.
 * Still unmeasured, and only the person's own throwing can measure it: a throw made on the
   Tech Disc *during* a round, end to end from the real service. Everything it needs — the
   token, the wait, the recency rule, the release, the numbers on the launch state — has

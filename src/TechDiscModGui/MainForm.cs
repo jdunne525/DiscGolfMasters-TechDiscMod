@@ -2,8 +2,10 @@
 //
 //   Where it is        which game, which backend, where the plugin dll and the log are
 //   The mod's switch   install / on / off / uninstall / rebuild, and starting the game
-//   Throw source       Tech Disc or the game's own controls, plus the two switches a player
-//                      actually flips (auto-release, the on-screen panel)
+//   In game            the two switches a player actually flips (auto-release, the on-screen
+//                      panel) and the nose-angle sign. The throw source has no switch: the
+//                      Tech Disc throws whenever the mod loads, so this group says that and
+//                      offers what is left to choose
 //   Tech Disc API key  the play token: paste it, save it, see when it dies, check it works
 //   What happened      the output of whatever just ran, and the plugin log's tail
 //
@@ -48,8 +50,7 @@ namespace TechDiscModGui
         private TextBox _keyBox;
         private TextBox _logBox;
         private CheckBox _chkShowKey;
-        private RadioButton _radTech, _radGameControls;
-        private CheckBox _chkAutoThrow, _chkHud;
+        private CheckBox _chkAutoThrow, _chkHud, _chkInvertNose;
 
         public MainForm()
         {
@@ -85,7 +86,7 @@ namespace TechDiscModGui
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // the banner
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 240f));    // Where it is
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 158f));    // The mod's switch
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 148f));    // Throw source
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 148f));    // What the mod does in game
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 200f));    // Tech Disc API key
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));     // What happened
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // the status line
@@ -201,28 +202,8 @@ namespace TechDiscModGui
 
         private GroupBox BuildSource()
         {
-            var g = Group("Throw source, and what you see in game");
+            var g = Group("What the mod does in game");
             var t = TwoColumn();
-
-            _radTech = new RadioButton
-            {
-                AutoSize = true,
-                Text = "TECH DISC - a throw on your disc releases the disc in the game",
-                Margin = new Padding(0, 2, 20, 2),
-            };
-            _radGameControls = new RadioButton
-            {
-                AutoSize = true,
-                Text = "IN GAME CONTROLS - the mod is loaded but does not throw",
-                Margin = new Padding(0, 2, 0, 2),
-            };
-            _radTech.CheckedChanged += async (_, _) => { if (!_suppress && !_busy && _radTech.Checked) await SourceAsync(true); };
-            _radGameControls.CheckedChanged += async (_, _) => { if (!_suppress && !_busy && _radGameControls.Checked) await SourceAsync(false); };
-
-            var radios = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 2, 0, 2) };
-            radios.Controls.Add(_radTech);
-            radios.Controls.Add(_radGameControls);
-            Span(t, radios);
 
             _chkAutoThrow = new CheckBox
             {
@@ -238,10 +219,18 @@ namespace TechDiscModGui
             };
             _chkAutoThrow.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "AutoThrow", _chkAutoThrow.Checked); };
             _chkHud.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("Debug", "ShowStatusHud", _chkHud.Checked); };
+            _chkInvertNose = new CheckBox
+            {
+                AutoSize = true,
+                Text = "Negate the reported nose angle (TechDisc.InvertNose)",
+                Margin = new Padding(0, 4, 20, 4),
+            };
+            _chkInvertNose.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "InvertNose", _chkInvertNose.Checked); };
 
             var checks = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 2, 0, 2) };
             checks.Controls.Add(_chkAutoThrow);
             checks.Controls.Add(_chkHud);
+            checks.Controls.Add(_chkInvertNose);
             Span(t, checks);
 
             var note = new Label
@@ -250,8 +239,15 @@ namespace TechDiscModGui
                 MaximumSize = new Size(880, 0),
                 ForeColor = SystemColors.GrayText,
                 Margin = new Padding(0, 4, 0, 0),
-                Text = "Ctrl+F12 in game switches the source mid-round, and BepInEx saves that choice - what you last " +
-                       "chose in game is what the next launch starts with. These buttons write the same key.",
+                Text = "The Tech Disc is the throw source: there is no switch for it and no key that presses " +
+                       "one, because two sources were one switch too many. Turn OFF above takes the plugin " +
+                       "out, which is the game exactly as shipped. " +
+                       "The nose box is on by default because the Tech Disc gives nose-up as positive while " +
+                       "the game's nose field tilts the nose DOWN for a positive value: written as it came, " +
+                       "a nose-up throw pitched into its own climb and the flight fell short of what the " +
+                       "throw measured. " +
+                       "These boxes write the plugin's config file; a running game rewrites that file when " +
+                       "it exits, so change them while the game is closed.",
             };
             Span(t, note);
 
@@ -419,18 +415,19 @@ namespace TechDiscModGui
                 _lSwitch.Text = st.ModOn
                     ? "the mod loads at the next launch"
                     : st.Installed ? "OFF: the game starts exactly as shipped, the files stay in place" : "nothing installed";
-                _lSource.Text = (st.SourceIsTechDisc ? "TECH DISC" : "IN GAME CONTROLS") +
-                    (st.ThrowSourceEnabled == null ? " (no config file yet - the plugin writes its defaults on the first launch)" : "") +
+                _lSource.Text = "TECH DISC - a throw on your Tech Disc throws the disc" +
+                    (st.StaleSourceKey == null
+                        ? ""
+                        : $" (the config still holds a TechDisc.Enabled = {st.StaleSourceKey} key that the plugin no longer reads)") +
                     (st.ModOn ? "" : ", and the mod is not loaded at all");
                 _lConfig.Text = OrMissing(st.ConfigPath, st.ConfigPresent);
                 _lLog.Text = st.LogPresent
                     ? $"{st.LogPath}  ({st.LogBytes} bytes, {st.LogLastWriteUtc.ToLocalTime():yyyy-MM-dd HH:mm})"
                     : OrMissing(st.LogPath, false);
 
-                _radTech.Checked = st.SourceIsTechDisc;
-                _radGameControls.Checked = !st.SourceIsTechDisc;
                 _chkAutoThrow.Checked = st.AutoThrow;
                 _chkHud.Checked = st.ShowStatusHud;
+                _chkInvertNose.Checked = st.InvertNose;
 
                 _lKeyState.Text = st.TokenPresent
                     ? $"{st.TokenDescribe} from {st.TokenSource}" +
@@ -535,15 +532,6 @@ namespace TechDiscModGui
                 needsGameClosed: false);
         }
 
-        private async Task SourceAsync(bool techDisc)
-        {
-            await RunAsync(techDisc ? "throw source: TECH DISC" : "throw source: IN GAME CONTROLS",
-                (p, ct) => techDisc
-                    ? ModTasks.SourceOnAsync(_st.ToolsDir, _st.GameDir, p, ct)
-                    : ModTasks.SourceOffAsync(_st.ToolsDir, _st.GameDir, p, ct),
-                needsGameClosed: false);
-        }
-
         private async Task SetConfigAsync(string section, string key, bool value)
         {
             if (_suppress || _busy) return;
@@ -562,14 +550,14 @@ namespace TechDiscModGui
                 return;
             }
             Say($"{section}.{key} = {(value ? "true" : "false")} written to {path}" +
-                (_st.GameRunning ? "  - a running game rewrites its config when it exits, so change the source in game with Ctrl+F12" : "") +
+                (_st.GameRunning ? "  - a running game rewrites its config when it exits, so write it while the game is closed" : "") +
                 ". It takes effect on the next launch.");
         }
 
         private void Revert(ModState st)
         {
             _suppress = true;
-            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; }
+            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; }
             _suppress = false;
         }
 
@@ -643,7 +631,9 @@ namespace TechDiscModGui
                 : "started " + _st.GameExe);
             AppendLog("  The EA build shows a 'game modification identified' dialog: press Enter. Online play is off while");
             AppendLog("  the mod loads; solo and offline rounds are not.");
-            AppendLog("  In game a small box on the left edge says TECH DISC (green) or GAME CONTROLS (grey), with the link's state and the throw's numbers under it; Ctrl+F12 switches it.");
+            AppendLog("  In game a small box on the left edge says TECH DISC, with the link's state and the");
+            AppendLog("  throw's numbers under it - the launch angle with the aim it is added to - and the side");
+            AppendLog("  step's keys (Z, X, Backspace) on its last line.");
         }
 
         private async Task ChangeGameDirAsync()

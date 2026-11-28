@@ -67,19 +67,21 @@
 //                                                       per mph, Huckit.MPHtoRPM, so
 //                                                       a written speed re-welds it)
 //
-// Which source throws is one switch: TechDisc.Enabled (Ctrl+F12 in play). On, the disc
-// leaves with the Tech Disc's numbers - and with TechDisc.AutoThrow the arrival of a
-// throw releases it, so you throw your Tech Disc and the game throws the disc. Off, the
-// game's own controls rule and the mod writes nothing: LaunchOverride.Writes is the one
-// rule that says so, and it is the reason a config file a test run left behind cannot
-// change a throw someone is making by hand. Debug.LaunchOverrideInGameControls is the
-// harness's exception, for the calibration runs that measure the four values with the
-// link off. A swing the game is putting with takes only a putt's numbers in either state -
-// a drive's numbers cannot describe a 20-foot touch, and writing them was what made
-// putting broken. StatusHud names the source on screen and prints the release angle, and
-// AngleLines draws a horizontal line across the aiming view at the level direction of the aim -
-// the 0 degrees the crosshairs are offset from - so which source is in use, what angle the disc
-// will leave at, and how far that is from level are all visible in play.
+// The Tech Disc is the throw source, with nothing to switch: a throw that arrives from the
+// account puts its numbers on the next disc, and with TechDisc.AutoThrow (the default) the
+// arrival releases it - you throw your Tech Disc and the game throws the disc. There is no
+// key and no config key that turns this off, and no harness exception, because the two
+// sources were one switch too many: what remains are the rules that say which numbers go
+// onto which disc. LaunchOverride.Writes is the one rule that says whether a throw is
+// written at all, and nothing is written while nothing is armed - no Tech Disc throw and no
+// Launch.Enabled - so a disc thrown with no Tech Disc throw behind it still leaves with the
+// game's own speed, spin, hyzer, nose and angle. A swing the game is putting with takes only
+// a putt's numbers - a drive's numbers cannot describe a 20-foot touch, and writing them was
+// what made putting broken. tools\mod.cmd disable takes the whole plugin out, which is the
+// way to play the game exactly as shipped. StatusHud prints the release angle, and AngleLines
+// draws a horizontal line across the aiming view at the level direction of the aim - the 0
+// degrees the crosshairs are offset from - so what angle the disc will leave at, and how far
+// that is from level, are visible in play.
 //
 // The launch angle is added to the game's, not swapped for it: Launch.LaunchAngleMode =
 // Add puts the game's aim angle and the Tech Disc's launchAngle together, and the game's
@@ -152,8 +154,8 @@ namespace TechDiscInput
         internal static ConfigEntry<string> _scriptMethod;
         internal static ConfigEntry<bool> _skipLineVisuals;
 
-        // The TechDisc link. Its settings are here, its behaviour in TechDiscLink.cs.
-        internal static ConfigEntry<bool> _techOn;
+        // The TechDisc link. Its settings are here, its behaviour in TechDiscLink.cs. It is
+        // always listening: there is no switch for the throw source any more.
         internal static ConfigEntry<string> _techBaseUrl;
         internal static ConfigEntry<string> _techTokenFile;
         internal static ConfigEntry<bool> _techApplyToLaunch;
@@ -161,11 +163,11 @@ namespace TechDiscInput
         internal static ConfigEntry<float> _techTimeoutSec;
         internal static ConfigEntry<bool> _techInvertHyzer;
         internal static ConfigEntry<bool> _techInvertSpin;
+        internal static ConfigEntry<bool> _techInvertNose;
         internal static ConfigEntry<bool> _techDiscPresets;
         internal static ConfigEntry<bool> _techLogThrows;
         internal static ConfigEntry<string> _techThrowLog;
         internal static ConfigEntry<bool> _techAutoThrow;
-        internal static ConfigEntry<bool> _harnessLaunch;
 
         // The side step: Z and X move the player sideways off the line they are throwing
         // along, one press one step, gradually, and the player stays where the step landed.
@@ -187,9 +189,9 @@ namespace TechDiscInput
                 "Log every Vector2 the game receives as throw power input.");
 
             _tuneOn = Config.Bind("Launch", "Enabled", false,
-                "Override the launch state (spin, nose angle, wobble, speed) of every throw.");
+                "Override the launch state (spin, nose angle, wobble, speed) of every throw, with the values in this file rather than a Tech Disc throw's. Off by default: a throw then comes from the game's own swing unless a Tech Disc throw arms its numbers. tools\\mod.cmd play-normal puts this back off.");
             _noseDeg = Config.Bind("Launch", "NoseAngleDeg", float.MinValue,
-                "Nose angle in degrees (up = positive). float.MinValue = use the game's value.");
+                "Nose angle in degrees, in the game's own sign: positive tilts the nose DOWN (it is the disc's X euler, which Unity turns downward for a positive value). The Tech Disc reports nose-up as positive, so a Tech Disc throw's nose comes in negated - TechDisc.InvertNose. float.MinValue = use the game's value.");
             _spinRpm = Config.Bind("Launch", "SpinRpm", float.MinValue,
                 "Release spin in RPM. The game otherwise welds it to speed at ~20.3 RPM per mph.");
             _oatTorque = Config.Bind("Launch", "OffAxisTorque", float.MinValue,
@@ -223,8 +225,6 @@ namespace TechDiscInput
             // and puts their release numbers on the interface above. Off by default, so a
             // normal play session makes no requests. The play token is NOT a config key - it
             // is a file in the game's own data folder, rotated with tools\techdisc-token.ps1.
-            _techOn = Config.Bind("TechDisc", "Enabled", false,
-                "Read this account's throws from the TechDisc API and use their speed, spin, hyzer and launch angle. Off by default: nothing is requested and nothing is changed until it is on.");
             _techBaseUrl = Config.Bind("TechDisc", "BaseUrl", "https://api.techdisc.com",
                 "The TechDisc API's base URL. Only for testing against a local stand-in (tools\\techdisc-stub.py); the real service needs no change.");
             _techTokenFile = Config.Bind("TechDisc", "TokenFile", "",
@@ -247,8 +247,6 @@ namespace TechDiscInput
             SideStep.Seconds = _sideStepSecs;
             SideStep.MaxM = _sideStepMaxM;
 
-            _harnessLaunch = Config.Bind("Debug", "LaunchOverrideInGameControls", false,
-                "Harness only: let the Launch.Enabled override apply while the throw source is IN GAME CONTROLS. That is what the calibration runs measured (the four values from the config file, with the link off). Off by default: playing with the mouse or gamepad then throws exactly as the game ships, whatever Launch.Enabled and the Launch.* values say.");
             _techRecentWindowSec = Config.Bind("TechDisc", "RecentWindowSec", 120f,
                 "How old a throw may be, in seconds counted against TechDisc's server time, to count as recent. The PC's own clock is never used for this.");
             _techTimeoutSec = Config.Bind("TechDisc", "RequestTimeoutSec", 95f,
@@ -257,6 +255,8 @@ namespace TechDiscInput
                 "Negate the hyzer angle the API reports before writing it. Tech Disc reports positive as hyzer; the game's own sign convention is what has to be matched, so this is for the first manual test to settle.");
             _techInvertSpin = Config.Bind("TechDisc", "InvertSpin", false,
                 "Negate the spin the API reports. Tech Disc reports backspin as negative; the game's launchRPM sign is what has to be matched, so magnitude is used unless this is on.");
+            _techInvertNose = Config.Bind("TechDisc", "InvertNose", true,
+                "Negate the nose angle the API reports. Tech Disc gives nose-up as positive; the game's initialNoseAngle is the disc's X euler, which Unity tilts downward for a positive value, so its positive is nose-down. On by default, because writing the reported number pitched the disc nose-down into its own climb and the flight fell short of what the throw measured.");
             _techDiscPresets = Config.Bind("TechDisc", "PullDiscPresets", true,
                 "Fetch the disc presets once per connection, so the disc a throw was made with can be named in the log.");
             _techLogThrows = Config.Bind("TechDisc", "LogThrows", true,
@@ -264,7 +264,6 @@ namespace TechDiscInput
             _techThrowLog = Config.Bind("TechDisc", "ThrowLogFile", "",
                 "Where that throw log goes. Empty = TechDiscInput\\techdisc-throws.jsonl in the game's own data folder. A path with a separator in it is taken against the game's working folder, which is how a test run is pointed at a scratch file instead.");
 
-            TechDiscLink.Enabled = _techOn;
             TechDiscLink.BaseUrl = _techBaseUrl;
             TechDiscLink.TokenFile = _techTokenFile;
             TechDiscLink.ApplyThrowToLaunch = _techApplyToLaunch;
@@ -272,15 +271,14 @@ namespace TechDiscInput
             TechDiscLink.RequestTimeoutSec = _techTimeoutSec;
             TechDiscLink.InvertHyzer = _techInvertHyzer;
             TechDiscLink.InvertSpin = _techInvertSpin;
+            TechDiscLink.InvertNose = _techInvertNose;
             TechDiscLink.PullDiscNumbers = _techDiscPresets;
             TechDiscLink.LogThrows = _techLogThrows;
             TechDiscLink.ThrowLogFile = _techThrowLog;
             TechDiscLink.AutoThrow = _techAutoThrow;
             TechDiscLink.LaunchMode = _launchMode;
 
-            StatusHud.TechOn = _techOn;
             StatusHud.LaunchOn = _tuneOn;
-            StatusHud.HarnessLaunch = _harnessLaunch;
             StatusHud.ShowHud = _showHud;
             StatusHud.TechLaunchDeg = _launchDeg;
             StatusHud.KeepCourseAngle = _keepCourseAngle;
@@ -316,14 +314,14 @@ namespace TechDiscInput
             go.AddComponent<TechDiscLink>();
             go.AddComponent<StatusHud>();
             go.AddComponent<AngleLines>();
-            Log.LogInfo("Hotkeys: F9 tap = UI pointer step, F9 hold = scripted throw; F10 tap = sample log, F10 hold = launch override; F12 tap = UI driver mode, F12 hold = game debug UI; Ctrl+F12 = the TechDisc link on/off, which is also the throw source");
+            Log.LogInfo("Hotkeys: F9 tap = UI pointer step, F9 hold = scripted throw; F10 tap = sample log, F10 hold = launch override; F12 tap = UI driver mode, F12 hold = game debug UI");
             Log.LogInfo($"side step: Z steps left, X steps right of the aim you are holding, Backspace walks back to the lie. " +
                         $"One press is one step ({(_sideStepM != null ? _sideStepM.Value : 1f):0.##} m, {(_sideStepM != null ? _sideStepM.Value : 1f) * 3.28084:0.#} ft) taken over " +
                         $"{(_sideStepSecs != null ? _sideStepSecs.Value : 0.45f):0.00} s, and the player stays there - no holding, so the throw (yours, or a Tech Disc throw releasing itself) " +
                         $"leaves from that position. Up to {(_sideStepMaxM != null ? _sideStepMaxM.Value : 5f):0.##} m from the lie " +
                         $"(Controls.SideStepMaxM); {(_sideStep != null && _sideStep.Value ? "on" : "off")} (Controls.SideStep)");
-            Log.LogInfo("THROW SOURCE: " + ThrowSourceName() + " - it is shown on screen too (Debug.ShowStatusHud)");
-            Log.LogInfo($"TechDisc link: {(_techOn.Value ? "on" : "off")} (no requests while off); play token {TechDiscTokenStore.Describe(TechDiscTokenStore.ReadToken(TechDiscTokenStore.TokenPath(_techTokenFile.Value), out _))} " +
+            Log.LogInfo("THROW SOURCE: " + ThrowSourceName() + " - it is always the Tech Disc, and it is shown on screen too (Debug.ShowStatusHud)");
+            Log.LogInfo($"TechDisc link: listening from launch; play token {TechDiscTokenStore.Describe(TechDiscTokenStore.ReadToken(TechDiscTokenStore.TokenPath(_techTokenFile.Value), out _))} " +
                         $"in {TechDiscTokenStore.TokenPath(_techTokenFile.Value)} - tools\\techdisc-token.ps1 shows and changes it");
             Log.LogInfo($"launch angle: {_launchMode.Value}, course tilt {(_keepCourseAngle.Value ? "kept" : "dropped, so it starts at 0")}; " +
                         $"the box on the left prints the game's angle, the Tech Disc's and the sum, " +
@@ -335,31 +333,24 @@ namespace TechDiscInput
                         "lie, so a base read from that transform as the disc leaves the hand is the " +
                         "aim of wherever the player is standing then, not of the throw that flew");
             Log.LogInfo("a swing the game is putting with takes only a putt's numbers: a drive's " +
-                        "numbers are never written onto a putt, whatever the throw source is");
+                        "numbers are never written onto a putt, whatever Launch.Enabled says");
         }
 
         /// <summary>
         /// What the launch seam does when this session starts, in the words the log and the
-        /// panel use: writing, waiting for a Tech Disc throw to arm one, or keeping out of the
-        /// game's throws altogether. A Launch.Enabled a test run left switched on is said
-        /// plainly, because with the source on IN GAME CONTROLS it writes nothing - that is the
-        /// state that used to change a throw made with a mouse, so it is worth reading off the
-        /// first line rather than deducing from a config file.
+        /// panel use: writing from the config file, waiting for a Tech Disc throw to arm one,
+        /// or leaving every throw to the game's own swing. A Launch.Enabled a test run left
+        /// switched on is said plainly, because with nothing armed it is what throws - that is
+        /// the state that used to change a throw made with a mouse, so it is worth reading off
+        /// the first line rather than deducing from a config file.
         /// </summary>
         private static string WritesAtLaunch()
         {
-            if (LaunchOverride.Writes(_techOn.Value, _harnessLaunch.Value, _tuneOn.Value, false, false))
+            if (LaunchOverride.Writes(_tuneOn.Value, false, false))
                 return "the mod writes on throws: the launch override is armed (Launch.Enabled, or a Tech Disc throw's numbers)";
-            if (_techOn.Value)
-                return "nothing armed yet: the game's own swing gives every throw its speed, spin, hyzer, nose and angle, " +
-                       "until a Tech Disc throw arrives and arms its numbers" +
-                       (_tuneOn.Value ? "" : " (Launch.Enabled is off)");
-            return "the mod writes nothing on your throws: the source is IN GAME CONTROLS, so the game's own swing " +
-                   "gives every throw its speed, spin, hyzer, nose and angle" +
-                   (_tuneOn.Value
-                       ? " - Launch.Enabled is on and Debug.LaunchOverrideInGameControls is off, so what the config file " +
-                         "holds is not written: tools\\mod.cmd play-normal puts those keys back"
-                       : " (Launch.Enabled is off)");
+            return "nothing armed yet: the game's own swing gives every throw its speed, spin, hyzer, nose and angle " +
+                   "until a Tech Disc throw arrives and arms its numbers" +
+                   (_tuneOn.Value ? "" : " (Launch.Enabled is off)");
         }
 
         public override bool Unload()
@@ -375,7 +366,6 @@ namespace TechDiscInput
         /// </summary>
         internal static string ThrowSourceName()
         {
-            if (_techOn == null || !_techOn.Value) return "IN GAME CONTROLS";
             var write = _techApplyToLaunch != null && _techApplyToLaunch.Value;
             var auto = _techAutoThrow != null && _techAutoThrow.Value;
             return "TECH DISC" + (write ? "" : " (numbers read but not written)") +
@@ -552,37 +542,14 @@ namespace TechDiscInput
                     LaunchState.AimDirWorld = releaseDir;
                 }
 
-                var techOn = _techOn != null && _techOn.Value;
-                var harness = _harnessLaunch != null && _harnessLaunch.Value;
                 var tuneOn = _tuneOn != null && _tuneOn.Value;
                 var putting = t.isPutt;
                 // A putt swing takes a putt's numbers and refuses a drive's: the game says
                 // which swing this is, and the throw the link brought back says which of the
-                // two it is.
+                // two it is. Said before the write rule, because this is the case where numbers
+                // were armed and this disc is not the one to take them.
                 var armedIsPutt = TechDiscThrowState.IsPutt;
 
-                // The throw source decides whether the mod touches this disc at all. With it
-                // on IN GAME CONTROLS the person is throwing with the mouse or gamepad, and
-                // the game's own launch state stands whatever the config file holds - which is
-                // the rule that puts a putt back in the game's own hands.
-                if (!LaunchOverride.Writes(techOn, harness, tuneOn, putting, armedIsPutt))
-                {
-                    LaunchState.Source = "game controls";
-                    LaunchState.ThrownThrowId = null;
-                    if (LaunchOverride.Armed)
-                    {
-                        Log.LogInfo($"throw source is the game's controls: techdisc throw " +
-                                    $"{LaunchOverride.ThrowId ?? "?"} is read, not thrown, and the game's " +
-                                    "own launch state throws this disc");
-                        LaunchOverride.Clear();
-                        TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenSource);
-                    }
-                    return;
-                }
-
-                // The game is putting and the Tech Disc reported a drive: the game's own short
-                // throw stands, its speed coming from the distance to the basket, and what was
-                // armed is dropped rather than carried to the next disc.
                 if (LaunchOverride.LeftToTheGame(putting, armedIsPutt))
                 {
                     LaunchState.Source = "game controls";
@@ -594,6 +561,16 @@ namespace TechDiscInput
                         LaunchOverride.Clear();
                         TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenPutt);
                     }
+                    return;
+                }
+
+                // Whether the mod touches this disc at all: a throw whose numbers are armed -
+                // a Tech Disc throw's, or Launch.Enabled with the config's values - is written,
+                // anything else leaves with the game's own launch state.
+                if (!LaunchOverride.Writes(tuneOn, putting, armedIsPutt))
+                {
+                    LaunchState.Source = "game controls";
+                    LaunchState.ThrownThrowId = null;
                     return;
                 }
 
@@ -720,9 +697,6 @@ namespace TechDiscInput
             {
                 if (armed) return "techdisc throw " + (LaunchOverride.ThrowId ?? "?");
                 if (_tuneOn == null || !_tuneOn.Value) return "game controls";
-                // Only the harness key lets the config through with the source off, so the
-                // line says which of the two is writing.
-                if (_techOn == null || !_techOn.Value) return "launch override (config, harness key)";
                 // The override is on but nothing is armed - no config value - so the game's
                 // own swing is what the disc leaves with, and the line says so rather than
                 // naming an override that writes nothing.
@@ -823,7 +797,6 @@ namespace TechDiscInput
             private float _held9 = -1f, _held10 = -1f, _held12 = -1f;
 
             private bool _uiMode;
-            private bool _ctrlOn12;
             // The side step's keys, edge-detected: Z left, X right, Backspace back to the lie.
             private bool _zWasDown, _xWasDown, _backWasDown;
             private string _uiScene = "";
@@ -910,24 +883,18 @@ namespace TechDiscInput
                         {
                             _tuneOn.Value = !_tuneOn.Value;
                             Log.LogInfo($"launch override: {(_tuneOn.Value ? "on" : "off")} " +
-                                        (_techOn != null && _techOn.Value ? ""
-                                         : (_harnessLaunch != null && _harnessLaunch.Value ? "(the source is IN GAME CONTROLS, and Debug.LaunchOverrideInGameControls lets it apply) "
-                                            : "(the source is IN GAME CONTROLS, so it changes nothing: Debug.LaunchOverrideInGameControls is the harness switch) ")) +
                                         $"(mph={_speedMph.Value}, hyzer={_hyzerDeg.Value}, nose={_noseDeg.Value}, " +
                                         $"elev={_launchDeg.Value}, rpm={_spinRpm.Value}, oat={_oatTorque.Value}, " +
                                         $"speedScale={_speedScale.Value}; launch angle mode={_launchMode.Value}, " +
                                         $"course angle kept={_keepCourseAngle.Value})");
                         });
 
-                    // Ctrl held at any point during the F12 press decides what its release
-                    // does, the tap and the hold alike. It is latched rather than read on the
-                    // release frame, because a key sent by SendKeys (or a person who lets go
-                    // of Ctrl first) can release Ctrl a frame before F12.
-                    var ctrl = kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed;
-                    if (kb.f12Key.isPressed && ctrl) _ctrlOn12 = true;
+                    // F12 is the harness's key: its tap drives the menus, its hold the game's
+                    // own debug UI. It used to carry Ctrl as a third action - the throw source
+                    // on and off - which is gone: the Tech Disc is the throw source, always.
                     Track(kb.f12Key, ref _held12,
-                        () => { var c = _ctrlOn12; _ctrlOn12 = false; if (c) ToggleTechDisc(); else ToggleUiMode(); },
-                        () => { var c = _ctrlOn12; _ctrlOn12 = false; if (c) ToggleTechDisc(); else ToggleDebugUI(); });
+                        () => ToggleUiMode(),
+                        () => ToggleDebugUI());
 
                     if (kb.f9Key.isPressed && (kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed) && player != null) Fire();
 
@@ -1018,23 +985,9 @@ namespace TechDiscInput
             }
 
             /// <summary>
-            /// Turn the TechDisc link on or off without leaving the game, for the manual
-            /// testing it is meant for. Off stops its requests and aborts the one in flight.
+            /// Turn the UI driver mode on or off: F12's tap, and the only thing that takes the
+            /// plugin's menu pressing out of a session without a restart.
             /// </summary>
-            private void ToggleTechDisc()
-            {
-                if (_techOn == null) return;
-                _techOn.Value = !_techOn.Value;
-                // Switching back to the game's controls takes the armed numbers off the disc
-                // at once, rather than waiting for the link's own stop on the next frame.
-                if (!_techOn.Value) LaunchOverride.Clear();
-                Log.LogInfo($"THROW SOURCE is now {ThrowSourceName()} " +
-                            $"(link: {(_techOn.Value ? "on" : "off")}; throw numbers onto the launch override: " +
-                            $"{(_techApplyToLaunch.Value ? "on" : "off")}; a throw releases the disc: " +
-                            $"{(_techAutoThrow != null && _techAutoThrow.Value ? "on" : "off")}; " +
-                            $"recent window {(_techRecentWindowSec != null ? _techRecentWindowSec.Value : 120f):0.#} s against TechDisc's clock)");
-            }
-
             private void ToggleUiMode()
             {
                 if (!_uiMode && !_uiDriver.Value)

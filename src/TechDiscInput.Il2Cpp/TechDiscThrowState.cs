@@ -2,9 +2,13 @@
 // game's launch interface - in the shape the on-screen panel reads it.
 //
 // PanelBlock is the panel's whole throw block: a label and a number per input, one line
-// each. It is deliberately spare - the panel is a box on the left edge and the game's
+// each, with the state of the throw on the block's first line. It is deliberately spare -
+// the panel is a box on the left edge and the game's
 // own UI keeps the rest of the screen - so a line gives its number, and when the number the
-// disc took differs from the number Tech Disc reported the arrow shows both.
+// disc took differs from the number Tech Disc reported the arrow shows both. The block is
+// six lines at most, because the box's body rect holds eight and the angle line and the side
+// step line sit above it: a seventh line here pushed the launch angle out of that rect, and
+// the launch angle is the one number a person looks for.
 //
 // Why this exists as its own thing: a throw arrives as a ThrowRecord, its numbers are
 // written onto the launch override, and after that the only trace of them was a line in
@@ -23,8 +27,8 @@
 // Nothing here writes to the game or decides anything. TechDiscLink registers a throw as
 // it handles one and hands it to ApplyInputs; LaunchTuner marks which throw actually flew
 // through LaunchState.ThrownThrowId; StatusHud prints PanelBlock. It is display state,
-// cleared when the link stops, so the panel cannot keep claiming Tech Disc numbers after
-// the throw source has been switched back to the game's own controls.
+// cleared when the link stops, so the panel cannot keep pointing at numbers no disc will
+// take.
 
 using System;
 using System.Collections.Generic;
@@ -147,13 +151,13 @@ namespace TechDiscInput
         /// reported, work out the value the game takes - the magnitude of a signed spin, the
         /// sign switches, the launch angle added to or replacing the aim - hand it to
         /// <paramref name="write"/> and record what went in. The link supplies the writer
-        /// (the launch-override config entries); nothing else decides the mapping, so the
-        /// panel's numbers are the numbers on the disc by construction.
+        /// (the launch-override memory); nothing else decides the mapping, so the panel's
+        /// numbers are the numbers on the disc by construction.
         /// </summary>
         /// <returns>The log line's list of what was written (" mph=58.3 hyzer=10.0 ..."),
         /// empty when the throw carried nothing the game can take.</returns>
         internal static string ApplyInputs(ThrowRecord t, bool invertHyzer, bool invertSpin,
-                                          bool replaceLaunchMode, Func<string, float, bool> write)
+                                          bool invertNose, bool replaceLaunchMode, Func<string, float, bool> write)
         {
             if (t == null || !Registered) return "";
 
@@ -174,7 +178,20 @@ namespace TechDiscInput
                         break;
                     case "hyzerAngle":
                         // A sign switch is a number change, so it shows as an arrow too.
+                        // Measured in play: the reported positive hyzer drifts an RHBH disc
+                        // left, which is a hyzer, so the game's sign is the API's sign.
                         v = invertHyzer ? -v : v;
+                        break;
+                    case "noseAngle":
+                        // The two conventions are mirror images. Tech Disc gives nose-up as
+                        // positive, as disc golf says it; the game's initialNoseAngle is added
+                        // to the disc's world X euler in DiscBehaviour.Throw, and Unity tilts a
+                        // transform downward for a positive X, so its positive is nose DOWN.
+                        // Writing the reported number as it came pitched the disc nose-down into
+                        // its own climb - the flight the panel called a 213 ft throw landed at
+                        // 101 ft, skimming the ground - so the sign is flipped by default
+                        // (TechDisc.InvertNose). Both numbers show: `nose +9.2° -> -9.2°`.
+                        v = invertNose ? -v : v;
                         break;
                     case "launchAngle":
                         // Add or Replace belongs to the release-angle line, not to this one:
@@ -204,10 +221,6 @@ namespace TechDiscInput
         /// it read the one string, and so a line stays short enough for the panel's width.
         internal const string NotWrittenSwitch =
             "ApplyThrowToLaunch is off";
-        /// The throw source is IN GAME CONTROLS: the mod writes nothing on a throw made with
-        /// the game's own controls, so a throw the link brought back is read, not thrown.
-        internal const string NotWrittenSource =
-            "the source is the game's controls";
         internal const string NotWrittenLowSpeed =
             "a below-10 mph attempt";
         /// A throw older than TechDisc.RecentWindowSec: it arrived late, it is not a throw
@@ -266,22 +279,36 @@ namespace TechDiscInput
         /// The throw block the panel prints: every input the game takes from a Tech Disc
         /// throw, one line each, as a label and a number. It is here rather than in StatusHud
         /// so it can be checked without Unity - and so the strings the panel shows are the
-        /// strings the check reads. Seven lines at most (the header, the armed/thrown line, and
-        /// the five inputs), which is what the panel's body rect is sized for with the angle
-        /// line above it, and no line longer than the panel is wide: a `Text` clips to its rect.
+        /// strings the check reads. Six lines at most (the state of the throw, then the five
+        /// inputs), which with the angle line and the side step line above it is the eight the
+        /// panel's body rect holds, and no line longer than the panel is wide: a `Text` clips
+        /// to its rect rather than growing.
         ///
         /// What the words around the numbers used to carry - that a spin is the magnitude of
         /// what was reported, that a sign was flipped, that a value was left to the game - is
         /// said by the numbers themselves: `spin -972.1 rpm -> 972.1` shows the mapping, and
-        /// `(game)` marks a value the disc did not take. Two things are not on the panel at
-        /// all: the throw's wobble, which the throw's log line names, and the disc the throw
-        /// was made with, which is not the disc the hole is throwing.
+        /// `(game)` marks a value the disc did not take. Three things are not on the panel at
+        /// all: the throw's wobble and the throw's type (`RHBH / Hyzer`), both named in the
+        /// throw's log line, and the disc the throw was made with, which is not the disc this
+        /// hole is throwing.
+        ///
+        /// The state of the throw is on the block's first line instead of on a line of its own.
+        /// It used to have one: the id and age on a first line, the armed/thrown state on a
+        /// second, and the five inputs under them - nine lines with the angle line and the side
+        /// step line above, so the last line fell out of the rect and the line that fell out was
+        /// the launch angle, which is the one number a person looks for.
         /// </summary>
-        /// <param name="autoRelease">TechDisc.AutoThrow: whether an arriving throw releases the disc.</param>
         /// <param name="ageText">how old the throw is on TechDisc's clock, or null when the
-        /// server's clock has not been read yet.</param>
+        /// server's clock has not been read yet. Said only while the throw is on the disc: when
+        /// it is not, the line carries the reason instead, and the id and age are in the log.</param>
         /// <param name="thrownNow">whether a disc has already been released with these numbers.</param>
-        internal static string PanelBlock(bool autoRelease, string ageText, bool thrownNow)
+        /// <param name="replaceLaunch">Launch.LaunchAngleMode = Replace, where the throw's
+        /// launchAngle is the whole angle rather than what it adds to the aim.</param>
+        /// <param name="aimDeg">the pitch the disc would be released along, up positive, NaN when
+        /// it cannot be read - the base the launch angle is added to, the same number the `0°`
+        /// dash on the view is measured from, and the number LaunchTuner writes into the aim.</param>
+        internal static string PanelBlock(string ageText, bool thrownNow,
+                                          bool replaceLaunch, float aimDeg)
         {
             var sb = new StringBuilder();
 
@@ -291,18 +318,18 @@ namespace TechDiscInput
                 return sb.ToString();
             }
 
-            sb.Append("throw ").Append(ThrowId ?? "?");
-            if (!string.IsNullOrEmpty(ageText)) sb.Append("  ").Append(ageText).Append(" ago");
-            if (!string.IsNullOrEmpty(ThrowType)) sb.Append("  ").Append(ThrowType);
-
-            sb.Append('\n');
+            // One line for the state, and the reason comes first when there is one: a throw
+            // that is not on the disc is the case where the reason is the whole message, and
+            // the id and age are in the throw's log line.
             if (LowSpeed)
                 sb.Append("not armed - a ").Append(Num(LowSpeedMph)).Append(" mph attempt");
-            else if (WrittenToDisc)
-                sb.Append(thrownNow ? "thrown" : "armed")
-                  .Append(autoRelease ? "  (auto release)" : "  (you release)");
-            else
+            else if (!WrittenToDisc)
                 sb.Append("not armed - ").Append(WhyNotWritten ?? "nothing to write");
+            else
+            {
+                sb.Append(thrownNow ? "thrown" : "armed").Append("  ").Append(ThrowId ?? "?");
+                if (!string.IsNullOrEmpty(ageText)) sb.Append("  ").Append(ageText).Append(" ago");
+            }
 
             if (!LowSpeed)
                 foreach (var i in Inputs)
@@ -322,6 +349,15 @@ namespace TechDiscInput
                             // a spin's magnitude, a sign switch. Nothing extra when it did not.
                             if (!Same(i.Written.Value, i.Reported.Value))
                                 sb.Append(" -> ").Append(Num(i.Written, i.Signed)).Append(AfterArrow(i.Unit));
+                            if (i.ApiName == "launchAngle")
+                                // The angle the disc leaves with, beside the two numbers it is
+                                // made of: the aim the launch angle is added to, and the sum.
+                                // This is LaunchTuner's own base, so what is on this line is on
+                                // the release vector and on the `0°` dash.
+                                sb.Append(replaceLaunch ? "  (the whole angle)"
+                                        : float.IsNaN(aimDeg) ? "  (aim unread)"
+                                        : "  + aim " + Num((float?)aimDeg, true) + "\u00b0 = " +
+                                          Num(aimDeg + (double)i.Written.Value, true) + "\u00b0");
                         }
                         else
                             // It arrived and was not put on the disc. Why is on the line above,

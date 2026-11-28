@@ -18,8 +18,9 @@
 // with a monotonic Stopwatch, so a wrong local clock cannot make a throw look new or old.
 // DateTime.UtcNow appears in exactly one log line, to say how far off the local clock is.
 //
-// Off by default (TechDisc.Enabled = false): a normal play session makes no requests and
-// changes nothing.
+// This link is what throws: it runs from the moment the plugin loads, and there is no
+// switch that turns the throw source off. The play token is what stops it doing anything -
+// with no token no request is made - and tools\mod.cmd disable takes the plugin out.
 
 using BepInEx;
 using BepInEx.Configuration;
@@ -41,7 +42,6 @@ namespace TechDiscInput
     public class TechDiscLink : MonoBehaviour
     {
         // Set by TechDiscInputPlugin.Load before this component is added.
-        internal static ConfigEntry<bool> Enabled;
         internal static ConfigEntry<string> BaseUrl;
         internal static ConfigEntry<string> TokenFile;
         internal static ConfigEntry<bool> ApplyThrowToLaunch;
@@ -49,6 +49,7 @@ namespace TechDiscInput
         internal static ConfigEntry<float> RequestTimeoutSec;
         internal static ConfigEntry<bool> InvertHyzer;
         internal static ConfigEntry<bool> InvertSpin;
+        internal static ConfigEntry<bool> InvertNose;
         internal static ConfigEntry<bool> PullDiscNumbers;
         internal static ConfigEntry<bool> LogThrows;
         internal static ConfigEntry<string> ThrowLogFile;
@@ -64,7 +65,6 @@ namespace TechDiscInput
         /// </summary>
         internal static string HudStatus()
         {
-            if (Enabled == null || !Enabled.Value) return "link off";
             if (string.IsNullOrEmpty(_status)) return "connecting";
             return _status;
         }
@@ -98,13 +98,6 @@ namespace TechDiscInput
 
         private void Update()
         {
-            if (Enabled == null || !Enabled.Value)
-            {
-                if (_phase != Phase.Idle) Stop("TechDisc.Enabled is off");
-                WatchToken();
-                return;
-            }
-
             WatchToken();
             if (_resumeAt >= 0)
             {
@@ -425,6 +418,7 @@ namespace TechDiscInput
                 t,
                 InvertHyzer != null && InvertHyzer.Value,
                 InvertSpin != null && InvertSpin.Value,
+                InvertNose == null || InvertNose.Value,
                 replace,
                 (name, v) =>
                 {
@@ -583,11 +577,8 @@ namespace TechDiscInput
             _seen.Clear();
             _repeats = 0;
             _backoff = 1;
-            if (Enabled != null && Enabled.Value)
-            {
-                _phase = Phase.Idle;
-                _resumeAt = -1;
-            }
+            _phase = Phase.Idle;
+            _resumeAt = -1;
         }
 
         private static string TokenExpiry(string token)
