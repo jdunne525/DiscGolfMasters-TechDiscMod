@@ -8,7 +8,7 @@
 //     the config file's values - and with neither armed the game's own launch state stands.
 //     There is no switch for the throw source: the Tech Disc is the source, and the way to
 //     play with nothing written is to have nothing armed (or to take the plugin out with
-//     tools\mod.cmd disable);
+//     tools\mod.cmd uninstall);
 //   * a swing the game is putting with takes only a putt's numbers. A putt's speed comes
 //     from the distance to the basket, and the four numbers a Tech Disc drive reports
 //     describe a drive, so they are never written onto one; a Tech Disc putt keeps its own

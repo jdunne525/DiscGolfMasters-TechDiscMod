@@ -20,7 +20,7 @@
 //
 // This link is what throws: it runs from the moment the plugin loads, and there is no
 // switch that turns the throw source off. The play token is what stops it doing anything -
-// with no token no request is made - and tools\mod.cmd disable takes the plugin out.
+// with no token no request is made - and tools\mod.cmd uninstall takes the plugin out.
 
 using BepInEx;
 using BepInEx.Configuration;

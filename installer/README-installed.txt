@@ -1,57 +1,71 @@
 Tech Disc mod - installed alongside Disc Golf Masters
 =====================================================
 
+Installed means working. There is no switch to turn the mod on and none to turn it off: the
+mod is in the game folder, so from the next launch a throw on your Tech Disc throws the disc
+in the game. To play the game exactly as shipped again, uninstall it.
+
+Opening the panel
+-----------------
+"Tech Disc control panel" - a shortcut on the Desktop and in the Start menu, or this file:
+
+  <game folder>\TechDiscMod\TechDiscModGui.exe
+
+The panel opens by itself at the end of the install. It shows what is installed, holds your
+Tech Disc Play token, and starts the game.
+
 Where things are
 ----------------
 <game folder>\              Disc Golf Masters, installed by Steam
   winhttp.dll               the loader the game process picks up
-  doorstop_config.ini       which loader to load, and whether it loads at all
+  doorstop_config.ini       which loader to load (this mod's, switched on)
   BepInEx\                  BepInEx 6, the plugin, and its config
     core\                   the loader itself
     plugins\TechDiscInput.Il2Cpp.dll     the plugin
-    config\com.techdisc.input.cfg        the mod's switches
+    config\com.techdisc.input.cfg        the mod's few choices
     config\BepInEx.cfg                   the loader's switches
     LogOutput.log           what the plugin printed at the last launch
     logs\                  past launches
   dotnet\                   .NET 6 coreclr the loader starts the game's domain with
   TechDiscMod\              this folder: the control panel and the command-line switches
-    TechDiscModGui.exe      the panel: the switches in a window
-    tools\mod.cmd           the switches in a command prompt
+    TechDiscModGui.exe      the panel: the same thing in a window
+    tools\mod.cmd           the same thing in a command prompt
     tools\techdisc-token.cmd  shows whether a Play token is on file (never prints it)
 
-The switches
-------------
-One switch decides everything: whether the plugin is loaded. The mod has no in-game key that
-presses it and no menu - the game has no mod menu, so it is pressed from here.
+The command line, if you want it
+--------------------------------
+  TechDiscMod\tools\mod.cmd status       what is installed, and what the next launch does
+  TechDiscMod\tools\mod.cmd install      put the mod's files back in (e.g. after a game update)
+  TechDiscMod\tools\mod.cmd uninstall    take them out: the game starts exactly as shipped
+  TechDiscMod\tools\mod.cmd play-normal  what a swing throws with when no Tech Disc throw arrives
 
-  TechDiscMod\tools\mod.cmd status      what the next launch will do
-  TechDiscMod\tools\mod.cmd enable      a Tech Disc swing throws the disc from the next launch
-  TechDiscMod\tools\mod.cmd disable     the game's own swings throw the normal disc
-  TechDiscMod\tools\mod.cmd play-normal what you swing with when a Tech Disc throw arrives
-  TechDiscMod\tools\mod.cmd play-harness  swing with your Tech Disc settings
-  TechDiscMod\tools\mod.cmd launch      start the game through Steam
+Either way the change takes effect at the next launch.
 
-Or open TechDiscModGui.exe, which shows the same and lets you launch the game and read its
-last launch. Either way the change takes effect at the next launch.
+Your Play token, and online play
+--------------------------------
+Paste your Tech Disc Play token into the panel once - the Tech Disc API key box, Save key -
+and the plugin can then read your throws. It is pasted here because the game writes its own
+copy somewhere this mod cannot read. It expires on the date the panel shows; paste a fresh one
+when it does. Nothing prints the token.
 
-Your swing settings, and Tech Disc online play
-----------------------------------------------
-While the plugin loads, Tech Disc online play is off on this machine: the game refuses its
-anti-cheat handshake once a modification is present. Offline swings, practice and local games
-are unaffected. To go back online, run mod.cmd disable (or untick the switch in the panel).
+While the mod is installed, the game's online modes are closed on this machine: the game
+refuses its anti-cheat handshake once a modification is present. Solo rounds, practice and
+offline games are unaffected.
 
-The game writes your Tech Disc Play token to its own save folder, which this mod cannot read.
-Paste it into the panel once - Tech Disc Play token box, Save - and the plugin can then hand
-your swings to the disc. It expires on the date the panel shows; paste a fresh one when it does.
+After the first launch
+----------------------
+The game shows a "GAME MODIFICATION DETECTED - Online modes will currently be unavailable"
+dialog: press Enter and it continues.
 
 After a game update
 -------------------
 A Steam "verify integrity" or a game update can put the game's own winhttp.dll back and drop
-the loader. Run the installer again: it detects the install and re-stages the loader. Nothing
-about your settings is lost - they are in BepInEx\config.
+the loader. Run this setup program again - it detects the install and puts the loader back -
+or run TechDiscMod\tools\mod.cmd install. Nothing about your settings is lost: they are in
+BepInEx\config.
 
 Taking it out
 -------------
 Uninstall "Tech Disc mod for Disc Golf Masters" in Add and remove programs. It removes the
-loader, the config it wrote, BepInEx, the plugin and this folder. The game's own files are
-never modified, so the game is as it was installed.
+loader, the config it wrote, BepInEx, the plugin, the panel and the shortcuts. The game's own
+files are never modified, so the game is as Steam installed it.

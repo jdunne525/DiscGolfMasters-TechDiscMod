@@ -2,8 +2,10 @@
 ;
 ; One file you run: it finds where Disc Golf Masters is installed, puts the mod in that
 ; folder (BepInEx 6 + the plugin), writes the two files that make the game load it, and puts
-; the control panel next to them. Nothing else in the game folder is touched, and the
-; setup program's own Uninstall takes out exactly what it added.
+; the control panel next to them with a shortcut to open it. Installed means working: the
+; loader is switched on, so from the next launch your Tech Disc throws the disc. There is no
+; "turn it on" box to tick and none to untick. Nothing else in the game folder is touched,
+; and the setup program's own Uninstall takes out exactly what it added.
 ;
 ; Finding the game: Steam's own records, in the order a person would guess - the registry says
 ; where Steam is, Steam's libraryfolders.vdf says which libraries exist, and that library's
@@ -13,14 +15,17 @@
 ; and the panel cannot disagree about which game is meant.
 ;
 ; Built by tools\build-installer.ps1, which stages the payload folder this reads and then runs
-; Inno Setup's compiler (ISCC, from Inno Setup 6 - https://jrsoftware.org/).
+; Inno Setup's compiler (ISCC, from Inno Setup 6 - https://jrsoftware.org/). The version comes
+; from that script, which reads it from the plugin project - one place, not two.
 ;
 ;   tools\build-installer.cmd
 ;   -> _sandbox\installer-out\TechDiscMod-Setup-<version>.exe
 
 #define AppName "Tech Disc mod for Disc Golf Masters"
+; The version comes from tools\build-installer.ps1, which reads it from the plugin project -
+; one place, so the setup program and the plugin it carries cannot disagree.
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #error AppVersion must be defined: build this with tools\build-installer.ps1
 #endif
 #define PayloadDir "..\_sandbox\installer-payload"
 #define OutDir "..\_sandbox\installer-out"
@@ -62,8 +67,9 @@ DisableWelcomePage=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "enable"; Description: "Turn the mod on: from the next launch your Tech Disc throws the disc"; GroupDescription: "The mod's switch:"
-Name: "panel"; Description: "Install the control panel (TechDiscModGui.exe) with the mod's switches in a window"; GroupDescription: "Extras:"
+; The panel and the shortcut always come with the mod, so the only extra left to choose is the
+; Desktop shortcut - and it is ticked by default, because it is how the panel is opened again.
+Name: "desktopicon"; Description: "Create a shortcut on the Desktop for the Tech Disc control panel"; GroupDescription: "Extras:"
 
 [Files]
 ; The loader: a shim the game process loads, plus BepInEx 6 Unity.IL2CPP and the .NET 6
@@ -72,17 +78,26 @@ Name: "panel"; Description: "Install the control panel (TechDiscModGui.exe) with
 Source: "{#PayloadDir}\game\winhttp.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\game\BepInEx\*"; DestDir: "{app}\BepInEx"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\game\dotnet\*"; DestDir: "{app}\dotnet"; Flags: ignoreversion recursesubdirs createallsubdirs
-; The switches, whatever the panel's task says: mod.cmd and the token script need no runtime.
+; The switches, always: mod.cmd and the token script need no runtime.
 Source: "{#PayloadDir}\tools\*"; DestDir: "{app}\TechDiscMod\tools"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\README-installed.txt"; DestDir: "{app}\TechDiscMod"; Flags: ignoreversion
-Source: "{#PayloadDir}\panel\*"; DestDir: "{app}\TechDiscMod"; Tasks: panel; Flags: ignoreversion recursesubdirs createallsubdirs
+; The control panel: the thing this install is for, so it is always installed.
+Source: "{#PayloadDir}\panel\*"; DestDir: "{app}\TechDiscMod"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Tech Disc control panel"; Filename: "{app}\TechDiscMod\TechDiscModGui.exe"; Tasks: panel
+; The panel is what a person comes back to, so it gets the shortcut - in the Start menu
+; always, and on the Desktop unless that box was unticked.
+Name: "{group}\Tech Disc control panel"; Filename: "{app}\TechDiscMod\TechDiscModGui.exe"
+Name: "{autodesktop}\Tech Disc control panel"; Filename: "{app}\TechDiscMod\TechDiscModGui.exe"; Tasks: desktopicon
 Name: "{group}\Tech Disc mod - status"; Filename: "{app}\TechDiscMod\tools\mod.cmd"; Parameters: "status"
 
 [Run]
-Filename: "{app}\TechDiscMod\TechDiscModGui.exe"; Description: "Open the Tech Disc control panel (paste your Play token there)"; Flags: nowait postinstall skipifsilent; Tasks: panel
+; The panel opens when the install finishes. Inno Setup ticks a postinstall box on the finish
+; page by default, and it is the only box there, so "open the panel" is ticked unless the
+; person unticks it - which is the whole point of showing it. (The run list is not exposed to
+; [Code], so this is Inno's own default rather than something this script forces; a screenshot
+; of the finish page is what says it is ticked.)
+Filename: "{app}\TechDiscMod\TechDiscModGui.exe"; Description: "Open the Tech Disc control panel (paste your Play token there)"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; Written by [Code] below, so the uninstaller has to be told about it.
@@ -302,11 +317,6 @@ begin
   end;
 end;
 
-function EnabledValue: string;
-begin
-  if WizardIsTaskSelected('enable') then Result := 'true' else Result := 'false';
-end;
-
 procedure WriteDoorstopIni;
 var
   App, LineEnding, Text: string;
@@ -315,7 +325,7 @@ begin
   LineEnding := #13#10;
   Text := DoorstopMarker + ' (written by TechDiscMod-Setup {#AppVersion})' + LineEnding +
     '[General]' + LineEnding +
-    'enabled = ' + EnabledValue + LineEnding +
+    'enabled = true' + LineEnding +
     'target_assembly=' + App + 'BepInEx\core\BepInEx.Unity.IL2CPP.dll' + LineEnding +
     'redirect_output_log = false' + LineEnding +
     'boot_config_override =' + LineEnding +
@@ -337,6 +347,7 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  // Installed means loaded: the loader's switch is written true and nothing else.
   if CurStep = ssPostInstall then
     WriteDoorstopIni;
 end;

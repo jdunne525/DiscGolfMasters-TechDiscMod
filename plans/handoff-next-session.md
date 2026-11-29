@@ -800,6 +800,57 @@ Written 2026-11-28 at the end of task `ZcQT6oC2hZGm`.
   57 controls, none outside the window rect, the token box 360 px wide, and the wheel reaching
   the last row.
 
+## Since this file was written: no on and no off, and the panel is what the installer is for
+
+Written 2026-11-29 at the end of task `9gw0gdMGyfGR`.
+
+* **The concept of turning the mod on or off is gone.** An install writes `enabled = true`
+  (`tools\install-mod.ps1`, and the setup program's `ssPostInstall`), so installed means the mod
+  loads at the next launch, and only `uninstall` takes it back out. Gone: the panel's `Turn ON` /
+  `Turn OFF` buttons, `ModTasks.EnableAsync`/`DisableAsync`, `install-mod.ps1`'s `-Enable`, the
+  installer's "turn the mod on" task and its optional panel task, and the `MOD IS ON` / `MOD IS OFF`
+  banner. `ModState.ModOn` is `LoadsAtNextLaunch`; the banner has two answers, and a third says a
+  stale `enabled = false` from an older build, with `Press Install`. `mod.cmd enable` and `disable`
+  are still accepted so an old note at a prompt does not error: `enable` installs, `disable` says
+  there is no switch and names `uninstall` and `play-normal`. `--selftest` asserts the banner never
+  says `MOD IS ON` or `Turn`.
+* **The panel is the thing the install is for.** It is installed always (no task to choose it), gets
+  a Start-menu shortcut always, and a Desktop shortcut from a task ticked by default. The finish page
+  runs it: `Filename: "{app}\TechDiscMod\TechDiscModGui.exe"; Flags: nowait postinstall skipifsilent`,
+  which Inno ticks by default. Both boxes were seen ticked by driving the wizard against
+  `_sandbox\game-full`, and pressing Finish started the panel reading that folder.
+* **The installer's payload was nested, and that was a silent failure.** `Copy-Item <dir> <existing dir>
+  -Recurse` puts the source *inside* the destination, so `coreclr.dll` staged at
+  `game\dotnet\dotnet\coreclr.dll` while the written ini pointed at `dotnet\coreclr.dll`: the game
+  started as shipped with no mod and no message. Fixed by copying `dotnet\*` / `BepInEx\core\*` into the
+  folders the script creates, and the build now refuses to compile unless `winhttp.dll`,
+  `BepInEx\core\BepInEx.Unity.IL2CPP.dll`, `dotnet\coreclr.dll`, the plugin dll and its config are in
+  the payload at the exact paths the ini will name.
+* **The version has one home**: `<Version>1.0.0</Version>` in
+  `src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj`. `tools\build-installer.ps1` reads it when
+  `-Version` is left out and passes it to ISCC; `techdisc-mod.iss` `#error`s without `AppVersion`.
+* **The panel's scrolling is measured, not asserted** (`_sandbox\scroll-measure.ps1` at 656x459):
+  the wheel clamps (bottom 930 px with nothing below the client's bottom edge, top 0), a wheel inside
+  the log scrolls the log and leaves the page at 930, a wheel over a label scrolls the page
+  (930 → 546 → 930) and leaves the log's pixels unchanged, `PageUp` 930 → 510 / `PageDown` → 930 /
+  `Home` → 0 / `End` → 930, `PageUp` with the log focused scrolls the log not the page, arrow keys
+  move focus between the buttons (left to the focused control on purpose), and dragging the scrollbar
+  thumb 144 px moves the page 0 → 503. Two measurement rules learned doing it: the page's ruler is
+  the *banner's* screen row, because a window's UIA subtree starts at a title-bar button; and the log
+  box offers no UIA text pattern, so its scrolling is read as changed ink pixels in a capture of its
+  own rectangle. `--selftest` is 109 checks, covering `WheelPageDelta`, `ScrollTo`/`ClampTo` at both
+  ends and `PageScrollOf`.
+* **Installed sandbox game verified end to end**: silent install into `_sandbox\game-full`, then that
+  game launched to `frame loop running` (~68 s) with `Loading [TechDiscInput 0.0.1]`,
+  `Harmony patches applied: 7`, the HUD built, the side step active, `THROW SOURCE: TECH DISC` and
+  the link listening with the play token. Il2CppInterop logs warnings about unsupported
+  `System.Action` parameters; all seven patches still attach.
+* **README.md is for players now**: install, the first-launch dialog, the token, how a throw arrives,
+  the side step, uninstall, a short "what it means when something looks wrong" table, and the three
+  images in `img/`. `img/CfgtoolScreenshot1.png` was replaced by a capture of the panel as it ships
+  (the old one showed the removed `Turn ON` / `Turn OFF` buttons); the original is kept at
+  `_sandbox/CfgtoolScreenshot1-original.png`.
+
 ## Prompt for the next session
 
 ```

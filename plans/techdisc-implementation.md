@@ -23,29 +23,36 @@ hold are still written down in one place.
 | `plans/techdisc-api-v2.md` | The TechDisc V2 API as it is published: the four release numbers, the server-time cursor rules that say a throw is new, low-speed attempts, rate limits, and where the play token is kept |
 | `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the box on the left edge that says what the link is doing, lists that throw's numbers at 20 px — the launch angle with the aim it is added to — and puts `z left  x right  backspace to the lie` under them, and `AngleLines`, the dash at the crosshairs that marks 0 degrees and the dash at the angle the disc leaves at, both only while a shot is being lined up, and `SideStep`, the tap-based side step: `Z`/`X` walk you one step left or right of the aim and leave you there to throw from |
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id, and the documented new-throw wait loop. It compiles the plugin's `MiniJson.cs`, `ServerClock.cs`, `TechDiscTokenStore.cs` and `TechDiscPayload.cs`, so what it tests is what the game runs |
-| `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `play-normal`, `status`. There is no throw-source action: the Tech Disc throws whenever the plugin loads. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
-| `src/TechDiscModGui/`, `tools/mod-gui.cmd` | The same switches in a window instead of a prompt: install, on/off, uninstall, the throw source, the API key, the log. The readme calls it "The control panel". It runs the repo's `tools\*.ps1` rather than re-implementing them, and it reads and writes the play token through `TechDiscTokenStore` - the plugin's own file, compiled in here as `src/TechDiscReader` compiles it |
+| `tools/mod.ps1`, `tools/mod.cmd` | Put the mod in and say what is where: `install`, `uninstall`, `play-normal`, `status`. There is no on and no off, so `enable` and `disable` are accepted only to say so - `enable` installs, `disable` points at `uninstall` and `play-normal`. There is no throw-source action either: the Tech Disc throws whenever the plugin loads. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
+| `src/TechDiscModGui/`, `tools/mod-gui.cmd` | The same things in a window instead of a prompt: one `Install` button, `Uninstall`, `Rebuild plugin`, `Refresh`, starting the game, what the mod does in game, the API key, the log. The readme calls it "The control panel". It runs the repo's `tools\*.ps1` rather than re-implementing them, and it reads and writes the play token through `TechDiscTokenStore` - the plugin's own file, compiled in here as `src/TechDiscReader` compiles it |
 | `tools/gen-proxies.ps1` | Generate Il2CppInterop proxy assemblies from an IL2CPP install (compile-time types) |
 | `tools/build-deploy-il2cpp.ps1` | Fetch + stage the BepInEx 6 Unity.IL2CPP deploy folder, build and stage the IL2CPP plugin |
 | `tools/dgm-paths.ps1` | Where the game install is and where the mod's files are, dot-sourced by the scripts below so they all answer the same way: Steam's registry entry, its library folders, the app manifest for app 2819400, then the usual library roots; and the deploy folder read out of the game's own `doorstop_config.ini` |
 | `tools/install-mod.ps1`, `tools/uninstall-mod.ps1` | Put the mod's two files in a game folder and take them out again; `install-mod.ps1` writes its own marker in the ini and refuses a folder with no `GameAssembly.dll` |
 | `installer/techdisc-mod.iss`, `installer/install-notes.txt`, `installer/README-installed.txt` | The setup program: Inno Setup script that finds the game the same way and installs BepInEx, the plugin, the panel and the tools into the game folder, writing the ini from its own paths; what it says before installing, and the readme it leaves behind |
-| `tools/build-installer.ps1`, `tools/build-installer.cmd` | Stage the payload (loader, BepInEx, dotnet, plugin, config shipped off, panel publish, tools) and compile the setup program with ISCC |
+| `tools/build-installer.ps1`, `tools/build-installer.cmd` | Stage the payload (loader, BepInEx, dotnet, plugin, config with the launch override off, panel publish, tools), refuse to compile when a staged file is missing, read the version from the plugin project and compile the setup program with ISCC |
 | `tools/techdisc-token.ps1`, `tools/techdisc-token.cmd` | Where the play token lives, when it expires, and how to change it (the token is never printed) |
 | `tools/reader.cmd` | The command-line reader without needing to type the `dotnet run` line |
 | `tools/techdisc-stub.py`, `tools/techdisc-reader-test.sh` | A local stand-in for the API's contract, and the checks that run the reader against it — the cursor rules, the low-speed rule, the skew rule, and the replay of a throw captured from the real API with `--raw-out` |
 | `src/TechDiscPanelCheck/`, `tools/panel-test.cmd` | The on-screen throw stats checked without the game: the mapping from a Tech Disc value to a game value, and the lines the panel prints. Compiles the plugin's own files, as the reader and the control panel do |
 | `_sandbox/` | Local scratch: copies of the installs + the deploy folders and logs (not in git) |
 
-## What the switch actually is
+## Installed means loaded — there is no switch
 
-`enable` / `disable` change one line in the game
-folder's `doorstop_config.ini`: `enabled = true` hands the process to BepInEx, `enabled =
-false` leaves it alone. Nothing else is touched, so turning the mod off needs no rebuild
-and survives a game update (after an update, re-run `install`, then regenerate the proxies
-and rebuild). That is the only switch. There is no `techdisc-on` / `techdisc-off` and no
-in-game chord for the throw source: with the plugin loaded the Tech Disc throws, and the
-way to play the game exactly as shipped is `disable`. `tools\mod.cmd play-normal` still
+One line decides whether the mod loads: `enabled = true` in the game folder's
+`doorstop_config.ini` hands the process to BepInEx, `enabled = false` leaves it alone. An
+install writes it `true` — `tools\install-mod.ps1` and the setup program both — so
+installed means working and there is nothing to turn on afterwards. Nothing takes it back
+except taking the mod out: `tools\mod.cmd uninstall` (or the setup program's own Uninstall,
+which knows every file it put down) removes the loader and the ini, and the game then starts
+exactly as shipped. `enable` and `disable` are still accepted at a prompt so that an old note
+does not error: `enable` installs, and `disable` says there is no switch and names
+`uninstall` and `play-normal`. The panel writes no `doorstop_config.ini` at all — it runs
+`tools\mod.ps1`, which is the only writer besides the setup program.
+
+There is no `techdisc-on` / `techdisc-off` and no in-game chord for the throw source either:
+with the plugin loaded the Tech Disc throws. What is left to change is what a throw *writes*:
+`tools\mod.cmd play-normal` still
 writes the plugin's config back to the game's own play — which now means that nothing is
 armed, so no numbers go onto any disc — and it drops the two keys the plugin stopped
 reading, `TechDisc.Enabled` and `Debug.LaunchOverrideInGameControls`, which a stale file
@@ -59,15 +66,16 @@ cannot drift apart, and the token goes through the plugin's own `TechDiscTokenSt
 why the fingerprint the panel prints is the fingerprint in the plugin's log line. **Nothing
 destructive happens quietly**: `Uninstall` asks first, and `Install`, `Uninstall` and `Rebuild`
 refuse while the game is running, because the loader holds the plugin dll and the shim.
-`Turn ON` and `Turn OFF` stay available while it runs — they only edit
-`doorstop_config.ini`, and take effect on the next launch. The key box is masked and its
+There is no on/off action left to keep available while the game runs: an install or an
+uninstall is the only thing that touches the loader, and both need the game closed. The key box is masked and its
 content is never written to the log pane: that pane is what gets pasted into a bug report.
 
 `--selftest` prints `== N passed, M failed` like `tools\techdisc-reader-test.sh`. It covers the
 parts a mistake in would silently get wrong: a key read from the right section (the plugin has
 `Enabled` in both `[Launch]` and `[TechDisc]`), a key written back inside its own section, the
 deploy folder read out of the doorstop ini rather than assumed, the Steam records that name the
-install folder, the widths a small window wraps to, and no report ever containing the token.
+install folder, the widths a small window wraps to, the wheel's and the keyboard's scroll
+arithmetic including the clamp at both ends, and no report ever containing the token.
 
 The window is a scrolling page, not a fixed-height form: one `AutoScroll` panel holds a table
 that sizes itself to its content, every group is `AutoSize` in both directions, and the only
@@ -77,7 +85,28 @@ scrollbar; a narrow one rewraps - `MainForm.PageWrap.For(clientWidth)` is the ar
 `--selftest` checks it - so a long path takes a second line instead of ending at the right
 edge. `WM_MOUSEWHEEL` is routed by a message filter to the scrollable control under the pointer,
 which is what makes the wheel scroll the page over a label or a button, and the log box over
-the log box: Windows otherwise sends the wheel to whatever holds the focus.
+the log box: Windows otherwise sends the wheel to whatever holds the focus. `ProcessCmdKey` does
+the same for the keyboard, because the page holds no focus of its own.
+
+What each of those does was measured on the real window at its 656x459 size by
+`_sandbox\scroll-measure.ps1`, which scrolls with the wheel, the keys and the scrollbar and
+reads the page's position off the banner's own screen row (the topmost UIA element is a title-bar
+button, so a ruler taken from it measured the title bar, not the page):
+
+* the wheel clamps at both ends — scrolled past the bottom it stops at 930 px with no content
+  below the client's bottom edge, scrolled past the top it stops at 0;
+* a wheel **inside the log box** scrolls the log and leaves the page where it was (930 → 930, the
+  log's own pixels changed); a wheel **over a label** scrolls the page (930 → 546 → 930) and leaves
+  the log's pixels unchanged;
+* `PageUp` 930 → 510, `PageDown` → 930, `Home` → 0, `End` → 930, and `PageUp` with the log clicked
+  scrolls the log rather than the page;
+* arrow keys are left to the focused control — they move focus between the buttons (`Refresh` →
+  `Start the game`) rather than scrolling, which is what a dialog's arrows are for, and that is
+  why `PageScrollApplies` gives the page the arrows only when nothing focusable has the focus;
+* dragging the scrollbar's thumb 144 px down moved the page 0 → 503 px. The bar is Windows' own on
+  `Panel.AutoScroll` — nothing in the panel draws it — so the thumb's rows are read from the
+  pixels at the client's right edge (track ≈ 240 grey, thumb ≈ 205) and the page is what had to
+  follow it.
 
 Needs the .NET SDK; the wrapper builds it on the first start. With no argument it opens
 `src\TechDiscModGui\bin\Release\net8.0-windows\TechDiscModGui.exe`; with an argument it runs the
@@ -125,7 +154,10 @@ ninth line fell outside it and was not drawn at all.
 
 **The box needs the loader, and that is the whole of "the pane is gone".** It is drawn by the
 plugin, so with BepInEx not loading nothing is drawn — no box, no dashes, no `TechDiscInput`
-lines in the log — and the game is the one as shipped. Measured 2026-11-28 on the installed game:
+lines in the log — and the game is the one as shipped. The paragraph below is the record of a
+2026-11-28 measurement taken while an on/off switch still existed; `enabled = false`, `MOD IS OFF`,
+`GAME CONTROLS` and `Ctrl+F12` are all gone from the mod, and what loads now is decided by the
+install alone. Measured on the installed game:
 `tools\mod.cmd status` read `installed: yes, doorstop enabled = false -> mod OFF`, and
 `G:\Games\steam_joe\steamapps\common\Disc Golf Masters\doorstop_config.ini` held `enabled = false`,
 written at 21:31 while the test runs were being done. What wrote it was a check rather than a
@@ -317,6 +349,29 @@ is the walk that gets both right:
   out of the dump: `UI pointer: [i/N] …` and `button[i] …` are not the same order, so a driver
   that steps the dump's index presses something else and waits for a `UI click: [i]` that never
   comes. Step F9 until the newest pointer line names the button, then press F10.
+
+## The setup program a player runs
+
+`tools\build-installer.cmd` → `_sandbox\installer-out\TechDiscMod-Setup-<version>.exe`. The
+version is read from `<Version>` in `src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj` — one
+place, so the setup program, the dll it carries and the marker line it writes into the ini cannot
+disagree; `installer\techdisc-mod.iss` refuses to compile without it.
+
+What it does, and how each part was checked against `_sandbox\game-full` (a copy of the real
+install, so the real exe and the real `GameAssembly.dll`) rather than a dummy folder:
+
+| part | measured |
+|---|---|
+| finding the game | Steam's registry, `libraryfolders.vdf`, `appmanifest_2819400.acf`, then the usual library roots; the folder found is shown on the folder page, and `NextClick` refuses a folder with no `Disc Golf Masters.exe` or no `GameAssembly.dll` with the reason. A `/DIR` run has no wizard to ask in, so `InitializeSetup` refuses a folder that is not the game there |
+| staging | the payload's contents are copied *into* the staged folders (`dotnet\*` → `game\dotnet`), not the folders themselves: `Copy-Item` puts a source folder inside an existing destination, which put `coreclr.dll` at `dotnet\dotnet\coreclr.dll` — the loader then looked at `dotnet\coreclr.dll`, found nothing and the game started with no mod and no message. The build now refuses to compile when `winhttp.dll`, `BepInEx\core\BepInEx.Unity.IL2CPP.dll`, `dotnet\coreclr.dll`, the plugin dll or its config is missing from the payload |
+| installed = loaded | `ssPostInstall` writes the whole `doorstop_config.ini` from the paths it installed to, with `enabled = true` and absolute `target_assembly` / `coreclr_path` / `corlib_dir`. Verified after a silent install: the file carries the marker line and both paths inside `_sandbox\game-full`, and launching that game logged `Loading [TechDiscInput 0.0.1]`, `Harmony patches applied: 7`, the status HUD and `TechDisc link: listening from launch` |
+| the panel, always | the panel is installed without being asked (it is what the install is for), gets a Start-menu shortcut always and a Desktop shortcut under a task ticked by default — "Create a shortcut on the Desktop for the Tech Disc control panel", seen ticked on the wizard's Extras page |
+| opening it at the end | the finish page's `postinstall` entry "Open the Tech Disc control panel (paste your Play token there)" is ticked by default (Inno ticks a postinstall box unless `unchecked` is given, and it is the only entry there) — seen ticked, and pressing Finish started `TechDiscModGui.exe` reading the folder it had just installed into |
+| taking it out | `unins000.exe /VERYSILENT` removed `winhttp.dll`, `BepInEx`, `dotnet`, `doorstop_config.ini`, `TechDiscMod` and the Desktop shortcut, leaving the game's own files |
+
+The wizard was driven from screenshots (`_sandbox\shots\wiz-tasks.png`, `wiz-finish.png`), which is
+also how the finish page's ticked box was confirmed: the Inno wizard exposes no UIA control types or
+rectangles, so its buttons are clicked at the pixel position read off its own client capture.
 
 ## The Mono proof-of-concept, removed
 

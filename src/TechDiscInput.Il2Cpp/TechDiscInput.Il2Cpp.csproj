@@ -25,6 +25,10 @@
     <Nullable>disable</Nullable>
     <AssemblyName>TechDiscInput.Il2Cpp</AssemblyName>
     <RootNamespace>TechDiscInput</RootNamespace>
+    <!-- The mod's version, and the only place it is written: tools\build-installer.ps1 reads
+         this tag and passes it to Inno Setup, so the setup program, the plugin and its file
+         name cannot disagree. -->
+    <Version>1.0.0</Version>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <!-- proxy assemblies use unsafe pointer access to the native fields -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

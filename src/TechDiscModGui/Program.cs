@@ -91,7 +91,7 @@ namespace TechDiscModGui
         {
             Console.WriteLine("TechDiscModGui - the Tech Disc mod's control panel");
             Console.WriteLine();
-            Console.WriteLine("  (no arguments)   open the window: install, on/off, the API key, the log");
+            Console.WriteLine("  (no arguments)   open the window: Install, the API key, the log");
             Console.WriteLine("  --status         print what is where and what the next launch does");
             Console.WriteLine("  --check-key      read the stored key and ask the API whether it works");
             Console.WriteLine("  --selftest       run the panel's own checks (no game, no network, no real files touched)");

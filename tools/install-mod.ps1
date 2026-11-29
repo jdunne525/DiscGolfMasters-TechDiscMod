@@ -22,9 +22,9 @@
 #   powershell -File tools\install-mod.ps1 -GameDir "<install>" -DeployDir "<BepInEx folder>"
 #   powershell -File tools\install-mod.ps1 -DryRun               # say what would be written
 #
-# A fresh install is switched off: `enabled = false`, so two extra files sit there doing
-# nothing until tools\mod.cmd enable (or -Enable here) asks for the loader. A
-# doorstop_config.ini that this mod did not write is left alone unless -Force says otherwise.
+# An install is switched on: `enabled = true`, because there is no on/off switch to press
+# afterwards - installed means the loader loads and the Tech Disc throws. A doorstop_config.ini
+# that this mod did not write is left alone unless -Force says otherwise.
 #
 # [CmdletBinding] is not decoration: without it PowerShell takes an unknown -DryRu or -DryRun2
 # as an ordinary argument and runs the install, which is the opposite of what was asked.
@@ -35,7 +35,6 @@ param(
     [string]$RepoDir = '',
     [string]$DeployDir = '',
     [switch]$DryRun,
-    [switch]$Enable,
     [switch]$Force
 )
 
@@ -75,7 +74,9 @@ if ((Test-Path $IniPath) -and -not $Force) {
     }
 }
 
-$Enabled = if ($Enable) { 'true' } else { 'false' }
+# Installed means loaded: this is the line that decides it, written true here and by the setup
+# program and by nothing else.
+$Enabled = 'true'
 
 # BepInEx 6: doorstop hands the process to BepInEx.Unity.IL2CPP, which starts the bundled
 # .NET 6 coreclr and builds the game's IL2CPP domain from the metadata.
@@ -115,18 +116,17 @@ Write-Host "  backend: IL2CPP (BepInEx 6)"
 Write-Host "  loader:  $loader"
 Write-Host "  plugins: $(DgmPath $DeployDir 'BepInEx\plugins')"
 Write-Host "  log:     $(DgmPath $DeployDir 'BepInEx\LogOutput.log')"
-$switch = "  switch:  enabled = $Enabled"
-$switch += if ($Enable) { ' - the mod loads at the next launch' } else { ' - the files sit there doing nothing until tools\mod.cmd enable' }
-Write-Host $switch
+Write-Host "  switch:  enabled = $Enabled - the mod loads at the next launch"
 Write-Host ''
 Write-Host 'Start the game from Steam (the Steam client must be logged in, or the game'
 Write-Host 'exits with "SteamAPI_Init() failed"). The EA build shows a "game modification'
 Write-Host 'identified" dialog on launch: Enter dismisses it, and only online play is lost.'
 Write-Host ''
-Write-Host "The mod's on/off switch is tools\mod.cmd (or the control panel):"
-Write-Host '  tools\mod.cmd status      what is installed, and whether it loads next launch'
-Write-Host '  tools\mod.cmd enable      load the mod: the Tech Disc is the throw source'
-Write-Host '  tools\mod.cmd disable     the game starts exactly as shipped'
+Write-Host 'Paste your Tech Disc Play token once, or the mod loads and reads nothing:'
+Write-Host '  the control panel, or  tools\techdisc-token.cmd -Token "<token>"'
+Write-Host 'What is installed is answered by:'
+Write-Host '  tools\mod.cmd status      what is installed, and what the next launch does'
+Write-Host '  tools\mod.cmd uninstall   the game starts exactly as shipped again'
 Write-Host 'In game: a small box on the left edge says TECH DISC, with the link''s state and'
 Write-Host 'the throw''s numbers under it - the launch angle with the aim it is added to - and'
 Write-Host 'the side step''s keys on its last line. F9 held >= 0.6 s fires one scripted throw,'

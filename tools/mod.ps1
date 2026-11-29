@@ -1,31 +1,29 @@
-# mod.ps1 - turn the TechDisc mod on and off, in one command, without copying files
-# by hand.
+# mod.ps1 - put the TechDisc mod in the game, or take it out, in one command, without
+# copying files by hand.
 #
-#   tools\mod.cmd status              what is installed where, and whether it is on
-#   tools\mod.cmd install             put the mod's two files in the game folder (off)
-#   tools\mod.cmd enable              inject on the next launch (a running game is unaffected)
-#   tools\mod.cmd disable             stop injecting: the game launches exactly as Valve
-#                                     shipped it, and the mod's files stay put
+#   tools\mod.cmd status              what is installed where, and what the next launch does
+#   tools\mod.cmd install             put the mod's two files in the game folder: installed
+#                                     means it loads, and the Tech Disc throws the disc
 #   tools\mod.cmd uninstall           delete those two files again (nothing else is deleted)
 #   tools\mod.cmd play-normal         the plugin's config back to the game's own play: the
 #                                     launch override off, the harness keys off. What a test run
 #                                     left in the file goes with it.
 #
-# One switch, in the game folder:
-#   doorstop_config.ini - does BepInEx load at all?  enable/disable.
-# While BepInEx is not loaded nothing of the mod runs. There is no second switch: the Tech
-# Disc is the throw source whenever the plugin is loaded, and there is no key and no config
-# key that hands the throw back to the game's own controls - tools\mod.cmd disable takes the
-# plugin out, which is the game exactly as shipped. What the plugin's config still decides is
-# which numbers go onto which disc (Launch.Enabled and the Launch.* values, and the TechDisc
-# keys), and LaunchOverride.Writes is the rule that says whether a throw is written at all:
-# nothing armed - no Tech Disc throw and Launch.Enabled off - and the game's own swing throws.
+# There is no on and no off. An install is an install: the two files go in, doorstop_config.ini
+# says `enabled = true`, and BepInEx loads from the next launch - so the Tech Disc is the throw
+# source. Nothing in this repo writes anything but true into that line; an ini that says
+# otherwise is a leftover from an older build, and re-running install puts it back. Taking the
+# mod out is uninstall, which is the game exactly as shipped. There is no second switch
+# either: no key in game and no config key hands the throw back to the game's own controls.
+# What the plugin's config still decides is which numbers go onto which disc (Launch.Enabled
+# and the Launch.* values, and the TechDisc keys), and LaunchOverride.Writes is the rule that
+# says whether a throw is written at all: nothing armed - no Tech Disc throw and Launch.Enabled
+# off - and the game's own swing throws.
 #
-# Enabling and disabling is a one-line change in the game folder's doorstop_config.ini:
-# `enabled = true` hands the process to BepInEx, `enabled = false` leaves it alone. That
-# is why turning the mod off does not need a rebuild, a Steam verify, or the deploy folder
-# to be present - and why it survives a game update (re-run install after an update, then
-# regenerate the proxies and rebuild the plugin).
+# What install changes in the game folder is one line's worth of text in
+# doorstop_config.ini, so an install needs no rebuild, no Steam verify and no deploy folder
+# present - and it survives a game update (re-run install after an update, then regenerate the
+# proxies and rebuild the plugin).
 #
 # The two files it adds are winhttp.dll (Unity's doorstop shim) and doorstop_config.ini
 # (which says where BepInEx lives). Everything else - BepInEx, the plugin dll, its config,
@@ -40,12 +38,16 @@
 # The .cmd wrappers in this folder run this script with -ExecutionPolicy Bypass, which is
 # what a machine where "running scripts is disabled" needs.
 #
-#   powershell -File tools\mod.ps1 -Action enable
+#   powershell -File tools\mod.ps1 -Action install
 #   powershell -File tools\mod.ps1 -Action install -GameDir "D:\SteamLibrary\steamapps\common\Disc Golf Masters"
-#   powershell -File tools\mod.ps1 -Action enable -Build
+#   powershell -File tools\mod.ps1 -Action install -Build
+#
+# `enable` and `disable` are still accepted, so an old note typed at a prompt does nothing
+# surprising: enable installs - which is what turning it on used to mean - and disable says
+# there is no off switch and points at uninstall.
 
 param(
-    [ValidateSet('status', 'install', 'uninstall', 'enable', 'disable', 'play-normal')]
+    [ValidateSet('status', 'install', 'uninstall', 'play-normal', 'enable', 'disable')]
     [string]$Action = 'status',
     [string]$GameDir = '',
     [string]$RepoDir = (Split-Path -Parent $PSScriptRoot),
@@ -85,6 +87,9 @@ function Enabled-State {
     return $null
 }
 
+# The loader's own line, written `true` and never anything else: an installed mod loads. The
+# replace exists because a doorstop_config.ini an older build wrote can hold `enabled = false`,
+# and install is the command that puts it right.
 function Set-Enabled([string]$on) {
     $t = Get-Content $ini -Raw
     $t = [regex]::Replace($t, '(?m)^(\s*enabled\s*=\s*)\w+', "`$1$on")
@@ -145,54 +150,57 @@ if ($Build) {
     if ($LASTEXITCODE -ne 0) { throw "build-deploy-il2cpp.ps1 failed ($LASTEXITCODE)" }
 }
 
+# Install is the one action that puts the mod in. The loader and the plugin are checked before
+# the ini is written, so an installed game folder always loads something rather than nothing.
+function Install-Mod {
+    if (-not (Test-Path $plugin)) {
+        throw "no TechDiscInput.Il2Cpp.dll in $DeployDir\BepInEx\plugins - run tools\build-deploy-il2cpp.ps1 (or mod.ps1 -Action install -Build)."
+    }
+    if (-not (Test-Path (DgmPath $DeployDir 'BepInEx\core'))) {
+        throw "the deploy folder $DeployDir has no BepInEx - the mod cannot load from it. Re-run tools\build-deploy-il2cpp.ps1."
+    }
+    if (-not (Is-Installed)) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-mod.ps1') `
+            -GameDir $GameDir -RepoDir $RepoDir -DeployDir $DeployDir
+        if ($LASTEXITCODE -ne 0) { throw "install-mod.ps1 failed ($LASTEXITCODE)" }
+    }
+    else { Write-Host "already installed in $GameDir - making sure it loads" }
+    # installed means loaded, and this line is what decides it: written true here too, so a
+    # game folder whose ini an older build left at false is put right by the same command.
+    Set-Enabled 'true'
+    Write-Host "MOD IS INSTALLED for the next launch of $GameDir"
+    Write-Host '  the Tech Disc is the throw source: a throw on your Tech Disc puts its numbers'
+    Write-Host '  on the next disc and releases it (TechDisc.AutoThrow, on by default).'
+    Write-Host "  the EA build shows a 'game modification identified' dialog on launch: press Enter."
+    Write-Host '  Online play is not available while the mod is installed; solo and offline rounds are.'
+    Write-Host "  In game, the box on the left edge is the link's state and the throw's numbers,"
+    Write-Host "  with the side step's keys (Z, X, Backspace) on its last line."
+    Write-Host "  Nothing is written while nothing is armed: with no Tech Disc throw and Launch.Enabled"
+    Write-Host "  off, the game's own swing gives every throw its speed, spin, hyzer, nose and angle."
+    Write-Host '  tools\mod.cmd uninstall takes the two files out; the game then starts as shipped.'
+}
+
 switch ($Action) {
-    'install' {
-        if (-not (Is-Installed)) {
-            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-mod.ps1') `
-                -GameDir $GameDir -RepoDir $RepoDir -DeployDir $DeployDir
-            if ($LASTEXITCODE -ne 0) { throw "install-mod.ps1 failed ($LASTEXITCODE)" }
-        }
-        else { Write-Host "already installed in $GameDir" }
-        # a fresh install starts off: two extra files that do nothing until enabled
-        Set-Enabled 'false'
-        Write-Host "the mod is installed and OFF. tools\mod.cmd enable turns it on."
+    'install' { Install-Mod }
+
+    # accepted so that an old note read at a prompt installs instead of erroring
+    'enable' {
+        Write-Host 'There is no switch to turn on: an installed mod loads, so this installs it.'
+        Install-Mod
+    }
+
+    'disable' {
+        if (-not (Is-Installed)) { Write-Host "nothing is installed in $GameDir - the game already starts exactly as shipped."; return }
+        Write-Host 'There is no switch to turn off: installed means the mod loads at the next launch.'
+        Write-Host '  To play the game exactly as shipped, take the mod out:'
+        Write-Host "    tools\mod.cmd uninstall   (or that setup program's own Uninstall, if TechDiscMod-Setup.exe installed it)"
+        Write-Host '  To keep the mod but let your own swing throw the disc, play with nothing armed:'
+        Write-Host '    tools\mod.cmd play-normal'
     }
 
     'uninstall' {
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'uninstall-mod.ps1') `
             -GameDir $GameDir -RepoDir $RepoDir
-    }
-
-    'enable' {
-        if (-not (Is-Installed)) {
-            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-mod.ps1') `
-                -GameDir $GameDir -RepoDir $RepoDir -DeployDir $DeployDir
-            if ($LASTEXITCODE -ne 0) { throw "install-mod.ps1 failed ($LASTEXITCODE)" }
-        }
-        if (-not (Test-Path $plugin)) {
-            throw "no TechDiscInput.Il2Cpp.dll in $DeployDir\BepInEx\plugins - run tools\build-deploy-il2cpp.ps1 (or mod.ps1 -Action enable -Build)."
-        }
-        if (-not (Test-Path (DgmPath $DeployDir 'BepInEx\core'))) {
-            throw "the deploy folder $DeployDir has no BepInEx - the mod cannot load from it. Re-run tools\build-deploy-il2cpp.ps1."
-        }
-        Set-Enabled 'true'
-        Write-Host "MOD IS ON for the next launch of $GameDir"
-        Write-Host '  the Tech Disc is the throw source: a throw on your Tech Disc puts its numbers'
-        Write-Host '  on the next disc and releases it (TechDisc.AutoThrow, on by default).'
-        Write-Host "  the EA build shows a 'game modification identified' dialog on launch: press Enter."
-        Write-Host "  Online play is not available while the mod is on; solo and offline rounds are."
-        Write-Host "  In game, the box on the left edge is the link's state and the throw's numbers,"
-        Write-Host "  with the side step's keys (Z, X, Backspace) on its last line."
-        Write-Host "  Nothing is written while nothing is armed: with no Tech Disc throw and Launch.Enabled"
-        Write-Host "  off, the game's own swing gives every throw its speed, spin, hyzer, nose and angle."
-        Write-Host "  Turn it off again with tools\mod.cmd disable (the game then starts as shipped)."
-    }
-
-    'disable' {
-        if (-not (Is-Installed)) { Write-Host "nothing is installed in $GameDir - nothing to disable."; return }
-        Set-Enabled 'false'
-        Write-Host "MOD IS OFF. The game launches exactly as shipped; the mod's files stay in place."
-        Write-Host "  Bring it back with tools\mod.cmd enable."
     }
 
     'play-normal' {
@@ -208,7 +216,7 @@ switch ($Action) {
         Write-Host '  reads - TechDisc.Enabled, Debug.LaunchOverrideInGameControls - go with the file,'
         Write-Host '  which is replaced whole.'
         Write-Host "  a swing the game is putting with takes only a putt's numbers, whatever those keys say."
-        Write-Host "  $(if ((Enabled-State) -eq 'true') { 'The mod is still loaded, so a Tech Disc throw still throws the disc and its box shows on the left edge: tools\mod.cmd disable takes the mod out altogether, and the game then starts exactly as shipped.' } else { 'The mod is not loaded: the game starts exactly as shipped.' })"
+        Write-Host "  $(if ((Enabled-State) -eq 'true') { 'The mod is installed, so a Tech Disc throw throws the disc and its box shows on the left edge: tools\mod.cmd uninstall takes the mod out altogether, and the game then starts exactly as shipped.' } else { 'The mod is not installed: the game starts exactly as shipped.' })"
         Write-Host "  The play token is untouched: it lives with the game's own data, not in this file."
         $notes = Plugin-Config-Notes
         if ($notes.Count -gt 0) { Write-Host '  still holding something:'; foreach ($n in $notes) { Write-Host "    - $n" } }
@@ -226,15 +234,15 @@ switch ($Action) {
         }
         if (Is-Installed) {
             $e = Enabled-State
-            Write-Host "installed: yes, doorstop enabled = $e  -> $(if ($e -eq 'true') { 'MOD ON for the next launch' } elseif ($e -eq 'false') { 'mod OFF (files present, game untouched)' } else { 'the ini has no enabled line' })"
+            Write-Host "installed: yes  -> $(if ($e -eq 'true') { 'the mod loads at the next launch, and the Tech Disc throws' } elseif ($e -eq 'false') { 'doorstop_config.ini says enabled = false, a leftover from an older build: tools\mod.cmd install writes it back to true' } else { 'the ini has no enabled line: tools\mod.cmd install writes it' })"
         } else {
-            Write-Host 'installed: no (no winhttp.dll + doorstop_config.ini of ours in the game folder)'
+            Write-Host 'installed: no (no winhttp.dll + doorstop_config.ini of ours in the game folder) - tools\mod.cmd install puts them in'
         }
         Write-Host "log:    $log $(if (Test-Path $log) { '' } else { '(none yet)' })"
         Write-Host 'throw source: TECH DISC whenever the plugin is loaded - there is no switch for it,'
-        Write-Host '  and no key that presses one. tools\mod.cmd disable takes the plugin out.'
+        Write-Host '  and no key that presses one. tools\mod.cmd uninstall takes the plugin out.'
         if ((Enabled-State) -ne 'true') {
-            Write-Host '  the mod is not loaded, so nothing is read and nothing is written.'
+            Write-Host '  the mod is not installed, so nothing is read and nothing is written.'
         } else {
             $armedAtLaunch = (Test-Path $pluginCfg) -and ((Get-Content $pluginCfg -Raw) -match '(?ms)\[Launch\].*?^\s*Enabled\s*=\s*true')
             Write-Host "  what is armed at the next launch: $(if ($armedAtLaunch) { "Launch.Enabled is on, so the config's values go onto every throw" } else { "nothing: the game's own swing throws until a Tech Disc throw arrives" })"

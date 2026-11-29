@@ -79,7 +79,7 @@
 // Launch.Enabled - so a disc thrown with no Tech Disc throw behind it still leaves with the
 // game's own speed, spin, hyzer, nose and angle. A swing the game is putting with takes only
 // a putt's numbers - a drive's numbers cannot describe a 20-foot touch, and writing them was
-// what made putting broken. tools\mod.cmd disable takes the whole plugin out, which is the
+// what made putting broken. tools\mod.cmd uninstall takes the whole plugin out, which is the
 // way to play the game exactly as shipped. StatusHud prints the release angle, and AngleLines
 // draws a horizontal line across the aiming view at the level direction of the aim - the 0
 // degrees the crosshairs are offset from - so what angle the disc will leave at, and how far

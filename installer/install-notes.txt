@@ -3,40 +3,46 @@ Tech Disc mod for Disc Golf Masters
 
 What this does
 --------------
-It puts the mod into the Disc Golf Masters folder: BepInEx 6 (Unity.IL2CPP), the plugin
-that throws your Tech Disc on a normal swing, and the control panel that holds the mod's
-switches. The game folder gets two extra files that make the game load it - winhttp.dll and
-doorstop_config.ini - and nothing else of the game's own files is changed.
+It puts the mod into the Disc Golf Masters folder: BepInEx 6 (Unity.IL2CPP), the plugin that
+throws your Tech Disc throw in the game, and the control panel that holds your Tech Disc Play
+token and the mod's few choices. The game folder gets two extra files that make the game load
+them - winhttp.dll and doorstop_config.ini - and nothing else of the game's own files is
+changed.
+
+Installed means working. There is no switch to turn the mod on and none to turn it off: once
+this setup program has finished, your Tech Disc throws the disc from the next launch. To play
+the game exactly as shipped again, uninstall it.
 
 Before you start
 ----------------
-Close the game if it is running, and close Steam's "verify integrity" if it is working.
-The loader files cannot be replaced while the game holds them.
+Close the game if it is running, and close Steam's "verify integrity" if it is working. The
+loader files cannot be replaced while the game holds them.
 
 The folder on the next page is the game's folder. It was found through Steam; change it if
 Steam has this game in more than one place. The installer needs the folder holding
 "Disc Golf Masters.exe" and "GameAssembly.dll" - the shipped build.
 
-What "Turn the mod on" means
-----------------------------
-The mod has one switch: whether the plugin is loaded at all. While it loads, Tech Disc
-online play is off on this machine (the game refuses its anti-cheat handshake), and the game
-shows a dialog at every launch that a game modification was identified - press Enter on that
-window and the game continues. Untick the box to install without loading the mod: your swings
-stay the game's own, and the control panel or "mod.cmd enable" turns it on later.
+When it finishes
+----------------
+1. Leave "Open the Tech Disc control panel" ticked (it is ticked already) and press Finish:
+   the panel opens. A shortcut is created too, on the Desktop and in the Start menu, for
+   opening it later.
+2. Paste your Tech Disc Play token into the panel and press Save key. That is what lets your
+   throws throw the disc, and it is pasted once here because the game keeps its own copy in a
+   place this mod cannot read.
+3. Start the game from Steam. Press Enter on the dialog that says a game modification was
+   identified.
+4. Throw your Tech Disc. The disc in the game flies with your speed, spin, hyzer, nose angle
+   and launch angle, and a box on the left of the screen shows those numbers.
 
-After the install
------------------
-1. Open the Tech Disc control panel (its shortcut is offered at the end of this install).
-   Paste your Tech Disc Play token into it - that is what lets your swings throw the disc,
-   and it has to be pasted once here because the game writes it to a place this mod cannot
-   read.
-2. Start the game from Steam. Press Enter on the modification dialog.
-3. Swing like you always do: with the mod on, a Tech Disc swing throws the disc with your
-   settings. A normal throw still throws the normal disc.
+Online play
+-----------
+While the mod is installed the game's online modes are closed on this machine: the game
+refuses its anti-cheat handshake once a modification is present. Solo rounds, practice and
+offline games are unaffected.
 
 Uninstall
 ---------
 "Add and remove programs" entry "Tech Disc mod for Disc Golf Masters" - it removes the loader,
-BepInEx, the plugin, the config it wrote and the panel. The game folder is left alone after
-that except for BepInEx's own log folder, which you can delete by hand.
+BepInEx, the plugin, the config it wrote, the panel and the shortcuts. The game's own files are
+never modified, so afterwards the game is as Steam installed it.

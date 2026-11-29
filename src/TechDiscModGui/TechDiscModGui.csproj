@@ -1,11 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    TechDiscModGui: the mod's control panel - one window for install, on/off, the throw
-    source, the play token (the Tech Disc API key) and the log, so a person who does not
-    mod games never has to read a PowerShell script to use it.
+    TechDiscModGui: the mod's control panel - one window for Install, the play token (the
+    Tech Disc API key) and the log, so a person who does not mod games never has to read a
+    PowerShell script to use it. Installed means the mod loads: there is no on and no off
+    to press, so the window has one Install button.
 
-    It is a front end, not a second implementation of the mod's switches: install,
+    It is a front end, not a second implementation of the mod's install: install,
     uninstall and the plugin build run the same tools\*.ps1 that tools\mod.cmd runs, and
     the token file is read and written through TechDiscTokenStore - the plugin's own code,
     compiled in here exactly as src\TechDiscReader compiles it, so all three sides agree

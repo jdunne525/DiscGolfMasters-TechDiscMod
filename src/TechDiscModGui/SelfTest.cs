@@ -16,6 +16,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Windows.Forms;
 using TechDiscInput;
 
 namespace TechDiscModGui
@@ -48,6 +49,7 @@ namespace TechDiscModGui
                 StateReportIsSafe();
                 BannerWithoutGame();
                 SmallWindowWidths();
+                WheelAndKeyScroll();
                 LogTail(scratch);
             }
             finally
@@ -90,6 +92,74 @@ namespace TechDiscModGui
                 Check($"widths grow with the window at {w}", step.Content >= previous.Content && step.ValueColumn >= previous.ValueColumn);
                 previous = step;
             }
+        }
+
+        // ---- scrolling -----------------------------------------------------------------
+
+        // The page scrolls three ways: the wheel, the keyboard, and the scrollbar Windows draws.
+        // The wheel's and the keyboard's arithmetic is pure, so it is checked here; the pixels are
+        // checked by driving the real window (_sandbox\scroll-measure.ps1), which is the only thing
+        // that can see a scrollbar, a wheel landing on the log box, and the page following a dragged
+        // thumb.
+        private static void WheelAndKeyScroll()
+        {
+            const int notch = 120, lines = 3, view = 400, font = 16;
+
+            // A wheel notch is negative toward the top, because AutoScrollPosition counts how far
+            // the page has been scrolled down.
+            Check("a wheel notch down moves the page down",
+                MainForm.WheelPageDelta(-120, notch, lines, view, font) > 0);
+            Check("a wheel notch up moves the page up",
+                MainForm.WheelPageDelta(120, notch, lines, view, font) < 0);
+            Check("a notch is the system's lines of the panel's own font",
+                MainForm.WheelPageDelta(-120, notch, lines, view, font) == lines * Math.Max(12, font));
+            Check("three notches are three times one",
+                MainForm.WheelPageDelta(-360, notch, lines, view, font) == 3 * MainForm.WheelPageDelta(-120, notch, lines, view, font));
+            Check("a negative line count means a whole screen per notch",
+                MainForm.WheelPageDelta(-120, notch, -1, view, font) == view);
+            Check("a zero scroll delta still means a 120-tick notch",
+                MainForm.WheelPageDelta(-120, 0, lines, view, font) == MainForm.WheelPageDelta(-120, notch, lines, view, font));
+            Check("a font smaller than 12 px still moves a readable line",
+                MainForm.WheelPageDelta(-120, notch, 1, view, 4) == 12);
+
+            // The clamp is what stops the page overscrolling past its last group.
+            Check("a scroll past the bottom stops at the bottom", MainForm.ScrollTo(200, 400, 500) == 500);
+            Check("a scroll that lands inside the page is not clamped early", MainForm.ScrollTo(90, 400, 500) == 490);
+            Check("a scroll past the top stops at the top", MainForm.ScrollTo(30, -400, 500) == 0);
+            Check("a scroll inside the page moves by its delta", MainForm.ScrollTo(100, 40, 500) == 140);
+            Check("nothing is scrolled off a page that is already at the top", MainForm.ScrollTo(0, -10, 500) == 0);
+            Check("a page with nothing to scroll stays at nought", MainForm.ScrollTo(0, 100, 0) == 0);
+
+            // The keys, and who gets them.
+            Check("arrow down is a downward scroll", MainForm.PageScrollOf(Keys.Down) == MainForm.PageScroll.Down);
+            Check("arrow up is an upward scroll", MainForm.PageScrollOf(Keys.Up) == MainForm.PageScroll.Up);
+            Check("page down is a screen down", MainForm.PageScrollOf(Keys.PageDown) == MainForm.PageScroll.PageDown);
+            Check("home and end are the ends of the page",
+                MainForm.PageScrollOf(Keys.Home) == MainForm.PageScroll.Top && MainForm.PageScrollOf(Keys.End) == MainForm.PageScroll.Bottom);
+            Check("a letter is nobody's scroll key", MainForm.PageScrollOf(Keys.Z) == MainForm.PageScroll.None);
+            Check("a modified arrow is still the arrow", MainForm.PageScrollOf(Keys.Control | Keys.Down) == MainForm.PageScroll.Down);
+            Check("a page key moves a screen, an arrow moves lines",
+                MainForm.PageScrollDistance(MainForm.PageScroll.PageDown, view, font) == view &&
+                MainForm.PageScrollDistance(MainForm.PageScroll.Down, view, font) < view &&
+                MainForm.PageScrollDistance(MainForm.PageScroll.Down, view, font) > 0);
+            Check("up and down are the same distance", Math.Abs(MainForm.PageScrollDistance(MainForm.PageScroll.Up, view, font)) ==
+                Math.Abs(MainForm.PageScrollDistance(MainForm.PageScroll.Down, view, font)));
+            Check("the ends move nothing by themselves",
+                MainForm.PageScrollDistance(MainForm.PageScroll.Top, view, font) == 0 &&
+                MainForm.PageScrollDistance(MainForm.PageScroll.None, view, font) == 0);
+
+            // Nothing you type into may lose its caret keys to the page, and the buttons keep
+            // their arrow-key focus navigation.
+            Check("the page scrolls when nothing is focused", MainForm.PageScrollApplies(MainForm.PageScroll.Down, null));
+            Check("and when the form itself has the focus", MainForm.PageScrollApplies(MainForm.PageScroll.Down, new Form()));
+            Check("the log box keeps its arrows", !MainForm.PageScrollApplies(MainForm.PageScroll.Down, new TextBox()));
+            Check("and the log box keeps its page keys", !MainForm.PageScrollApplies(MainForm.PageScroll.PageDown, new TextBox()));
+            Check("a button keeps its arrow navigation", !MainForm.PageScrollApplies(MainForm.PageScroll.Down, new Button()));
+            Check("a checkbox keeps its arrow navigation", !MainForm.PageScrollApplies(MainForm.PageScroll.Up, new CheckBox()));
+            Check("page keys still scroll while a button is focused",
+                MainForm.PageScrollApplies(MainForm.PageScroll.PageDown, new Button()) &&
+                MainForm.PageScrollApplies(MainForm.PageScroll.Bottom, new Button()));
+            Check("no key scrolls when there is nothing to scroll", !MainForm.PageScrollApplies(MainForm.PageScroll.None, null));
         }
 
         // ---- ini / plugin config -------------------------------------------------------
@@ -284,12 +354,19 @@ namespace TechDiscModGui
         {
             var st = new ModState { HasGame = false };
             Check("no game is said plainly", st.Banner().StartsWith("No Disc Golf Masters install found"));
-            var off = new ModState { HasGame = true, IsIl2Cpp = true, Installed = true, DoorstopEnabled = "false" };
-            Check("installed but off says the game is untouched", off.Banner().StartsWith("MOD IS OFF"));
-            var on = new ModState { HasGame = true, IsIl2Cpp = true, Installed = true, DoorstopEnabled = "true" };
-            Check("on says what throws", on.Banner().Contains("TECH DISC") && on.ModOn);
             var notInstalled = new ModState { HasGame = true, IsIl2Cpp = true };
             Check("nothing installed is said plainly", notInstalled.Banner().StartsWith("NOT INSTALLED"));
+            Check("and it says what to press", notInstalled.Banner().Contains("Install"));
+            var installed = new ModState { HasGame = true, IsIl2Cpp = true, Installed = true, DoorstopEnabled = "true" };
+            Check("installed says it loads and what throws", installed.Banner().Contains("INSTALLED") &&
+                installed.Banner().Contains("TECH DISC") && installed.Banner().Contains("loads") && installed.LoadsAtNextLaunch);
+            Check("installed is not said as a switch being on", !installed.Banner().Contains("MOD IS ON") && !installed.Banner().Contains("Turn"));
+            // the one state that is not an install's doing: an ini an older build left at false
+            var stale = new ModState { HasGame = true, IsIl2Cpp = true, Installed = true, DoorstopEnabled = "false" };
+            Check("a stale ini that does not load is said as installable", stale.Banner().StartsWith("INSTALLED") &&
+                stale.Banner().Contains("enabled = false") && stale.Banner().Contains("Install") && !stale.LoadsAtNextLaunch);
+            var noLine = new ModState { HasGame = true, IsIl2Cpp = true, Installed = true };
+            Check("an ini with no enabled line does not load", !noLine.LoadsAtNextLaunch);
             var mono = new ModState { HasGame = true, IsIl2Cpp = false, GameDir = @"X:\game" };
             Check("a build this mod cannot load is refused", mono.Banner().StartsWith("NOT THE SHIPPED BUILD") && !mono.SupportedInstall);
             Check("and said as the build it is", mono.BackendText().Contains("not an IL2CPP install") && mono.BackendText().Contains("2819400"));

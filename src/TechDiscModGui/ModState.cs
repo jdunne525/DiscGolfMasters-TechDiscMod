@@ -4,8 +4,8 @@
 //
 // What it answers, in the order a person asks:
 //   which game, is it the build this mod is for, where BepInEx and the plugin dll are,
-//   are the two files in the game folder (installed),
-//   will BepInEx load at the next launch (doorstop enabled),
+//   are the two files in the game folder (installed) - and installed means it loads, because
+//   there is no on/off switch: the only line that decides it is written by the install,
 //   the throw source - the Tech Disc, whenever the mod loads: there is no key for it, so
 //   what this class reads instead is whether the config still holds the key the plugin no
 //   longer reads, and the two switches a player does flip (auto-release, the panel),
@@ -55,7 +55,8 @@ namespace TechDiscModGui
         public bool ConfigPresent;
         public bool GameRunning;
 
-        /// "true", "false", or null when the ini has no enabled line.
+        /// "true", "false", or null when the ini has no enabled line. Only an older build
+        /// writes false: an install writes true, so a mod that is installed loads.
         public string DoorstopEnabled;
         /// The value of TechDisc.Enabled in the plugin's config, or null when there is none.
         /// The plugin no longer reads that key - the Tech Disc is the throw source, with nothing
@@ -205,7 +206,7 @@ namespace TechDiscModGui
             return s;
         }
 
-        public bool ModOn => string.Equals(DoorstopEnabled, "true", StringComparison.OrdinalIgnoreCase);
+        public bool LoadsAtNextLaunch => string.Equals(DoorstopEnabled, "true", StringComparison.OrdinalIgnoreCase);
         public bool TokenPresent => TokenSource == "env" || TokenSource == "file";
         public bool TokenExpiresSoon => TokenExpiryKnown && (TokenExpiryUtc - DateTime.UtcNow).TotalDays < 7;
         /// The one game this mod loads into: the shipped IL2CPP build (Steam app 2819400).
@@ -221,16 +222,18 @@ namespace TechDiscModGui
                 : "not an IL2CPP install - this mod loads the shipped build (Steam app 2819400) only";
         }
 
-        /// The banner the panel leads with - the one thing the person came here to know.
+        /// The banner the panel leads with - the one thing the person came here to know. There
+        /// are two answers, not three: installed, or not installed. An install loads.
         public string Banner()
         {
             if (!HasGame) return "No Disc Golf Masters install found. Pick the game folder.";
             if (!IsIl2Cpp) return "NOT THE SHIPPED BUILD - " + GameDir + " holds no GameAssembly.dll, and this mod loads the shipped IL2CPP build only.";
-            if (!Installed) return "NOT INSTALLED - the game folder holds none of the mod's files.";
-            if (ModOn)
-                return "MOD IS ON - BepInEx loads at the next launch, and the throw source is TECH DISC: " +
+            if (!Installed) return "NOT INSTALLED - press Install below: the mod goes into the game folder and loads from the next launch.";
+            if (LoadsAtNextLaunch)
+                return "INSTALLED - the mod loads at the next launch, and the throw source is TECH DISC: " +
                        "a throw on your Tech Disc releases the disc in the game.";
-            return "MOD IS OFF - the game starts exactly as shipped. The mod's files are in place, ready to re-enable.";
+            return "INSTALLED, but this game folder's doorstop_config.ini says enabled = false - an older " +
+                   "build wrote that. Press Install and it loads again.";
         }
 
         /// The same state as text, for --status and for the panel's log pane.
@@ -256,9 +259,13 @@ namespace TechDiscModGui
                         ? "a doorstop_config.ini that is not ours - left alone"
                         : "not installed: no winhttp.dll + doorstop_config.ini of ours"));
             }
-            Line("mod switch", ModOn ? "ON for the next launch" : (Installed ? "OFF (files present, game untouched)" : "not installed"));
+            Line("next launch", LoadsAtNextLaunch
+                ? "the mod loads, and a throw on your Tech Disc throws the disc"
+                : Installed
+                    ? "installed, but the game folder's ini says it does not load - press Install"
+                    : "nothing installed - press Install");
             Line("throw source", "TECH DISC whenever the mod loads - there is no switch for it"
-                + (ModOn ? "" : ", and the mod is not loaded at all")
+                + (LoadsAtNextLaunch ? "" : ", and the mod is not loaded at all")
                 + (StaleSourceKey == null ? "" : $"  (the config still holds a TechDisc.Enabled = {StaleSourceKey} key that the plugin no longer reads; tools\\mod.cmd play-normal writes the file without it)"));
             Line("auto-release", s_AutoThrow());
             Line("status panel", ShowStatusHud ? "shown in game" : "hidden (Debug.ShowStatusHud = false)");

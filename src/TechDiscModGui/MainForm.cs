@@ -1,11 +1,12 @@
 // The panel itself: one scrollable window, five groups, no tabs.
 //
 //   Where it is        which game, which build, where the plugin dll and the log are
-//   The mod's switch   install / on / off / uninstall / rebuild, and starting the game
+//   Install            one Install button: installed means the mod loads, and Uninstall takes
+//                      it out again. There is no on and no off to press.
 //   In game            the two switches a player actually flips (auto-release, the on-screen
 //                      panel) and the nose-angle sign. The throw source has no switch: the
-//                      Tech Disc throws whenever the mod loads, so this group says that and
-//                      offers what is left to choose
+//                      Tech Disc throws whenever the mod is installed, so this group says that
+//                      and offers what is left to choose
 //   Tech Disc API key  the play token: paste it, save it, see when it dies, check it works
 //   What happened      the output of whatever just ran, and the plugin log's tail
 //
@@ -74,7 +75,7 @@ namespace TechDiscModGui
         private Label _lGame, _lBackend, _lDeploy, _lBepInEx, _lPlugin, _lFiles, _lSwitch, _lSource, _lConfig, _lLog;
         private Label _lKeyState, _lKeyExpiry;
 
-        private Button _btnInstall, _btnEnable, _btnDisable, _btnUninstall, _btnBuild, _btnRefresh;
+        private Button _btnInstall, _btnUninstall, _btnBuild, _btnRefresh;
         private Button _btnStartGame, _btnStartSteam, _btnBrowse, _btnOpenDeploy, _btnOpenLog, _btnReadLog, _btnCancel;
         private Button _btnSaveKey, _btnPasteKey, _btnRemoveKey, _btnCheckKey;
         private TextBox _keyBox;
@@ -130,7 +131,7 @@ namespace TechDiscModGui
             _content.Controls.Add(_banner, 0, 0);
 
             _content.Controls.Add(BuildWhereItIs(), 0, 1);
-            _content.Controls.Add(BuildSwitch(), 0, 2);
+            _content.Controls.Add(BuildInstallGroup(), 0, 2);
             _content.Controls.Add(BuildSource(), 0, 3);
             _content.Controls.Add(BuildApiKey(), 0, 4);
             _content.Controls.Add(BuildOutput(), 0, 5);
@@ -190,6 +191,101 @@ namespace TechDiscModGui
         }
 
         /// <summary>
+        /// The wheel's pixel arithmetic, apart from the system settings and apart from a window:
+        /// a notch toward the top is negative, because AutoScrollPosition counts how far the page
+        /// has been scrolled down, and a negative MouseWheelScrollLines means a whole screen per
+        /// notch. Checked by --selftest, which is the half of the wheel story a screenshot cannot
+        /// settle on its own.
+        /// </summary>
+        internal static int WheelPageDelta(int wheelTicks, int scrollDelta, int scrollLines, int viewHeight, int fontHeight)
+        {
+            var notch = scrollDelta == 0 ? 120 : scrollDelta;
+            var notches = wheelTicks / notch;
+            if (scrollLines < 0) return -notches * Math.Max(1, viewHeight);
+            return -notches * scrollLines * Math.Max(12, fontHeight);
+        }
+
+        /// <summary>Where a scroll of <paramref name="delta"/> lands, clamped to the page.</summary>
+        internal static int ScrollTo(int scrolled, int delta, int max) => ClampTo(scrolled + delta, max);
+
+        /// <summary>Clamp a scroll to the page: setting AutoScrollPosition past the end
+        /// overscrolls, which would leave the last group above the top of the window with blank
+        /// space below it, and past the top does the same the other way.</summary>
+        internal static int ClampTo(int scrolled, int max) =>
+            Math.Min(Math.Max(0, max), Math.Max(0, scrolled));
+
+        /// <summary>The page's scroll keys. Arrow keys and PageUp/PageDown, plus Home and End for
+        /// the ends of the page.</summary>
+        internal enum PageScroll { None, Up, Down, PageUp, PageDown, Top, Bottom }
+
+        internal static PageScroll PageScrollOf(Keys keyData) => (keyData & Keys.KeyCode) switch
+        {
+            Keys.Up => PageScroll.Up,
+            Keys.Down => PageScroll.Down,
+            Keys.PageUp => PageScroll.PageUp,
+            Keys.PageDown => PageScroll.PageDown,
+            Keys.Home => PageScroll.Top,
+            Keys.End => PageScroll.Bottom,
+            _ => PageScroll.None,
+        };
+
+        /// <summary>
+        /// Whether that key scrolls the page instead of doing what the focused control does with
+        /// it. A text box owns the caret - arrows and PageUp/PageDown move it through the log -
+        /// and arrow keys move focus between the buttons, so the page takes the arrows only when
+        /// nothing focusable is focused. PageUp, PageDown, Home and End scroll whenever no text
+        /// box has the focus.
+        /// </summary>
+        internal static bool PageScrollApplies(PageScroll scroll, Control focused)
+        {
+            if (scroll == PageScroll.None) return false;
+            if (focused is TextBox) return false;
+            var arrow = scroll == PageScroll.Up || scroll == PageScroll.Down;
+            if (arrow && focused != null && focused is not Form && focused is not Panel) return false;
+            return true;
+        }
+
+        /// <summary>How far a key moves the page: three lines for an arrow, a screen for a
+        /// page key. Lines are the font's own height, floored at 12 px so a tiny font still
+        /// moves a readable amount.</summary>
+        internal static int PageScrollDistance(PageScroll scroll, int viewHeight, int fontHeight)
+        {
+            var line = Math.Max(12, fontHeight) * 3;
+            return scroll switch
+            {
+                PageScroll.Up => -line,
+                PageScroll.Down => line,
+                PageScroll.PageUp => -Math.Max(1, viewHeight),
+                PageScroll.PageDown => Math.Max(1, viewHeight),
+                _ => 0,
+            };
+        }
+
+        /// <summary>Arrows, PageUp/PageDown, Home and End scroll the page when the control with
+        /// the focus is not something you type into. WinForms hands these keys to the focused
+        /// control otherwise, and the page has no focus of its own - it is a scrollable panel
+        /// with TabStop off - so without this the scrollbar is the only way down on a machine
+        /// without a wheel.</summary>
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            var scroll = PageScrollOf(keyData);
+            if (scroll != PageScroll.None && _page != null && PageScrollApplies(scroll, ActiveControl))
+            {
+                var max = Math.Max(0, _page.DisplayRectangle.Height - _page.ClientSize.Height);
+                var scrolled = Math.Abs(_page.AutoScrollPosition.Y);
+                var to = scroll switch
+                {
+                    PageScroll.Top => 0,
+                    PageScroll.Bottom => max,
+                    _ => ScrollTo(scrolled, PageScrollDistance(scroll, _page.ClientSize.Height, _page.Font.Height), max),
+                };
+                _page.AutoScrollPosition = new Point(0, ClampTo(to, max));
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        /// <summary>
         /// The widths a window of a given client width gets. Pure, so --selftest can check the
         /// arithmetic without a window: nothing here may go below its floor, and nothing may
         /// exceed what it was built with.
@@ -226,7 +322,7 @@ namespace TechDiscModGui
 
         /// <summary>Routes WM_MOUSEWHEEL to the scrollable control under the pointer: the page
         /// itself unless the pointer is over a control that scrolls on its own.</summary>
-        private sealed class WheelFilter : IMessageFilter
+        internal sealed class WheelFilter : IMessageFilter
         {
             private const int WM_MOUSEWHEEL = 0x020A;
 
@@ -270,11 +366,11 @@ namespace TechDiscModGui
                     // so moving it by hand is what makes the wheel move the page. It is clamped
                     // here because setting it past the end does overscroll, which would leave the
                     // last group above the top of the window with blank space below.
-                    var scrolled = Math.Abs(_page.AutoScrollPosition.Y) + PageDelta(m.WParam);
+                    var scrolled = Math.Abs(_page.AutoScrollPosition.Y);
                     // ScrollableHeight is not public, so the page's own height is what bounds
                     // the scroll: DisplayRectangle is the scrollable content, ClientSize the view.
                     var max = Math.Max(0, _page.DisplayRectangle.Height - _page.ClientSize.Height);
-                    _page.AutoScrollPosition = new Point(0, Math.Min(max, Math.Max(0, scrolled)));
+                    _page.AutoScrollPosition = new Point(0, ScrollTo(scrolled, PageDelta(m.WParam), max));
                     return true;
                 }
 
@@ -288,19 +384,14 @@ namespace TechDiscModGui
                 return true;
             }
 
-            /// <summary>How many pixels the wheel in wParam asks the page to move. Lines come
-            /// from the same system setting Windows uses; a negative line count means a whole
-            /// screen per notch. Negative means toward the top, because AutoScrollPosition
-            /// counts how far the page has been scrolled down.</summary>
+            /// <summary>How many pixels the wheel in wParam asks the page to move. The lines come
+            /// from the same system setting Windows uses; the arithmetic itself is in
+            /// <see cref="WheelPageDelta"/>, which --selftest checks without a window.</summary>
             private int PageDelta(IntPtr wParam)
             {
                 var delta = (short)((ushort)((ulong)wParam.ToInt64() >> 16));   // the wheel's high word
-                var notch = SystemInformation.MouseWheelScrollDelta;
-                if (notch == 0) notch = 120;
-                var notches = delta / notch;
-                var lines = SystemInformation.MouseWheelScrollLines;
-                if (lines < 0) return -notches * Math.Max(1, _page.ClientSize.Height);
-                return -notches * lines * Math.Max(12, _page.Font.Height);
+                return WheelPageDelta(delta, SystemInformation.MouseWheelScrollDelta,
+                    SystemInformation.MouseWheelScrollLines, _page.ClientSize.Height, _page.Font.Height);
             }
 
             private static Control ControlAt(Point screen)
@@ -359,9 +450,9 @@ namespace TechDiscModGui
             return g;
         }
 
-        private GroupBox BuildSwitch()
+        private GroupBox BuildInstallGroup()
         {
-            var g = Group("The mod's switch");
+            var g = Group("Install");
             var t = TwoColumn();
 
             _lSwitch = Value();
@@ -372,24 +463,21 @@ namespace TechDiscModGui
             var flow = Buttons();
             _btnInstall = Button("Install", async (_, _) => await RunAsync("install",
                 (p, ct) => ModTasks.InstallAsync(_st.ToolsDir, _st.GameDir, p, ct), needsGameClosed: true));
-            _btnEnable = Button("Turn ON", async (_, _) => await RunAsync("enable",
-                (p, ct) => ModTasks.EnableAsync(_st.ToolsDir, _st.GameDir, p, ct), needsGameClosed: false));
-            _btnDisable = Button("Turn OFF", async (_, _) => await RunAsync("disable",
-                (p, ct) => ModTasks.DisableAsync(_st.ToolsDir, _st.GameDir, p, ct), needsGameClosed: false));
             _btnUninstall = Button("Uninstall", async (_, _) => await UninstallAsync());
             _btnBuild = Button("Rebuild plugin", async (_, _) => await BuildAsync());
             _btnRefresh = Button("Refresh", async (_, _) => await RefreshAsync("refreshed"));
             _btnStartGame = Button("Start the game", (_, _) => StartGame(false));
             _btnStartSteam = Button("Start via Steam", (_, _) => StartGame(true));
-            foreach (var b in new[] { _btnInstall, _btnEnable, _btnDisable, _btnUninstall, _btnBuild, _btnRefresh, _btnStartGame, _btnStartSteam })
+            foreach (var b in new[] { _btnInstall, _btnUninstall, _btnBuild, _btnRefresh, _btnStartGame, _btnStartSteam })
                 flow.Controls.Add(b);
             Span(t, flow);
 
             var note = Note(
-                "On and off is one line in the game folder's doorstop_config.ini, so turning the mod off needs no " +
-                "rebuild and survives a game update. Uninstall deletes exactly the two files this mod added; an " +
-                "install made by TechDiscMod-Setup.exe is removed completely by that setup program's own Uninstall, " +
-                "which knows every file it put down.");
+                "Install puts the mod in the game folder and it is then working: from the next launch your " +
+                "Tech Disc throws the disc. There is no switch to turn it on, and none to turn it off - " +
+                "Uninstall takes the two files out and the game starts exactly as shipped. An install made " +
+                "by TechDiscMod-Setup.exe is removed completely by that setup program's own Uninstall, which " +
+                "knows every file it put down.");
             Span(t, note);
 
             g.Controls.Add(t);
@@ -438,7 +526,7 @@ namespace TechDiscModGui
 
             var note = Note(
                 "The Tech Disc is the throw source: there is no switch for it and no key that presses " +
-                "one, because two sources were one switch too many. Turn OFF above takes the plugin " +
+                "one, because two sources were one switch too many. Uninstall above takes the plugin " +
                 "out, which is the game exactly as shipped. " +
                 "The nose box is on by default because the Tech Disc gives nose-up as positive while " +
                 "the game's nose field tilts the nose DOWN for a positive value: written as it came, " +
@@ -591,7 +679,7 @@ namespace TechDiscModGui
                 _banner.Text = st.Banner();
                 _banner.ForeColor = !st.HasGame ? Color.Firebrick
                     : !st.IsIl2Cpp ? Color.Firebrick
-                    : st.ModOn ? Color.FromArgb(18, 120, 40)
+                    : st.LoadsAtNextLaunch ? Color.FromArgb(18, 120, 40)
                     : st.Installed ? Color.FromArgb(140, 105, 20)
                     : SystemColors.ControlText;
 
@@ -609,14 +697,16 @@ namespace TechDiscModGui
                             ? "a doorstop_config.ini that is not ours - left alone"
                             : "not installed - the folder holds none of the mod's files")
                     : "-";
-                _lSwitch.Text = st.ModOn
-                    ? "the mod loads at the next launch"
-                    : st.Installed ? "OFF: the game starts exactly as shipped, the files stay in place" : "nothing installed";
+                _lSwitch.Text = st.LoadsAtNextLaunch
+                    ? "the mod loads, and a throw on your Tech Disc throws the disc"
+                    : st.Installed
+                        ? "installed, but this folder's doorstop_config.ini says it does not load - press Install"
+                        : "nothing installed - press Install";
                 _lSource.Text = "TECH DISC - a throw on your Tech Disc throws the disc" +
                     (st.StaleSourceKey == null
                         ? ""
                         : $" (the config still holds a TechDisc.Enabled = {st.StaleSourceKey} key that the plugin no longer reads)") +
-                    (st.ModOn ? "" : ", and the mod is not loaded at all");
+                    (st.LoadsAtNextLaunch ? "" : ", and the mod is not loaded at all");
                 _lConfig.Text = OrMissing(st.ConfigPath, st.ConfigPresent);
                 _lLog.Text = st.LogPresent
                     ? $"{st.LogPath}  ({st.LogBytes} bytes, {st.LogLastWriteUtc.ToLocalTime():yyyy-MM-dd HH:mm})"
@@ -644,7 +734,7 @@ namespace TechDiscModGui
         private void SetButtonsEnabled(ModState st)
         {
             var hasWork = st != null && st.HasRepo && st.SupportedInstall;
-            foreach (var b in new[] { _btnInstall, _btnEnable, _btnDisable, _btnUninstall })
+            foreach (var b in new[] { _btnInstall, _btnUninstall })
                 b.Enabled = !_busy && hasWork;
             // a rebuild needs the repo's build script, which an install made by the setup
             // program does not carry
@@ -677,8 +767,7 @@ namespace TechDiscModGui
             if (needsGameClosed && _st.GameRunning)
             {
                 Say($"{label} needs the game closed: the loader holds the plugin dll and the shim this would " +
-                    "copy or delete. Close it, then try again. Turning the mod on or off is safe while it runs - " +
-                    "that is one line in doorstop_config.ini, and it takes effect on the next launch.");
+                    "copy or delete. Close it, then try again.");
                 return;
             }
             await GuardAsync(label, async (progress, ct) =>

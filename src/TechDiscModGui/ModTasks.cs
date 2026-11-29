@@ -1,10 +1,10 @@
 // Running the mod's own tools, and nothing else.
 //
-// The panel deliberately does not re-implement install, uninstall or the plugin build: it
+// The panel deliberately does not re-implement install or uninstall or the plugin build: it
 // runs the same tools\*.ps1 that tools\mod.cmd runs, so there is one behaviour for each
-// action and the panel cannot quietly disagree with the command line. Enabling and disabling
-// are the same script too, even though they are a one-line edit, because the one-line edit is
-// exactly what the script guarantees.
+// action and the panel cannot quietly disagree with the command line. There is nothing to
+// enable or disable: an install loads, and the only line that decides it is written by the
+// script, which is why the panel does not touch doorstop_config.ini itself.
 //
 // Every run streams its output into the panel's log pane as it arrives, so a build that
 // takes a minute shows progress instead of a frozen window.
@@ -76,12 +76,6 @@ namespace TechDiscModGui
 
         public static Task<RunResult> InstallAsync(string toolsDir, string gameDir, IProgress<string> onLine, CancellationToken ct) =>
             RunToolAsync(toolsDir, "mod.ps1", WithGameDir(new[] { "-Action", "install" }, gameDir), onLine, ct);
-
-        public static Task<RunResult> EnableAsync(string toolsDir, string gameDir, IProgress<string> onLine, CancellationToken ct) =>
-            RunToolAsync(toolsDir, "mod.ps1", WithGameDir(new[] { "-Action", "enable" }, gameDir), onLine, ct);
-
-        public static Task<RunResult> DisableAsync(string toolsDir, string gameDir, IProgress<string> onLine, CancellationToken ct) =>
-            RunToolAsync(toolsDir, "mod.ps1", WithGameDir(new[] { "-Action", "disable" }, gameDir), onLine, ct);
 
         public static Task<RunResult> UninstallAsync(string toolsDir, string gameDir, IProgress<string> onLine, CancellationToken ct) =>
             RunToolAsync(toolsDir, "mod.ps1", WithGameDir(new[] { "-Action", "uninstall" }, gameDir), onLine, ct);
