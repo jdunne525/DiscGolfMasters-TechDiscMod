@@ -5,6 +5,8 @@ throw: your speed, spin, hyzer, nose angle and launch angle. A small box on the 
 the screen shows what the mod is doing while you play, and a control panel window is
 where you put your Tech Disc key in.
 
+Please note this mod requires a Tech Disc API Key, available via a Play subscription to be able to run.  
+
 It loads into the shipped Steam build. Installed means it works — there is nothing to
 turn on, and taking it out puts the game back exactly as Steam installed it.
 
@@ -28,9 +30,9 @@ out, what it does in game, and the box for your Tech Disc key](img/CfgtoolScreen
 The window scrolls when it cannot show everything: the mouse wheel, `PageUp` / `PageDown` /
 `Home` / `End`, or the bar at its right edge. Make it taller and more of it fits.
 
-## First launch
+## Game launch
 
-Disc Golf Masters shows one dialog the first time it starts with a mod in it:
+Disc Golf Masters shows one dialog any time it starts with a mod in it:
 
 ![Disc Golf Masters saying a game modification was identified](img/screenshots_warning.png)
 
@@ -41,6 +43,7 @@ Disc Golf Masters shows one dialog the first time it starts with a mod in it:
   games are unaffected. Uninstalling gives online modes back.
 * The mod is part of the game from the next launch. If the green box on the left of the
   screen is missing, the mod is not in — the panel says so.
+* Please note the game won't let you buy things when the mod is installed, so click the uninstall button within the mod loader gui tool to disable the mod to be able to purchase things.  The mod can be reinstalled afterwards.  (No need to uninstall the mod loader fully).
 
 ## Put your Tech Disc key in
 
