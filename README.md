@@ -1,32 +1,18 @@
 # Disc Golf Masters — Tech Disc input mod
 
-Feasibility study, plan and working mod for feeding a **Tech Disc** (a thrown
-disc-shaped controller) into **Disc Golf Masters** on Steam as the input to a throw.
-The mod loads into the shipped build, reads your throws from Tech Disc, and throws
-them in the game: run `_sandbox\installer-out\TechDiscMod-Setup-1.0.0.exe` (built by
-`tools\build-installer.cmd`) and it finds the game, puts the mod in it and offers the
-control panel; or `tools\mod-gui.cmd` opens that panel from a repo checkout, and
-`tools\mod.cmd install` and `tools\mod.cmd enable` do the same from a prompt.
-"Install it" below says which to use, and "Play with it" says how to start a round.
+This is a mod for feeding a **Tech Disc** into **Disc Golf Masters** on Steam as the input to a throw.
+The mod reads throws from Tech Disc, and throws them in the game.
+Please note this mod will not work without a Tech Disc "Play" subscription to get the required API key.
 
-* Task started: 2026-11-24
-* Game: Disc Golf Masters, Steam app **2819400** (Spin Off Games / Bonus Stage Publishing)
-* Local build studied: the **shipped EA build**, version **0.4.0**, buildNumber **4744**,
-  Unity **6000.3.27f1**, scripting backend **IL2CPP**,
-  installed at `G:\Games\steam_joe\steamapps\common\Disc Golf Masters`
+The mod is intended to be easy to set up and use.
+1. Install the mod loader onto your system via the Windows installer.
+2. In the mod loader gui setup tool, click the Install button to install the mod into the game.  (Please note the game won't let you buy things when the mod is installed, so click the uninstall button within the mod loader gui tool to disable the mod to be able to purchase things.  The mod can be reinstalled afterwards.  (No need to uninstall the mod loader fully).
+3. In the mod loader, enter your tech disc API key then click "Save key" and "Check it works" to confirm.  
+4. Connect your Tech Disc using whatever method you prefer, either via PC or via a phone.  I've only tested with the tech disc connected to an Android phone using Tech Disc's app, though I'm sure any other method should work fine.
+5. In game, you can either throw using the Tech Disc by throwing your physical disc or the normal in-game mouse or keyboard controls still work as well.  
 
-The mod is built for that build only: it loads through BepInEx 6 into an IL2CPP game, so a
-folder without `GameAssembly.dll` is refused by the installer, the panel and `tools\mod.cmd`
-alike rather than installed into. (An early proof-of-concept ran on a Mono install; that code
-is gone, and what it measured is in
-[plans/techdisc-input-feasibility.md](plans/techdisc-input-feasibility.md).)
 
-What this is, how to install it and how to play with it is below. How it works — the
-patches, the config keys, the launch-angle arithmetic, what the on-screen lines say and
-how each of those was measured — is in
-**[plans/techdisc-implementation.md](plans/techdisc-implementation.md)**.
-
-## Where each thing is written down
+## Implementation details: 
 
 | File | What it answers |
 |---|---|
@@ -36,37 +22,10 @@ how each of those was measured — is in
 | [plans/techdisc-api-v2.md](plans/techdisc-api-v2.md) | The TechDisc V2 API as it is published: the four release numbers, the server-time cursor rules that say a throw is new, low-speed attempts, rate limits, and where the play token is kept |
 | [plans/handoff-next-session.md](plans/handoff-next-session.md) | The established facts and measured numbers a next session should not re-derive |
 
-## Layout
-
-| Path | What it is |
-|---|---|
-| `plans/` | The documents in the table above |
-| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game (BepInEx 6 / IL2CPP) — the mod itself |
-| `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id |
-| `src/TechDiscModGui/`, `tools/mod-gui.cmd` | The switches in a window instead of a prompt |
-| `src/TechDiscPanelCheck/`, `tools/panel-test.cmd` | The on-screen throw stats checked without the game |
-| `installer/techdisc-mod.iss`, `installer/install-notes.txt`, `installer/README-installed.txt` | The setup program's script, what it shows before installing, and the readme it leaves next to the installed mod |
-| `tools/build-installer.ps1`, `tools/build-installer.cmd` | Build `TechDiscMod-Setup-<version>.exe`: stages the plugin, BepInEx and the panel, then compiles the setup program |
-| `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `play-normal`, `status` |
-| `tools/dgm-paths.ps1` | Where the game is and where the mod's files are — dot-sourced by the scripts above so they all answer the same way |
-| `tools/techdisc-token.ps1`, `tools/techdisc-token.cmd` | Where the play token lives, when it expires, and how to change it (the token is never printed) |
-| `tools/reader.cmd` | The command-line reader without typing the `dotnet run` line |
-| `tools/techdisc-stub.py`, `tools/techdisc-reader-test.sh` | A local stand-in for the API's contract, and the checks that run the reader against it |
-| `tools/gen-proxies.ps1`, `tools/build-deploy-il2cpp.ps1`, `tools/install-mod.ps1`, `tools/uninstall-mod.ps1` | Building, staging and installing the IL2CPP mod |
-| `screenshots/`, `img/` | What it looks like in game |
-| `_sandbox/` | Local scratch: the deploy folders, the installer payload and its output, logs (not in git) |
-
-What each file holds — the plugin's classes and what they patch, what each script does, and
-what each check compiles — is in
-[plans/techdisc-implementation.md](plans/techdisc-implementation.md), "What each file is".
-
 ## Install it: one setup program
 
-For somebody who only wants to play, there is one file to run. Build it once here:
-
 ```bat
-tools\build-installer.cmd          :: stages the mod and the panel, compiles the setup program
-_sandbox\installer-out\TechDiscMod-Setup-1.0.0.exe   :: the file you hand over
+_sandbox\installer-out\TechDiscMod-Setup-1.0.0.exe
 ```
 
 That .exe finds the game on its own: Steam's registry entry says where Steam is, that
@@ -155,41 +114,6 @@ what the game allows, where the disc then leaves from, the tee pad's own rule th
 player back to the pad and what answers it, and the lines that say all of this are in
 [plans/techdisc-implementation.md](plans/techdisc-implementation.md), "Side step".
 
-## The control panel: the same switches in a window
-
-For someone who does not want a prompt at all:
-
-```bat
-tools\mod-gui.cmd
-```
-
-One window, five groups, no tabs, and it scrolls: the page is as tall as its content and
-the window as tall as it can be, so a small window moves the bottom of the page behind a
-scrollbar instead of cutting a group off, and a narrow one rewraps the text rather than
-losing the end of a path.
-
-| group | what it is for |
-|---|---|
-| Where it is | the game folder and its backend, the deploy folder, the plugin dll and when it was built, the mod's config file, the log — each said as present or missing, never assumed |
-| The mod's switch | `Install`, `Turn ON`, `Turn OFF`, `Uninstall`, `Rebuild plugin`, `Refresh`, and starting the game directly or through Steam |
-| What the mod does in game | `TechDisc.AutoThrow`, `Debug.ShowStatusHud` and `TechDisc.InvertNose`. The throw source has no switch: the Tech Disc throws whenever the mod loads, and the line says so |
-| Tech Disc API key | paste a Play token, save it, see its length/fingerprint/expiry, remove it, and "Check it works" against the API the game will call |
-| What happened | the output of whatever just ran, and the tail of `LogOutput.log` |
-
-The same exe answers without a window, which is how a script reads it:
-
-```bat
-tools\mod-gui.cmd --status      the state, as text (the panel's "Where it is")
-tools\mod-gui.cmd --check-key   the stored key, asked against the API: 200/204 or the error
-tools\mod-gui.cmd --selftest    its own checks — no game, no network, no real files touched
-```
-
-The window decides nothing the command line decides differently: every switch runs this
-repo's own `tools\*.ps1`, so the panel and `tools\mod.cmd` cannot drift apart, and nothing
-destructive happens without asking. What those rules are, what `--selftest` covers, how the
-panel is built and why it reads and writes the plugin's own token store, are in
-[plans/techdisc-implementation.md](plans/techdisc-implementation.md), "The control panel".
-
 ## What is on screen while you play
 
 * **The Tech Disc's side of the throw**, in a box against the left edge of the screen while a
@@ -260,7 +184,7 @@ The control panel writes and reads the same file through the same class: paste a
 it, and its length, fingerprint and expiry appear (`tools\mod-gui.cmd`, "The control panel"
 above). Neither the panel nor these scripts ever print the key itself.
 
-## Check the API before a session
+## Advanced debugging... Check the API before a session
 
 The command-line reader is the same code without the game, and is how the API is checked
 before a session:
@@ -292,6 +216,9 @@ whether a throw is new".
 
 ## Building the plugin yourself
 
+The mod loads through BepInEx 6 (modding framework for Unity) into an IL2CPP game, so a folder without `GameAssembly.dll` 
+is refused by the installer.
+
 One plugin project: the shipped game is IL2CPP and the mod loads into it. For that build:
 `tools\gen-proxies.ps1` for the install you are targeting, then
 `tools\build-deploy-il2cpp.ps1` for the BepInEx deploy folder and the staged plugin.
@@ -310,3 +237,9 @@ hold action), the scripted end-to-end run `tools/drive-to-hole.sh`, and the
 gotchas around menu driving, the proxy cache, and the EA build's modification dialog are in
 [plans/techdisc-implementation.md](plans/techdisc-implementation.md), "Build and run against
 the shipped game (IL2CPP)".
+
+How to build the installer: Build it once here:
+```bat
+tools\build-installer.cmd          :: stages the mod and the panel, compiles the setup program
+```
+
