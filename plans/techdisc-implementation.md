@@ -23,12 +23,14 @@ hold are still written down in one place.
 | `plans/techdisc-api-v2.md` | The TechDisc V2 API as it is published: the four release numbers, the server-time cursor rules that say a throw is new, low-speed attempts, rate limits, and where the play token is kept |
 | `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the box on the left edge that says what the link is doing, lists that throw's numbers at 20 px — the launch angle with the aim it is added to — and puts `z left  x right  backspace to the lie` under them, and `AngleLines`, the dash at the crosshairs that marks 0 degrees and the dash at the angle the disc leaves at, both only while a shot is being lined up, and `SideStep`, the tap-based side step: `Z`/`X` walk you one step left or right of the aim and leave you there to throw from |
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id, and the documented new-throw wait loop. It compiles the plugin's `MiniJson.cs`, `ServerClock.cs`, `TechDiscTokenStore.cs` and `TechDiscPayload.cs`, so what it tests is what the game runs |
-| `src/TechDiscInput/` | The plugin for the **Mono demo**: same idea, BepInEx 5, reflection into the game's `Managed/*.dll` |
 | `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `play-normal`, `status`. There is no throw-source action: the Tech Disc throws whenever the plugin loads. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
 | `src/TechDiscModGui/`, `tools/mod-gui.cmd` | The same switches in a window instead of a prompt: install, on/off, uninstall, the throw source, the API key, the log. The readme calls it "The control panel". It runs the repo's `tools\*.ps1` rather than re-implementing them, and it reads and writes the play token through `TechDiscTokenStore` - the plugin's own file, compiled in here as `src/TechDiscReader` compiles it |
 | `tools/gen-proxies.ps1` | Generate Il2CppInterop proxy assemblies from an IL2CPP install (compile-time types) |
 | `tools/build-deploy-il2cpp.ps1` | Fetch + stage the BepInEx 6 Unity.IL2CPP deploy folder, build and stage the IL2CPP plugin |
-| `tools/build-deploy.ps1`, `tools/install-mod.ps1`, `tools/uninstall-mod.ps1` | Same for the Mono demo; `install-mod.ps1` picks BepInEx 5 or 6 by looking for `GameAssembly.dll` |
+| `tools/dgm-paths.ps1` | Where the game install is and where the mod's files are, dot-sourced by the scripts below so they all answer the same way: Steam's registry entry, its library folders, the app manifest for app 2819400, then the usual library roots; and the deploy folder read out of the game's own `doorstop_config.ini` |
+| `tools/install-mod.ps1`, `tools/uninstall-mod.ps1` | Put the mod's two files in a game folder and take them out again; `install-mod.ps1` writes its own marker in the ini and refuses a folder with no `GameAssembly.dll` |
+| `installer/techdisc-mod.iss`, `installer/install-notes.txt`, `installer/README-installed.txt` | The setup program: Inno Setup script that finds the game the same way and installs BepInEx, the plugin, the panel and the tools into the game folder, writing the ini from its own paths; what it says before installing, and the readme it leaves behind |
+| `tools/build-installer.ps1`, `tools/build-installer.cmd` | Stage the payload (loader, BepInEx, dotnet, plugin, config shipped off, panel publish, tools) and compile the setup program with ISCC |
 | `tools/techdisc-token.ps1`, `tools/techdisc-token.cmd` | Where the play token lives, when it expires, and how to change it (the token is never printed) |
 | `tools/reader.cmd` | The command-line reader without needing to type the `dotnet run` line |
 | `tools/techdisc-stub.py`, `tools/techdisc-reader-test.sh` | A local stand-in for the API's contract, and the checks that run the reader against it — the cursor rules, the low-speed rule, the skew rule, and the replay of a throw captured from the real API with `--raw-out` |
@@ -64,8 +66,18 @@ content is never written to the log pane: that pane is what gets pasted into a b
 `--selftest` prints `== N passed, M failed` like `tools\techdisc-reader-test.sh`. It covers the
 parts a mistake in would silently get wrong: a key read from the right section (the plugin has
 `Enabled` in both `[Launch]` and `[TechDisc]`), a key written back inside its own section, the
-deploy folder read out of the doorstop ini rather than assumed, and no report ever containing
-the token.
+deploy folder read out of the doorstop ini rather than assumed, the Steam records that name the
+install folder, the widths a small window wraps to, and no report ever containing the token.
+
+The window is a scrolling page, not a fixed-height form: one `AutoScroll` panel holds a table
+that sizes itself to its content, every group is `AutoSize` in both directions, and the only
+absolute height left is the log box, which scrolls inside itself. Absolute row heights are what
+cut a group off before. A short window therefore moves the bottom of the page behind a
+scrollbar; a narrow one rewraps - `MainForm.PageWrap.For(clientWidth)` is the arithmetic, and
+`--selftest` checks it - so a long path takes a second line instead of ending at the right
+edge. `WM_MOUSEWHEEL` is routed by a message filter to the scrollable control under the pointer,
+which is what makes the wheel scroll the page over a label or a button, and the log box over
+the log box: Windows otherwise sends the wheel to whatever holds the focus.
 
 Needs the .NET SDK; the wrapper builds it on the first start. With no argument it opens
 `src\TechDiscModGui\bin\Release\net8.0-windows\TechDiscModGui.exe`; with an argument it runs the
@@ -306,41 +318,20 @@ is the walk that gets both right:
   that steps the dump's index presses something else and waits for a `UI click: [i]` that never
   comes. Step F9 until the newest pointer line names the button, then press F10.
 
-## Build and run the proof-of-concept (Mono demo)
+## The Mono proof-of-concept, removed
 
-```powershell
-# build the plugin and stage it next to the sandbox deploy folder
-tools\build-deploy.ps1
+The first plugin in this repo was built for a Mono install and reached the throw code by
+reflection into the game's `Managed/*.dll`. It is gone: `src/TechDiscInput/`,
+`tools/build-deploy.ps1` and the demo's Steam app id are out of the tree, and every tool here
+now looks for the shipped IL2CPP install only (Steam app 2819400, `GameAssembly.dll` present).
+What that build proved - that BepInEx injects into this game, that Harmony patches attach to
+`Dgm.InputHandler`, `Dgm.PlayerBehaviour` and `Dgm.DiscBehaviour`, and that a plugin frame loop
+runs - is recorded in [plans/techdisc-input-feasibility.md](plans/techdisc-input-feasibility.md)
+alongside the backend evidence, and none of it has to be re-run to work on the shipped game.
 
-# point the game install at the mod (adds 2 files to the game folder, removes nothing)
-tools\install-mod.ps1 -GameDir "G:\Games\steam_joe\steamapps\common\Disc Golf Masters Demo"
-# launch from Steam (the Steam client must be logged in — the game exits if Steamworks init fails)
-# in game:
-#   F10      log every throw-input sample
-#   Ctrl+F9  fire one scripted throw (while on a hole)
-#   Ctrl+F8  toggle the launch override (spin / nose angle / wobble / speed)
-#   Ctrl+F11 the game's own debug UI: speed, RPM, hyzer, nose, aim angle
-tools\uninstall-mod.ps1 -GameDir "G:\Games\steam_joe\steamapps\common\Disc Golf Masters Demo"
-```
-
-What has already been run and recorded: BepInEx injects into this build, Harmony
-patches attach to `Dgm.InputHandler`, `Dgm.PlayerBehaviour` and `Dgm.DiscBehaviour`,
-and the plugin's frame loop runs. Gameplay verification (an actual throw, and the
-launch override changing flight) needs the demo launched from Steam, which needs a
-logged-in Steam client — see the plan's Stage 1.
-
-The plugin compiles against the game's own `Managed/*.dll`. On a fresh clone there
-is no `_sandbox` copy yet, so either make one:
-
-```bat
-robocopy "G:\Games\steam_joe\steamapps\common\Disc Golf Masters Demo" _sandbox\game /E
-```
-
-or build straight against the install:
-
-```powershell
-tools\build-deploy.ps1 -GameDir "G:\Games\steam_joe\steamapps\common\Disc Golf Masters Demo" -DeployDir "G:\work\git\DiscGolfMasters_TechDiscMod\_deploy"
-```
+The keys that were pressed there (`F10` sample every throw input, `Ctrl+F9` one scripted throw,
+`Ctrl+F8` the launch override, `Ctrl+F11` the game's own debug UI) are the same harness the
+IL2CPP plugin carries, with the keys listed above.
 
 ## How a throw reaches the disc: the recent window, and numbers held in memory
 

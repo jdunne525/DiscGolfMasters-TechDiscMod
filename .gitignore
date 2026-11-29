@@ -96,8 +96,8 @@ Thumbs.db
 # Folder config file
 Desktop.ini
 
-# local scratch: copy of the demo install + BepInEx deploy folder (multi-GB)
+# local scratch: the deploy folders, installer payload and output, logs (multi-GB)
 _sandbox/
 
-# alternate deploy folder used by build-deploy.ps1 -DeployDir
+# alternate deploy folder used by build-deploy-il2cpp.ps1 -DeployDir
 _deploy/

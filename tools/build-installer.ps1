@@ -1,0 +1,158 @@
+<#
+.SYNOPSIS
+    Builds the installer you hand to somebody: TechDiscMod-Setup-<version>.exe.
+
+.DESCRIPTION
+    Stages the payload and runs Inno Setup's compiler (ISCC) on installer\techdisc-mod.iss.
+
+    The payload is the shipped (IL2CPP) mod plus the tools around it:
+      game\winhttp.dll          loader shim
+      game\BepInEx\             loader, plugin, and the mod's config
+      game\dotnet\              .NET 6 coreclr BepInEx 6 starts the game's domain with
+      panel\                    the control panel
+      tools\                    mod.cmd / techdisc-token.cmd and the scripts they run
+
+    Nothing is written into the repo's tracked files; the payload and the .exe both go to
+    _sandbox. The installer itself finds the game folder at install time (see
+    installer\techdisc-mod.iss) - this script does not bake a path into it.
+
+    Needs Inno Setup 6. It looks for ISCC next to this repo's own tools first, then the usual
+    install locations. If none is found it prints how to get one and stops.
+
+.PARAMETER Version
+    Written into the setup program and its file name.
+
+.PARAMETER DeployDir
+    Stage from a specific deploy folder instead of the one this machine's install points at.
+
+.PARAMETER NoBuild
+    Stage what is already deployed instead of building the plugin first.
+
+.PARAMETER FrameworkDependentPanel
+    Ship the panel as a framework-dependent build (a few MB) instead of self-contained
+    (needs the .NET 8 desktop runtime on the machine, which the panel says so if missing).
+
+.EXAMPLE
+    tools\build-installer.cmd
+#>
+[CmdletBinding()]
+param(
+    [string]$Version = '1.0.0',
+    [string]$DeployDir,
+    [string]$GameDir,
+    [switch]$NoBuild,
+    [switch]$FrameworkDependentPanel
+)
+
+$ErrorActionPreference = 'Stop'
+$RepoDir = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'dgm-paths.ps1')
+
+$GameDir = Find-DgmInstallDir -Chosen $GameDir
+$DeployDir = Resolve-DgmDeployDir -GameDir $GameDir -RepoDir $RepoDir
+$PayloadDir = DgmPath $RepoDir '_sandbox\installer-payload'
+$OutDir = DgmPath $RepoDir '_sandbox\installer-out'
+
+Write-Host "staging from: $DeployDir"
+
+if (-not $NoBuild) {
+    & (Join-Path $PSScriptRoot 'build-deploy-il2cpp.ps1') -DeployDir $DeployDir -GameDir $GameDir
+}
+
+# ---- what has to be in place before anything is copied ------------------------------------
+$Required = @(
+    (DgmPath $DeployDir 'winhttp.dll'),
+    (DgmPath $DeployDir 'BepInEx\core\BepInEx.Unity.IL2CPP.dll'),
+    (DgmPath $DeployDir 'dotnet\coreclr.dll'),
+    (DgmPath $DeployDir 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll')
+)
+$Missing = $Required | Where-Object { -not (Test-Path $_) }
+if ($Missing) {
+    throw "not deployed yet: $($Missing -join ', ')  - run tools\build-deploy-il2cpp.ps1 first (this script does that unless -NoBuild)"
+}
+
+Write-Host 'staging payload...'
+if (Test-Path $PayloadDir) { Remove-Item $PayloadDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path (DgmPath $PayloadDir 'game\BepInEx'),
+    (DgmPath $PayloadDir 'game\dotnet'), (DgmPath $PayloadDir 'tools'), (DgmPath $PayloadDir 'panel') | Out-Null
+
+Copy-Item (DgmPath $DeployDir 'winhttp.dll') (DgmPath $PayloadDir 'game\winhttp.dll') -Force
+Copy-Item (DgmPath $DeployDir 'BepInEx\core') (DgmPath $PayloadDir 'game\BepInEx\core') -Recurse -Force
+Copy-Item (DgmPath $DeployDir 'dotnet') (DgmPath $PayloadDir 'game\dotnet') -Recurse -Force
+New-Item -ItemType Directory -Force -Path (DgmPath $PayloadDir 'game\BepInEx\plugins'),
+    (DgmPath $PayloadDir 'game\BepInEx\config') | Out-Null
+Copy-Item (DgmPath $DeployDir 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll') `
+    (DgmPath $PayloadDir 'game\BepInEx\plugins\TechDiscInput.Il2Cpp.dll') -Force
+
+# The loader's own config must not reach out to the internet for its unity libs: the payload
+# carries no interop assemblies, so BepInEx generates its proxies in the game process, which
+# is what the deploy folder's build marker says it did.
+$BepInExCfg = DgmPath $DeployDir 'BepInEx\config\BepInEx.cfg'
+if (Test-Path $BepInExCfg) { Copy-Item $BepInExCfg (DgmPath $PayloadDir 'game\BepInEx\config\BepInEx.cfg') -Force }
+
+# The plugin's config: what the mod does at the next launch. Shipped off and swinging with
+# the game's own values, so an install does not change somebody's throws until they say so.
+$ModCfg = DgmPath $DeployDir 'BepInEx\config\com.techdisc.input.cfg'
+if (-not (Test-Path $ModCfg)) { $ModCfg = DgmPath $RepoDir 'tools\normal-play.cfg' }
+Copy-Item $ModCfg (DgmPath $PayloadDir 'game\BepInEx\config\com.techdisc.input.cfg') -Force
+$Shipped = Get-Content (DgmPath $PayloadDir 'game\BepInEx\config\com.techdisc.input.cfg') -Raw
+if ($Shipped -notmatch '(?m)^Enabled\s*=\s*false\s*$') {
+    throw "the config the installer would ship is not the off-and-normal-play one: $ModCfg"
+}
+
+foreach ($f in @('mod.cmd', 'mod.ps1', 'dgm-paths.ps1', 'techdisc-token.cmd', 'techdisc-token.ps1',
+                 'install-mod.ps1', 'uninstall-mod.ps1', 'normal-play.cfg')) {
+    $src = DgmPath $RepoDir "tools\$f"
+    if (Test-Path $src) { Copy-Item $src (DgmPath $PayloadDir "tools\$f") -Force }
+}
+
+Copy-Item (DgmPath $RepoDir 'installer\README-installed.txt') (DgmPath $PayloadDir 'README-installed.txt') -Force
+
+Write-Host "publishing the control panel ($(if ($FrameworkDependentPanel) { 'framework-dependent' } else { 'self-contained' }))..."
+$PanelProj = DgmPath $RepoDir 'src\TechDiscModGui\TechDiscModGui.csproj'
+$PanelOut = DgmPath $PayloadDir 'panel'
+$SelfContained = -not $FrameworkDependentPanel
+& dotnet publish $PanelProj -c Release -r win-x64 --self-contained $SelfContained `
+    -p:PublishSingleFile=false -p:DebugType=none -p:SatelliteResourceLanguages=en -o $PanelOut
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
+Get-ChildItem $PanelOut -Filter '*.pdb' -Recurse | Remove-Item -Force
+if (-not (Test-Path (DgmPath $PanelOut 'TechDiscModGui.exe'))) { throw 'the panel publish produced no TechDiscModGui.exe' }
+
+# ---- compile ------------------------------------------------------------------------------
+$Iscc = $null
+foreach ($c in @(
+    (DgmPath $RepoDir '_sandbox\innosetup\ISCC.exe'),
+    (DgmPath $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
+    'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+    'C:\Program Files\Inno Setup 6\ISCC.exe'
+)) {
+    if (Test-Path $c) { $Iscc = $c; break }
+}
+if (-not $Iscc) {
+    $found = Get-Command iscc -ErrorAction SilentlyContinue
+    if ($found) { $Iscc = $found.Source }
+}
+if (-not $Iscc) {
+    throw @'
+Inno Setup 6 is not installed, so there is no ISCC to compile installer\techdisc-mod.iss with.
+Get it from the releases at https://github.com/jrsoftware/issrc/releases (innosetup-6.*.exe),
+and install it where this repo's tools can find it, e.g.:
+
+  innosetup-6.7.4.exe /CURRENTUSER /VERYSILENT /NORESTART /DIR="<repo>\_sandbox\innosetup"
+
+Then run tools\build-installer.cmd again.
+'@
+}
+
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+Write-Host "compiling with $Iscc ..."
+& $Iscc "/DAppVersion=$Version" "/O$OutDir" (DgmPath $RepoDir 'installer\techdisc-mod.iss')
+if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+
+$Setup = DgmPath $OutDir "TechDiscMod-Setup-$Version.exe"
+if (-not (Test-Path $Setup)) { throw "ISCC reported success but no $Setup" }
+$Mb = [math]::Round((Get-Item $Setup).Length / 1MB, 1)
+Write-Host ''
+Write-Host "installer: $Setup  ($Mb MB)"
+Write-Host 'Hand that file to whoever plays: it finds the game through Steam, asks for the'
+Write-Host 'folder when it cannot, and its Uninstall removes exactly what it added.'

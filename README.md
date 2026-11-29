@@ -3,18 +3,23 @@
 Feasibility study, plan and working mod for feeding a **Tech Disc** (a thrown
 disc-shaped controller) into **Disc Golf Masters** on Steam as the input to a throw.
 The mod loads into the shipped build, reads your throws from Tech Disc, and throws
-them in the game: `tools\mod-gui.cmd` opens a window that installs it, turns it on and
-off and holds the Tech Disc API key, or `tools\mod.cmd install` and `tools\mod.cmd enable`
-do the same from a prompt, and "Play with it" below says how to start a round.
+them in the game: run `_sandbox\installer-out\TechDiscMod-Setup-1.0.0.exe` (built by
+`tools\build-installer.cmd`) and it finds the game, puts the mod in it and offers the
+control panel; or `tools\mod-gui.cmd` opens that panel from a repo checkout, and
+`tools\mod.cmd install` and `tools\mod.cmd enable` do the same from a prompt.
+"Install it" below says which to use, and "Play with it" says how to start a round.
 
 * Task started: 2026-11-24
 * Game: Disc Golf Masters, Steam app **2819400** (Spin Off Games / Bonus Stage Publishing)
 * Local build studied: the **shipped EA build**, version **0.4.0**, buildNumber **4744**,
   Unity **6000.3.27f1**, scripting backend **IL2CPP**,
   installed at `G:\Games\steam_joe\steamapps\common\Disc Golf Masters`
-* Also studied: **Disc Golf Masters Demo**, Steam app **4196270**, build **22567959**,
-  installed at `G:\Games\steam_joe\steamapps\common\Disc Golf Masters Demo` — that one
-  is **Mono**, which is why there are two plugin projects
+
+The mod is built for that build only: it loads through BepInEx 6 into an IL2CPP game, so a
+folder without `GameAssembly.dll` is refused by the installer, the panel and `tools\mod.cmd`
+alike rather than installed into. (An early proof-of-concept ran on a Mono install; that code
+is gone, and what it measured is in
+[plans/techdisc-input-feasibility.md](plans/techdisc-input-feasibility.md).)
 
 What this is, how to install it and how to play with it is below. How it works — the
 patches, the config keys, the launch-angle arithmetic, what the on-screen lines say and
@@ -26,7 +31,7 @@ how each of those was measured — is in
 | File | What it answers |
 |---|---|
 | `README.md` (this file) | What this is, and how to install it, switch it on and play with it |
-| **[plans/techdisc-implementation.md](plans/techdisc-implementation.md)** | **The implementation details**: how the mod reaches the throw code, the classes and config keys behind each behaviour, the launch-angle arithmetic, what the on-screen box and the aiming dashes draw and how that was measured, the file-by-file layout, and the build scripts for both plugin projects |
+| **[plans/techdisc-implementation.md](plans/techdisc-implementation.md)** | **The implementation details**: how the mod reaches the throw code, the classes and config keys behind each behaviour, the launch-angle arithmetic, what the on-screen box and the aiming dashes draw and how that was measured, the file-by-file layout, and how the plugin and the installer are built |
 | [plans/techdisc-input-feasibility.md](plans/techdisc-input-feasibility.md) | Everything about modding this game, and the proof that a mod can reach the throw code. Section **4b** is the shipped-game work: the mod loads, drives the menus to a hole, and a scripted throw releases a disc there with the launch override applied |
 | [plans/techdisc-api-v2.md](plans/techdisc-api-v2.md) | The TechDisc V2 API as it is published: the four release numbers, the server-time cursor rules that say a throw is new, low-speed attempts, rate limits, and where the play token is kept |
 | [plans/handoff-next-session.md](plans/handoff-next-session.md) | The established facts and measured numbers a next session should not re-derive |
@@ -37,21 +42,50 @@ how each of those was measured — is in
 |---|---|
 | `plans/` | The documents in the table above |
 | `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game (BepInEx 6 / IL2CPP) — the mod itself |
-| `src/TechDiscInput/` | The plugin for the **Mono demo** (BepInEx 5, reflection into the game's assemblies) |
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id |
 | `src/TechDiscModGui/`, `tools/mod-gui.cmd` | The switches in a window instead of a prompt |
 | `src/TechDiscPanelCheck/`, `tools/panel-test.cmd` | The on-screen throw stats checked without the game |
+| `installer/techdisc-mod.iss`, `installer/install-notes.txt`, `installer/README-installed.txt` | The setup program's script, what it shows before installing, and the readme it leaves next to the installed mod |
+| `tools/build-installer.ps1`, `tools/build-installer.cmd` | Build `TechDiscMod-Setup-<version>.exe`: stages the plugin, BepInEx and the panel, then compiles the setup program |
 | `tools/mod.ps1`, `tools/mod.cmd` | The mod's on/off switch and status: `install`, `enable`, `disable`, `uninstall`, `play-normal`, `status` |
+| `tools/dgm-paths.ps1` | Where the game is and where the mod's files are — dot-sourced by the scripts above so they all answer the same way |
 | `tools/techdisc-token.ps1`, `tools/techdisc-token.cmd` | Where the play token lives, when it expires, and how to change it (the token is never printed) |
 | `tools/reader.cmd` | The command-line reader without typing the `dotnet run` line |
 | `tools/techdisc-stub.py`, `tools/techdisc-reader-test.sh` | A local stand-in for the API's contract, and the checks that run the reader against it |
-| `tools/gen-proxies.ps1`, `tools/build-deploy*.ps1`, `tools/install-mod.ps1`, `tools/uninstall-mod.ps1` | Building, staging and installing, for both backends |
+| `tools/gen-proxies.ps1`, `tools/build-deploy-il2cpp.ps1`, `tools/install-mod.ps1`, `tools/uninstall-mod.ps1` | Building, staging and installing the IL2CPP mod |
 | `screenshots/`, `img/` | What it looks like in game |
-| `_sandbox/` | Local scratch: copies of the installs + the deploy folders and logs (not in git) |
+| `_sandbox/` | Local scratch: the deploy folders, the installer payload and its output, logs (not in git) |
 
 What each file holds — the plugin's classes and what they patch, what each script does, and
 what each check compiles — is in
 [plans/techdisc-implementation.md](plans/techdisc-implementation.md), "What each file is".
+
+## Install it: one setup program
+
+For somebody who only wants to play, there is one file to run. Build it once here:
+
+```bat
+tools\build-installer.cmd          :: stages the mod and the panel, compiles the setup program
+_sandbox\installer-out\TechDiscMod-Setup-1.0.0.exe   :: the file you hand over
+```
+
+That .exe finds the game on its own: Steam's registry entry says where Steam is, that
+install's `steamapps\libraryfolders.vdf` lists the libraries, and a library's
+`appmanifest_2819400.acf` names the install folder. The folder it found is shown for the
+person to confirm or change. When nothing turns up it says so and asks for the folder — the
+one holding `Disc Golf Masters.exe` — and a folder with no `GameAssembly.dll` is refused with
+the reason rather than installed into. It then puts BepInEx 6, the plugin, the panel and the
+command-line switches in the game folder, writes the `doorstop_config.ini` that points at them,
+and offers the panel at the end. "Add and remove programs" removes exactly what it added.
+
+Whoever gets that file needs no repo, no .NET SDK and no path typed in: the panel it installs
+is self-contained, and the installed `TechDiscMod\tools\mod.cmd` works on the game folder it
+stands in. `installer\README-installed.txt` is what they read afterwards. `tools\install-mod.ps1`
+is the same mod installed as two files in the game folder with BepInEx kept in a deploy folder
+elsewhere, which is the layout a repo checkout uses.
+
+Building it needs Inno Setup 6 (https://jrsoftware.org/); when none is installed
+`tools\build-installer.cmd` prints where to get it and stops without touching the game.
 
 ## Play with it: turning the mod on and off
 
@@ -129,7 +163,10 @@ For someone who does not want a prompt at all:
 tools\mod-gui.cmd
 ```
 
-One window, five groups, no tabs:
+One window, five groups, no tabs, and it scrolls: the page is as tall as its content and
+the window as tall as it can be, so a small window moves the bottom of the page behind a
+scrollbar instead of cutting a group off, and a narrow one rewraps the text rather than
+losing the end of a path.
 
 | group | what it is for |
 |---|---|
@@ -255,15 +292,21 @@ whether a throw is new".
 
 ## Building the plugin yourself
 
-Two plugin projects, because the shipped game is IL2CPP and the demo is Mono. For the shipped
-build: `tools\gen-proxies.ps1` for the install you are targeting, then
-`tools\build-deploy-il2cpp.ps1` for the BepInEx deploy folder and the staged plugin. For the
-demo: `tools\build-deploy.ps1`. `tools\install-mod.ps1` and `tools\uninstall-mod.ps1` point a
-game folder at the mod — two files added, nothing removed — and `tools\mod.cmd` is the same
-thing as the on/off switch described above.
+One plugin project: the shipped game is IL2CPP and the mod loads into it. For that build:
+`tools\gen-proxies.ps1` for the install you are targeting, then
+`tools\build-deploy-il2cpp.ps1` for the BepInEx deploy folder and the staged plugin.
+`tools\install-mod.ps1` and `tools\uninstall-mod.ps1` point a game folder at the mod — two
+files added, nothing removed — and `tools\mod.cmd` is the same thing as the on/off switch
+described above. `tools\dgm-paths.ps1` is where they all read the game's location from.
+
+`tools\build-installer.cmd` then stages what those produced — the loader, BepInEx, the plugin,
+its config as the mod ships it (off, swinging with the game's own values) and the panel — and
+compiles `installer\techdisc-mod.iss` with Inno Setup's ISCC into
+`_sandbox\installer-out\TechDiscMod-Setup-<version>.exe`. Nothing about the game's folder is
+baked into it: the setup program looks the install up when it runs.
 
 The commands in full, the harness keys in play (`F9`, `F10`, `F12`, each carrying a tap and a
 hold action), the scripted end-to-end run `tools/drive-to-hole.sh`, and the
 gotchas around menu driving, the proxy cache, and the EA build's modification dialog are in
 [plans/techdisc-implementation.md](plans/techdisc-implementation.md), "Build and run against
-the shipped game (IL2CPP)" and "Build and run the proof-of-concept (Mono demo)".
+the shipped game (IL2CPP)".

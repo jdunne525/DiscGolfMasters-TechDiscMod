@@ -659,10 +659,11 @@ ilspycmd -p -o acs "...\Disc Golf Masters_Data\Managed\Assembly-CSharp.dll"
 Steam-side facts came from the public store API (`appdetails`), the news API
 (`ISteamNews/GetNewsForApp`) and the community hub pages; nothing needed a login.
 
-For the mod itself, `tools/build-deploy.ps1` (build + stage) and
-`tools/install-mod.ps1` / `tools/uninstall-mod.ps1` (two files in the game folder,
-nothing else) are the current reproduction path; they were run against the sandbox
-copy and the log above is their output.
+For the mod itself, `tools/install-mod.ps1` / `tools/uninstall-mod.ps1` (two files in the game
+folder, nothing else) are the current reproduction path; they were run against the sandbox
+copy and the log above is their output. `tools/build-deploy.ps1`, which built the Mono plugin
+this section was written about, is gone — the Mono plugin was removed and the IL2CPP path below
+is the only one. What this section records stays valid as the evidence it is.
 
 For the shipped IL2CPP build the path is:
 

@@ -1,6 +1,6 @@
-// The panel itself: one window, five groups, no tabs.
+// The panel itself: one scrollable window, five groups, no tabs.
 //
-//   Where it is        which game, which backend, where the plugin dll and the log are
+//   Where it is        which game, which build, where the plugin dll and the log are
 //   The mod's switch   install / on / off / uninstall / rebuild, and starting the game
 //   In game            the two switches a player actually flips (auto-release, the on-screen
 //                      panel) and the nose-angle sign. The throw source has no switch: the
@@ -9,10 +9,16 @@
 //   Tech Disc API key  the play token: paste it, save it, see when it dies, check it works
 //   What happened      the output of whatever just ran, and the plugin log's tail
 //
-// Two things govern it. Nothing is decided in the window that the command line would decide
-// differently - every switch runs the repo's own script - and nothing destructive happens
-// without saying so first: uninstall asks, and a running game blocks the actions that need
-// the loader not to be holding the dll.
+// The window is a page that scrolls, not a fixed-height form. Every group is as tall as its
+// own content (AutoSize rows all the way down), the page is as tall as all of them together,
+// and the window is as tall as it likes: shrink it and the scrollbar reaches what no longer
+// fits instead of a group being cut off mid-line. Nothing is hidden behind a window size, so
+// the minimum window is a small one.
+//
+// Two things govern what the page says. Nothing is decided in the window that the command line
+// would decide differently - every switch runs the repo's or the install's own script - and
+// nothing destructive happens without saying so first: uninstall asks, and a running game
+// blocks the actions that need the loader not to be holding the dll.
 //
 // The key box is masked, and its content never reaches the log pane - the log is the thing a
 // person pastes into a bug report.
@@ -21,8 +27,10 @@
 // the rows say what they read.
 
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -38,6 +46,28 @@ namespace TechDiscModGui
         private bool _suppress;
         private CancellationTokenSource _cts;
         private const int LogCapChars = 200_000;
+
+        // The page's width is fixed, so a label wraps at a width that is known rather than at
+        // whatever the window happens to be: a value that wraps to a second line makes the
+        // group taller, and the scrollbar - not a clipped line - is what a short window gets.
+        internal const int NameColWidth = 150;
+        internal const int ValueColWidth = 700;
+        private const int LogHeight = 220;
+        internal const int PageWidth = NameColWidth + ValueColWidth + 40 + 40;
+
+        // Controls that wrap at a width, with the width they were built with and whether they
+        // sit in the value column. ApplyWrap narrows them to what the window can actually show,
+        // so a small window reflows the page rather than clipping a line.
+        private readonly List<(Control Control, int Natural, bool ValueColumn)> _wrap = new();
+
+        private T WrapAt<T>(T control, int natural, bool valueColumn) where T : Control
+        {
+            _wrap.Add((control, natural, valueColumn));
+            return control;
+        }
+
+        private Panel _page;
+        private TableLayoutPanel _content;
 
         private Label _banner;
         private Label _status;
@@ -57,66 +87,236 @@ namespace TechDiscModGui
             Text = "Tech Disc mod - control panel (Disc Golf Masters)";
             AutoScaleMode = AutoScaleMode.Font;
             Font = new Font("Segoe UI", 9f);
-            // MinimumSize is the window's size, not the client's, so the panel's minimum is
-            // converted rather than guessed: the five fixed rows plus the log at its own minimum
-            // need 940 px of client, and a shorter window hides the API key group, the log and
-            // the status line - the state this layout exists to avoid. The window still grows,
-            // and the extra room goes to the log.
-            MinimumSize = SizeFromClientSize(new Size(760, 940));
-            ClientSize = new Size(1000, 940);
+            // Small on purpose: the page scrolls, so a short window hides nothing - it only
+            // moves the bottom of the page behind the scrollbar. The window still grows, and
+            // the extra room goes to the page's own width, which the groups' wrapping follows.
+            MinimumSize = SizeFromClientSize(new Size(640, 420));
+            ClientSize = new Size(1000, 760);
             StartPosition = FormStartPosition.CenterScreen;
 
-            // Two things made the panel a banner over an empty window: a group's inner table was
-            // never added to its group, and a group whose table fills it reports no preferred
-            // size of its own, so an AutoSize row of the root table hands it zero height. Each
-            // table is now added to its group, and each group gets a row of the height its
-            // content needs - measured, with room for a value that wraps to a second line. The
-            // groups fill the column so a long path wraps inside its own row instead of pushing
-            // the window wider, and only the log row and the two AutoSize labels (a Label does
-            // report a preferred size) stretch. The log keeps the Percent row so the window has
-            // something to grow into.
-            var root = new TableLayoutPanel
+            // A scrolling page, not a fixed-height form: the panel scrolls, the table sizes
+            // itself to its content, and each row is AutoSize so a group gets the height its
+            // own content asks for. Absolute row heights are what cut a group off before, so
+            // none are left except the log box, which is a control with its own scrollbars.
+            _page = new Panel
             {
                 Dock = DockStyle.Fill,
+                AutoScroll = true,
+                AutoScrollMargin = new Size(16, 16),
+                BackColor = SystemColors.Control,
+                TabStop = false,
+            };
+            _content = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 1,
                 RowCount = 7,
                 Padding = new Padding(10, 8, 10, 8),
+                MinimumSize = new Size(PageWidth, 0),
             };
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // the banner
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 240f));    // Where it is
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 158f));    // The mod's switch
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 148f));    // What the mod does in game
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 200f));    // Tech Disc API key
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));     // What happened
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // the status line
+            _content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            for (var i = 0; i < 7; i++) _content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            _banner = new Label
+            _banner = WrapAt(new Label
             {
                 AutoSize = true,
+                MaximumSize = new Size(PageWidth - 40, 0),
                 Font = new Font("Segoe UI", 11f, FontStyle.Bold),
                 Margin = new Padding(2, 2, 0, 6),
                 Text = "reading…",
-            };
-            root.Controls.Add(_banner, 0, 0);
+            }, PageWidth - 40, false);
+            _content.Controls.Add(_banner, 0, 0);
 
-            root.Controls.Add(BuildWhereItIs(), 0, 1);
-            root.Controls.Add(BuildSwitch(), 0, 2);
-            root.Controls.Add(BuildSource(), 0, 3);
-            root.Controls.Add(BuildApiKey(), 0, 4);
-            root.Controls.Add(BuildOutput(), 0, 5);
+            _content.Controls.Add(BuildWhereItIs(), 0, 1);
+            _content.Controls.Add(BuildSwitch(), 0, 2);
+            _content.Controls.Add(BuildSource(), 0, 3);
+            _content.Controls.Add(BuildApiKey(), 0, 4);
+            _content.Controls.Add(BuildOutput(), 0, 5);
 
-            _status = new Label
+            _status = WrapAt(new Label
             {
                 AutoSize = true,
+                MaximumSize = new Size(PageWidth - 40, 0),
                 Margin = new Padding(2, 4, 0, 0),
-                Text = "Ready. Nothing has been changed yet.",
-            };
-            root.Controls.Add(_status, 0, 6);
+                Text = "Ready. Nothing has been changed yet. Scroll to see every group.",
+            }, PageWidth - 40, false);
+            _content.Controls.Add(_status, 0, 6);
 
-            Controls.Add(root);
+            _page.Controls.Add(_content);
+            // The content sits on top of the panel: a control added first is at the back, and a
+            // scrollable panel then clips the bottom of a page that has been scrolled to its end
+            // - which is exactly the last group, the log.
+            _page.BringToFront();
+            _content.BringToFront();
+            Controls.Add(_page);
+
+            // The wheel should scroll whatever it is over, whichever control holds the focus:
+            // Windows sends WM_MOUSEWHEEL to the focused control, so a wheel over a label or a
+            // button would otherwise scroll nothing at all. Handing the message to that
+            // control's own window procedure is what gives the normal behaviour - the log
+            // scrolls under the pointer, the page scrolls everywhere else - without this class
+            // guessing how many pixels a notch is worth.
+            Application.AddMessageFilter(new WheelFilter(this, _page, _logBox, _keyBox));
+
+            // Wrapping follows the window: the page reflows to what is visible instead of
+            // keeping a fixed width and clipping the right-hand end of a long value.
+            ClientSizeChanged += (_, _) => ApplyWrap();
+            ApplyWrap();
 
             Load += async (_, _) => await RefreshAsync("read the files on disk");
+        }
+
+        /// <summary>
+        /// Narrow everything that wraps to the width the window can actually show, so a small
+        /// window reflows the page - a long path takes two lines and the group gets taller -
+        /// instead of cutting a line at the right edge. Only the vertical scrollbar is ever
+        /// needed, and nothing leaves the page.
+        /// </summary>
+        private void ApplyWrap()
+        {
+            var w = PageWrap.For(ClientSize.Width);
+            foreach (var (control, natural, isValueColumn) in _wrap)
+                control.MaximumSize = new Size(Math.Min(natural, isValueColumn ? w.ValueColumn : w.Page), 0);
+            _content.MinimumSize = new Size(w.Content, 0);
+            if (_keyBox != null)
+            {
+                // Min and Max, not Width: the box sits in a wrapping flow panel, and that panel
+                // would otherwise squeeze it when the row runs out of room.
+                _keyBox.MinimumSize = new Size(w.KeyBox, _keyBox.Height);
+                _keyBox.MaximumSize = new Size(w.KeyBox, _keyBox.Height);
+            }
+        }
+
+        /// <summary>
+        /// The widths a window of a given client width gets. Pure, so --selftest can check the
+        /// arithmetic without a window: nothing here may go below its floor, and nothing may
+        /// exceed what it was built with.
+        /// </summary>
+        internal static class PageWrap
+        {
+            // 24 off for the scrollbar the page grows when the page gets tall.
+            public const int ScrollbarAllowance = 24;
+            public const int PageFloor = 520;
+            public const int ValueColumnFloor = 300;
+            public const int KeyBoxFloor = 220;
+            public const int KeyBoxNatural = 360;
+            public const int GroupMargin = 40;
+
+            public readonly struct Widths
+            {
+                public int Content { get; init; }      // the whole page
+                public int Page { get; init; }         // what spans a group's full width
+                public int ValueColumn { get; init; }  // what sits in the value column
+                public int KeyBox { get; init; }
+            }
+
+            public static Widths For(int clientWidth)
+            {
+                // The page has a built width and stops there: a bigger window gets no wider
+                // page, only more room around it.
+                var content = Math.Min(PageWidth, Math.Max(PageFloor, clientWidth - ScrollbarAllowance));
+                var page = content - GroupMargin;
+                var value = Math.Max(ValueColumnFloor, content - GroupMargin - NameColWidth);
+                var key = Math.Max(KeyBoxFloor, Math.Min(KeyBoxNatural, value - 12));
+                return new Widths { Content = content, Page = page, ValueColumn = value, KeyBox = key };
+            }
+        }
+
+        /// <summary>Routes WM_MOUSEWHEEL to the scrollable control under the pointer: the page
+        /// itself unless the pointer is over a control that scrolls on its own.</summary>
+        private sealed class WheelFilter : IMessageFilter
+        {
+            private const int WM_MOUSEWHEEL = 0x020A;
+
+            [StructLayout(LayoutKind.Sequential)]
+            private struct POINT
+            {
+                public int X;
+                public int Y;
+            }
+
+            [DllImport("user32.dll")]
+            private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+            [DllImport("user32.dll")]
+            private static extern IntPtr WindowFromPoint(POINT pt);
+
+            private readonly Form _form;
+            private readonly ScrollableControl _page;   // ScrollableControl, for AutoScrollPosition
+            private readonly Control[] _inner;
+
+            public WheelFilter(Form form, ScrollableControl page, params Control[] inner)
+            {
+                _form = form;
+                _page = page;
+                _inner = inner;
+            }
+
+            public bool PreFilterMessage(ref Message m)
+            {
+                if (m.Msg != WM_MOUSEWHEEL) return false;
+                if (_form.IsDisposed || !_form.Visible) return false;
+
+                var target = ScrollTarget(ControlAt(Cursor.Position));
+                if (target == null) return false;
+
+                if (target == _page)
+                {
+                    // A WinForms AutoScroll panel does not scroll on the wheel: ScrollableControl
+                    // hands the message to a child that has a scrollbar of its own, and the page
+                    // has none - its scrollbar is the panel's. AutoScrollPosition is that scroll,
+                    // so moving it by hand is what makes the wheel move the page. It is clamped
+                    // here because setting it past the end does overscroll, which would leave the
+                    // last group above the top of the window with blank space below.
+                    var scrolled = Math.Abs(_page.AutoScrollPosition.Y) + PageDelta(m.WParam);
+                    // ScrollableHeight is not public, so the page's own height is what bounds
+                    // the scroll: DisplayRectangle is the scrollable content, ClientSize the view.
+                    var max = Math.Max(0, _page.DisplayRectangle.Height - _page.ClientSize.Height);
+                    _page.AutoScrollPosition = new Point(0, Math.Min(max, Math.Max(0, scrolled)));
+                    return true;
+                }
+
+                if (!target.IsHandleCreated) return false;
+                // WinForms sends this message to the control with the focus. If that control is
+                // the one that should scroll, it is already handling it and re-sending would
+                // scroll twice.
+                if (_form.ActiveControl == target) return false;
+
+                SendMessage(target.Handle, WM_MOUSEWHEEL, m.WParam, IntPtr.Zero);
+                return true;
+            }
+
+            /// <summary>How many pixels the wheel in wParam asks the page to move. Lines come
+            /// from the same system setting Windows uses; a negative line count means a whole
+            /// screen per notch. Negative means toward the top, because AutoScrollPosition
+            /// counts how far the page has been scrolled down.</summary>
+            private int PageDelta(IntPtr wParam)
+            {
+                var delta = (short)((ushort)((ulong)wParam.ToInt64() >> 16));   // the wheel's high word
+                var notch = SystemInformation.MouseWheelScrollDelta;
+                if (notch == 0) notch = 120;
+                var notches = delta / notch;
+                var lines = SystemInformation.MouseWheelScrollLines;
+                if (lines < 0) return -notches * Math.Max(1, _page.ClientSize.Height);
+                return -notches * lines * Math.Max(12, _page.Font.Height);
+            }
+
+            private static Control ControlAt(Point screen)
+            {
+                var hwnd = WindowFromPoint(new POINT { X = screen.X, Y = screen.Y });
+                if (hwnd == IntPtr.Zero) return null;
+                return Control.FromChildHandle(hwnd) ?? Control.FromHandle(hwnd);
+            }
+
+            private Control ScrollTarget(Control at)
+            {
+                for (var c = at; c != null; c = c.Parent)
+                    foreach (var s in _inner)
+                        if (c == s) return s;
+                return _page;
+            }
         }
 
         // ---- the groups ----------------------------------------------------------------
@@ -136,17 +336,17 @@ namespace TechDiscModGui
             _lLog = Value();
 
             Row(t, "game folder", _lGame);
-            Row(t, "backend", _lBackend);
-            Row(t, "deploy folder", _lDeploy);
+            Row(t, "build", _lBackend);
+            Row(t, "mod files", _lDeploy);
             Row(t, "BepInEx", _lBepInEx);
             Row(t, "plugin dll", _lPlugin);
             Row(t, "game folder files", _lFiles);
             Row(t, "mod config", _lConfig);
             Row(t, "log", _lLog);
 
-            var flow = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+            var flow = Buttons();
             _btnBrowse = Button("Change game folder…", async (_, _) => await ChangeGameDirAsync());
-            _btnOpenDeploy = Button("Open deploy folder", (_, _) => Say(ModTasks.OpenFolder(_st?.DeployDir) ?? "opened " + _st?.DeployDir));
+            _btnOpenDeploy = Button("Open mod folder", (_, _) => Say(ModTasks.OpenFolder(_st?.DeployDir) ?? "opened " + _st?.DeployDir));
             _btnOpenLog = Button("Open log file", (_, _) => Say(ModTasks.OpenInEditor(_st?.LogPath) ?? "opened " + _st?.LogPath));
             _btnReadLog = Button("Show the log here", (_, _) => AppendLog(ModTasks.ReadLogTail(_st?.LogPath, 200)));
             flow.Controls.Add(_btnBrowse);
@@ -169,7 +369,7 @@ namespace TechDiscModGui
             Row(t, "next launch", _lSwitch);
             Row(t, "throw source", _lSource);
 
-            var flow = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+            var flow = Buttons();
             _btnInstall = Button("Install", async (_, _) => await RunAsync("install",
                 (p, ct) => ModTasks.InstallAsync(_st.ToolsDir, _st.GameDir, p, ct), needsGameClosed: true));
             _btnEnable = Button("Turn ON", async (_, _) => await RunAsync("enable",
@@ -185,15 +385,11 @@ namespace TechDiscModGui
                 flow.Controls.Add(b);
             Span(t, flow);
 
-            var note = new Label
-            {
-                AutoSize = true,
-                MaximumSize = new Size(880, 0),
-                ForeColor = SystemColors.GrayText,
-                Margin = new Padding(0, 4, 0, 0),
-                Text = "On and off is one line in the game folder's doorstop_config.ini, so turning the mod off needs no " +
-                       "rebuild and survives a game update. Uninstall deletes exactly the two files this mod added.",
-            };
+            var note = Note(
+                "On and off is one line in the game folder's doorstop_config.ini, so turning the mod off needs no " +
+                "rebuild and survives a game update. Uninstall deletes exactly the two files this mod added; an " +
+                "install made by TechDiscMod-Setup.exe is removed completely by that setup program's own Uninstall, " +
+                "which knows every file it put down.");
             Span(t, note);
 
             g.Controls.Add(t);
@@ -227,28 +423,29 @@ namespace TechDiscModGui
             };
             _chkInvertNose.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "InvertNose", _chkInvertNose.Checked); };
 
-            var checks = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 2, 0, 2) };
+            var checks = WrapAt(new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = true,
+                MaximumSize = new Size(ValueColWidth, 0),
+                Margin = new Padding(0, 2, 0, 2),
+            }, ValueColWidth, false);
             checks.Controls.Add(_chkAutoThrow);
             checks.Controls.Add(_chkHud);
             checks.Controls.Add(_chkInvertNose);
             Span(t, checks);
 
-            var note = new Label
-            {
-                AutoSize = true,
-                MaximumSize = new Size(880, 0),
-                ForeColor = SystemColors.GrayText,
-                Margin = new Padding(0, 4, 0, 0),
-                Text = "The Tech Disc is the throw source: there is no switch for it and no key that presses " +
-                       "one, because two sources were one switch too many. Turn OFF above takes the plugin " +
-                       "out, which is the game exactly as shipped. " +
-                       "The nose box is on by default because the Tech Disc gives nose-up as positive while " +
-                       "the game's nose field tilts the nose DOWN for a positive value: written as it came, " +
-                       "a nose-up throw pitched into its own climb and the flight fell short of what the " +
-                       "throw measured. " +
-                       "These boxes write the plugin's config file; a running game rewrites that file when " +
-                       "it exits, so change them while the game is closed.",
-            };
+            var note = Note(
+                "The Tech Disc is the throw source: there is no switch for it and no key that presses " +
+                "one, because two sources were one switch too many. Turn OFF above takes the plugin " +
+                "out, which is the game exactly as shipped. " +
+                "The nose box is on by default because the Tech Disc gives nose-up as positive while " +
+                "the game's nose field tilts the nose DOWN for a positive value: written as it came, " +
+                "a nose-up throw pitched into its own climb and the flight fell short of what the " +
+                "throw measured. " +
+                "These boxes write the plugin's config file; a running game rewrites that file when " +
+                "it exits, so change them while the game is closed.");
             Span(t, note);
 
             g.Controls.Add(t);
@@ -266,7 +463,7 @@ namespace TechDiscModGui
                 Width = 360,
                 Height = 24,
                 UseSystemPasswordChar = true,
-                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Anchor = AnchorStyles.Left,
                 Margin = new Padding(0, 2, 8, 2),
             };
             _btnSaveKey = Button("Save key", async (_, _) => await SaveKeyAsync());
@@ -280,26 +477,19 @@ namespace TechDiscModGui
             _chkShowKey = new CheckBox { AutoSize = true, Text = "Show", Margin = new Padding(4, 4, 0, 4) };
             _chkShowKey.CheckedChanged += (_, _) => _keyBox.UseSystemPasswordChar = !_chkShowKey.Checked;
 
-            var keyRow = new TableLayoutPanel
+            var keyRow = WrapAt(new FlowLayoutPanel
             {
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                ColumnCount = 4,
+                WrapContents = true,
+                MaximumSize = new Size(ValueColWidth, 0),
                 Margin = new Padding(0, 2, 0, 2),
-            };
-            keyRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 360f));
-            keyRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            keyRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            keyRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            keyRow.Controls.Add(_keyBox, 0, 0);
-            keyRow.Controls.Add(_btnSaveKey, 1, 0);
-            keyRow.Controls.Add(_btnPasteKey, 2, 0);
-            keyRow.Controls.Add(new FlowLayoutPanel
-            {
-                AutoSize = true,
-                Margin = new Padding(0),
-                Controls = { _btnRemoveKey, _chkShowKey },
-            }, 3, 0);
+            }, ValueColWidth, false);
+            keyRow.Controls.Add(_keyBox);
+            keyRow.Controls.Add(_btnSaveKey);
+            keyRow.Controls.Add(_btnPasteKey);
+            keyRow.Controls.Add(_btnRemoveKey);
+            keyRow.Controls.Add(_chkShowKey);
             Span(t, keyRow);
 
             _lKeyState = Value();
@@ -307,21 +497,15 @@ namespace TechDiscModGui
             Row(t, "stored key", _lKeyState);
             Row(t, "expiry", _lKeyExpiry);
 
-            var flow = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
+            var flow = Buttons();
             flow.Controls.Add(_btnCheckKey);
             Span(t, flow);
 
-            var hint = new Label
-            {
-                AutoSize = true,
-                MaximumSize = new Size(880, 0),
-                ForeColor = SystemColors.GrayText,
-                Margin = new Padding(0, 4, 0, 0),
-                Text = "Get a Play token from the TechDisc web or mobile app (it needs the loadLastThrow permission). " +
-                       "It is stored in the game's own data folder, not in the mod's config file, and a running plugin " +
-                       "re-reads it within about a second - saving a new one needs no restart and no rebuild. The key " +
-                       "itself is never shown here or written to the log: only its length, its fingerprint and its expiry.",
-            };
+            var hint = Note(
+                "Get a Play token from the TechDisc web or mobile app (it needs the loadLastThrow permission). " +
+                "It is stored in the game's own data folder, not in the mod's config file, and a running plugin " +
+                "re-reads it within about a second - saving a new one needs no restart and no rebuild. The key " +
+                "itself is never shown here or written to the log: only its length, its fingerprint and its expiry.");
             Span(t, hint);
 
             g.Controls.Add(t);
@@ -333,16 +517,27 @@ namespace TechDiscModGui
             var g = new GroupBox
             {
                 Text = "What happened",
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Dock = DockStyle.Fill,
-                Margin = new Padding(0, 4, 0, 0),
+                Margin = new Padding(0, 4, 0, 4),
                 Padding = new Padding(10, 6, 10, 8),
-                MinimumSize = new Size(0, 120),
             };
-            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+            // The log keeps a height of its own and scrolls inside itself: it is the one
+            // control here that grows with its content rather than with the page.
+            var panel = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 2,
+                Padding = new Padding(0, 4, 0, 0),
+            };
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, LogHeight));
 
-            var flow = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
+            var flow = Buttons();
             _btnCancel = Button("Cancel the run", (_, _) =>
             {
                 _cts?.Cancel();
@@ -357,9 +552,10 @@ namespace TechDiscModGui
             {
                 Multiline = true,
                 ReadOnly = true,
-                ScrollBars = ScrollBars.Vertical,
+                ScrollBars = ScrollBars.Both,
                 WordWrap = false,
                 Dock = DockStyle.Fill,
+                MinimumSize = new Size(240, LogHeight),
                 BackColor = Color.FromArgb(250, 250, 250),
                 Font = new Font("Consolas", 9f),
                 Margin = new Padding(0, 2, 0, 0),
@@ -394,12 +590,13 @@ namespace TechDiscModGui
             {
                 _banner.Text = st.Banner();
                 _banner.ForeColor = !st.HasGame ? Color.Firebrick
+                    : !st.IsIl2Cpp ? Color.Firebrick
                     : st.ModOn ? Color.FromArgb(18, 120, 40)
                     : st.Installed ? Color.FromArgb(140, 105, 20)
                     : SystemColors.ControlText;
 
-                _lGame.Text = st.HasGame ? st.GameDir : "none found - pick the folder with 'Change game folder…'";
-                _lBackend.Text = st.HasGame ? (st.IsIl2Cpp ? "IL2CPP - the shipped EA build (BepInEx 6)" : "Mono - the demo (BepInEx 5)") : "-";
+                _lGame.Text = st.HasGame ? st.GameDir : "none found - pick the folder with 'Change game folder…', or run TechDiscMod-Setup.exe";
+                _lBackend.Text = st.BackendText();
                 _lDeploy.Text = OrMissing(st.DeployDir, st.DeployPresent);
                 _lBepInEx.Text = st.BepInExPresent ? st.BepInExCorePath : "not staged - a build will fetch it";
                 _lPlugin.Text = st.PluginPresent
@@ -446,9 +643,12 @@ namespace TechDiscModGui
 
         private void SetButtonsEnabled(ModState st)
         {
-            var hasWork = st != null && st.HasRepo && st.HasGame;
-            foreach (var b in new[] { _btnInstall, _btnEnable, _btnDisable, _btnUninstall, _btnBuild })
+            var hasWork = st != null && st.HasRepo && st.SupportedInstall;
+            foreach (var b in new[] { _btnInstall, _btnEnable, _btnDisable, _btnUninstall })
                 b.Enabled = !_busy && hasWork;
+            // a rebuild needs the repo's build script, which an install made by the setup
+            // program does not carry
+            _btnBuild.Enabled = !_busy && hasWork && st.HasBuildScript;
             _btnRefresh.Enabled = !_busy;
             _btnStartGame.Enabled = !_busy && st != null && st.HasGame;
             _btnStartSteam.Enabled = !_busy && st != null && st.HasGame;
@@ -459,13 +659,19 @@ namespace TechDiscModGui
 
         // ---- actions -------------------------------------------------------------------
 
-        /// <summary>Run one of the repo's scripts, with its output in the log pane.</summary>
+        /// <summary>Run one of the mod's own scripts, with its output in the log pane.</summary>
         private async Task RunAsync(string label, Func<IProgress<string>, CancellationToken, Task<RunResult>> body, bool needsGameClosed)
         {
             if (_busy) return;
-            if (_st == null || !_st.HasRepo || !_st.HasGame)
+            if (_st == null || !_st.HasRepo)
             {
-                Say("nothing to act on yet: no repo tools folder, or no game folder chosen");
+                Say("nothing to act on yet: no mod tools folder next to this panel");
+                return;
+            }
+            if (!_st.SupportedInstall)
+            {
+                Say(_st.GameDir + " is not the shipped IL2CPP build of Disc Golf Masters: it holds no GameAssembly.dll, " +
+                    "and this mod loads that build only. Pick the folder Steam installed into with 'Change game folder…'.");
                 return;
             }
             if (needsGameClosed && _st.GameRunning)
@@ -513,7 +719,8 @@ namespace TechDiscModGui
         {
             var answer = MessageBox.Show(this,
                 "Uninstall removes exactly the two files this mod added to the game folder - winhttp.dll and " +
-                "doorstop_config.ini - and nothing else. BepInEx and the plugin stay in the deploy folder.\n\n" +
+                "doorstop_config.ini - and nothing else. BepInEx and the plugin stay where they are.\n\n" +
+                "If TechDiscMod-Setup.exe installed this mod, its own Uninstall takes out every file it added.\n\n" +
                 "Close the game first, or the files may be held by it.",
                 "Uninstall", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (answer != DialogResult.Yes) { Say("uninstall cancelled"); return; }
@@ -527,8 +734,14 @@ namespace TechDiscModGui
                 Say("a rebuild needs the game closed: BepInEx holds the plugin dll while it loads.");
                 return;
             }
+            if (!_st.HasBuildScript)
+            {
+                Say("this panel came from TechDiscMod-Setup.exe, which installs a built plugin and no build script. " +
+                    "Rebuilding needs the repo's tools\\build-deploy-il2cpp.ps1.");
+                return;
+            }
             await RunAsync("rebuild the plugin",
-                (p, ct) => ModTasks.BuildAsync(_st.ToolsDir, _st.RepoDir, _st.GameDir, _st.DeployDir, _st.IsIl2Cpp, p, ct),
+                (p, ct) => ModTasks.BuildAsync(_st.ToolsDir, _st.RepoDir, _st.GameDir, _st.DeployDir, p, ct),
                 needsGameClosed: false);
         }
 
@@ -538,7 +751,7 @@ namespace TechDiscModGui
             var path = _st?.ConfigPath;
             if (string.IsNullOrEmpty(path))
             {
-                Say("no deploy folder to write a config to yet - install or rebuild first");
+                Say("no mod folder to write a config to yet - install or rebuild first");
                 Revert(_st);
                 return;
             }
@@ -650,6 +863,12 @@ namespace TechDiscModGui
                 Say(dlg.SelectedPath + " holds no Disc Golf Masters.exe - the game folder was not changed");
                 return;
             }
+            if (!File.Exists(Path.Combine(dlg.SelectedPath, "GameAssembly.dll")))
+            {
+                Say(dlg.SelectedPath + " holds no GameAssembly.dll, so it is not the shipped IL2CPP build this mod " +
+                    "loads - the game folder was not changed");
+                return;
+            }
             if (!PanelSettings.SaveGameDir(dlg.SelectedPath)) { Say("could not save that choice"); return; }
             Say("game folder set to " + dlg.SelectedPath);
             await RefreshAsync("game folder changed");
@@ -674,7 +893,10 @@ namespace TechDiscModGui
         private static GroupBox Group(string text) => new()
         {
             Text = text,
-            AutoSize = false,
+            // AutoSize both ways: the group is as tall as its content, and the AutoSize row it
+            // sits in takes that height, so nothing is cut off and the page grows instead.
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Dock = DockStyle.Fill,
             Margin = new Padding(0, 4, 0, 4),
             Padding = new Padding(10, 8, 10, 8),
@@ -682,13 +904,14 @@ namespace TechDiscModGui
 
         private static TableLayoutPanel TwoColumn() => new()
         {
-            AutoSize = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Dock = DockStyle.Fill,
             Padding = new Padding(0, 4, 0, 0),
             ColumnCount = 2,
             // The name column is a fixed width and the value column takes the rest, so a long
-            // path wraps inside its own row instead of pushing the group wider than the window.
-            ColumnStyles = { new ColumnStyle(SizeType.Absolute, 150f), new ColumnStyle(SizeType.Percent, 100f) },
+            // path wraps inside its own row instead of pushing the group wider than the page.
+            ColumnStyles = { new ColumnStyle(SizeType.Absolute, NameColWidth), new ColumnStyle(SizeType.Percent, 100f) },
         };
 
         private static void Row(TableLayoutPanel t, string name, Control control)
@@ -706,13 +929,33 @@ namespace TechDiscModGui
             t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
 
-        private static Label Value() => new()
+        private Label Value() => WrapAt(new Label
         {
             AutoSize = true,
-            MaximumSize = new Size(880, 0),
+            MaximumSize = new Size(ValueColWidth, 0),
             Margin = new Padding(0, 3, 0, 3),
             Font = new Font("Consolas", 9f),
-        };
+        }, ValueColWidth, true);
+
+        private Label Note(string text) => WrapAt(new Label
+        {
+            AutoSize = true,
+            MaximumSize = new Size(ValueColWidth, 0),
+            ForeColor = SystemColors.GrayText,
+            Margin = new Padding(0, 4, 0, 0),
+            Text = text,
+        }, ValueColWidth, false);
+
+        /// <summary>A row of buttons that wraps inside the visible width instead of running off
+        /// the right edge of a narrow window.</summary>
+        private FlowLayoutPanel Buttons() => WrapAt(new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = true,
+            MaximumSize = new Size(ValueColWidth, 0),
+            Margin = new Padding(0, 6, 0, 0),
+        }, ValueColWidth, false);
 
         private static Button Button(string text, EventHandler onClick)
         {

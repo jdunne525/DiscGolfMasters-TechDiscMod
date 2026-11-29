@@ -3,7 +3,7 @@
 // ModTasks), so this class never writes and cannot drift from what the scripts do.
 //
 // What it answers, in the order a person asks:
-//   which game, which backend, where BepInEx and the plugin dll are,
+//   which game, is it the build this mod is for, where BepInEx and the plugin dll are,
 //   are the two files in the game folder (installed),
 //   will BepInEx load at the next launch (doorstop enabled),
 //   the throw source - the Tech Disc, whenever the mod loads: there is no key for it, so
@@ -38,6 +38,10 @@ namespace TechDiscModGui
         public string BaseUrl;
 
         public bool HasRepo;
+        public bool HasBuildScript;
+        /// True when this panel was installed into the game folder by TechDiscMod-Setup.exe,
+        /// which is why it can work on a machine with nothing in Steam's records.
+        public bool InstalledInGame;
         public bool HasGame;
         public bool IsIl2Cpp;
         public bool ShimPresent;
@@ -80,14 +84,22 @@ namespace TechDiscModGui
             s.RepoDir = ModPaths.FindRepoDir();
             s.HasRepo = !string.IsNullOrEmpty(s.RepoDir) && Directory.Exists(s.RepoDir);
             s.ToolsDir = s.HasRepo ? Path.Combine(s.RepoDir, "tools") : null;
+            s.HasBuildScript = s.HasRepo && File.Exists(Path.Combine(s.ToolsDir, "build-deploy-il2cpp.ps1"));
 
             s.GameDir = ModPaths.FindGameDir(configuredGameDir);
             s.HasGame = !string.IsNullOrEmpty(s.GameDir);
+            s.InstalledInGame = ModPaths.InstalledGameDir() != null;
             if (s.HasGame)
             {
                 s.GameExe = Path.Combine(s.GameDir, ModPaths.ExeName);
                 s.IsIl2Cpp = ModPaths.IsIl2Cpp(s.GameDir);
             }
+
+            // what to fall back on when nothing says where BepInEx is: an installer install has
+            // no repo sandbox to point at, so its game folder is the answer
+            var fallbackDeploy = s.InstalledInGame && s.HasGame
+                ? s.GameDir
+                : ModPaths.DefaultDeployDir(s.RepoDir);
 
             if (s.HasGame)
             {
@@ -106,11 +118,13 @@ namespace TechDiscModGui
                 s.DoorstopEnabled = iniText == null ? null : IniFile.Read(iniText, "General", "enabled");
 
                 s.DeployDir = ModPaths.DeployDirFromIni(iniText)
-                              ?? ModPaths.DefaultDeployDir(s.RepoDir, s.IsIl2Cpp);
+                              ?? (s.IsIl2Cpp && Directory.Exists(Path.Combine(s.GameDir, "BepInEx", "core"))
+                                    ? s.GameDir                     // an installer install: BepInEx lives in the game folder
+                                    : fallbackDeploy);
             }
             else
             {
-                s.DeployDir = ModPaths.DefaultDeployDir(s.RepoDir, true);
+                s.DeployDir = fallbackDeploy;
             }
 
             if (!string.IsNullOrEmpty(s.DeployDir))
@@ -123,11 +137,8 @@ namespace TechDiscModGui
                 s.ConfigPresent = File.Exists(s.ConfigPath);
                 s.LogPresent = File.Exists(s.LogPath);
 
-                // the shipped build and the Mono demo ship different dll names; look for
-                // either so the panel describes what is actually staged
                 var il2cppDll = Path.Combine(s.DeployDir, "BepInEx", "plugins", "TechDiscInput.Il2Cpp.dll");
-                var monoDll = Path.Combine(s.DeployDir, "BepInEx", "plugins", "TechDiscInput.dll");
-                s.PluginDllPath = File.Exists(il2cppDll) ? il2cppDll : (File.Exists(monoDll) ? monoDll : null);
+                s.PluginDllPath = File.Exists(il2cppDll) ? il2cppDll : null;
                 s.PluginPresent = s.PluginDllPath != null;
                 if (s.PluginPresent)
                 {
@@ -197,11 +208,24 @@ namespace TechDiscModGui
         public bool ModOn => string.Equals(DoorstopEnabled, "true", StringComparison.OrdinalIgnoreCase);
         public bool TokenPresent => TokenSource == "env" || TokenSource == "file";
         public bool TokenExpiresSoon => TokenExpiryKnown && (TokenExpiryUtc - DateTime.UtcNow).TotalDays < 7;
+        /// The one game this mod loads into: the shipped IL2CPP build (Steam app 2819400).
+        public bool SupportedInstall => HasGame && IsIl2Cpp;
+
+        /// What the panel calls the folder it found: the build the mod is for, or the reason
+        /// the folder it found is not.
+        public string BackendText()
+        {
+            if (!HasGame) return "-";
+            return IsIl2Cpp
+                ? "IL2CPP - the shipped EA build (BepInEx 6)"
+                : "not an IL2CPP install - this mod loads the shipped build (Steam app 2819400) only";
+        }
 
         /// The banner the panel leads with - the one thing the person came here to know.
         public string Banner()
         {
             if (!HasGame) return "No Disc Golf Masters install found. Pick the game folder.";
+            if (!IsIl2Cpp) return "NOT THE SHIPPED BUILD - " + GameDir + " holds no GameAssembly.dll, and this mod loads the shipped IL2CPP build only.";
             if (!Installed) return "NOT INSTALLED - the game folder holds none of the mod's files.";
             if (ModOn)
                 return "MOD IS ON - BepInEx loads at the next launch, and the throw source is TECH DISC: " +
@@ -215,8 +239,9 @@ namespace TechDiscModGui
             var t = new System.Text.StringBuilder();
             void Line(string k, string v) => t.Append(k.PadRight(14)).Append(v).Append('\n');
 
-            Line("repo", s0(RepoDir, "(this exe is not inside the repo - run tools\\mod-gui.cmd)"));
-            Line("game", s0(GameDir, "(none found)") + (HasGame ? (IsIl2Cpp ? "  [IL2CPP, shipped build]" : "  [Mono, demo]") : ""));
+            Line("repo", s0(RepoDir, "(this exe is not inside a repo or an installed mod folder - run tools\\mod-gui.cmd)") +
+                  (InstalledInGame ? "  (installed alongside the game by TechDiscMod-Setup)" : ""));
+            Line("game", s0(GameDir, "(none found)") + (HasGame ? "  [" + BackendText() + "]" : ""));
             Line("game process", GameRunning ? "RUNNING - close it before install, uninstall or a rebuild" : "not running");
             Line("deploy", s0(DeployDir, "(unknown)") + (DeployPresent ? "" : "  (missing)"));
             Line("bepinex", BepInExPresent ? s0(BepInExCorePath) : "(not staged - run a build)");

@@ -87,17 +87,19 @@ namespace TechDiscModGui
             RunToolAsync(toolsDir, "mod.ps1", WithGameDir(new[] { "-Action", "uninstall" }, gameDir), onLine, ct);
 
         /// <summary>
-        /// Rebuild the plugin and stage it. Which build script depends on the game's
-        /// scripting backend, the same way install-mod.ps1 decides, and the game folder is
-        /// passed so the build compiles against that install rather than a sandbox default.
+        /// Rebuild the plugin and stage it. Only the shipped IL2CPP build is built for, and
+        /// the game folder is passed so the build compiles against that install rather than a
+        /// sandbox default. Only ever run where the repo's build script is present: an install
+        /// made by the setup program has no build script, and the panel says so rather than
+        /// offering a rebuild that cannot happen.
         /// </summary>
         public static Task<RunResult> BuildAsync(string toolsDir, string repoDir, string gameDir, string deployDir,
-                                                bool il2cpp, IProgress<string> onLine, CancellationToken ct)
+                                                IProgress<string> onLine, CancellationToken ct)
         {
             var args = new List<string> { "-RepoDir", repoDir };
             if (!string.IsNullOrEmpty(gameDir)) { args.Add("-GameDir"); args.Add(gameDir); }
             if (!string.IsNullOrEmpty(deployDir)) { args.Add("-DeployDir"); args.Add(deployDir); }
-            return RunToolAsync(toolsDir, il2cpp ? "build-deploy-il2cpp.ps1" : "build-deploy.ps1", args, onLine, ct);
+            return RunToolAsync(toolsDir, "build-deploy-il2cpp.ps1", args, onLine, ct);
         }
 
         private static async Task<RunResult> RunAsync(ProcessStartInfo psi, IProgress<string> onLine, CancellationToken ct)

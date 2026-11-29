@@ -750,6 +750,56 @@ input reaches nothing in this game.
 existing config line with 5 in it is what a person has to change (BepInEx keeps the stored
 value; the description in the file says what the number is for).
 
+## Since this file was written: one build target, an installer, and a window that scrolls
+
+Written 2026-11-28 at the end of task `ZcQT6oC2hZGm`.
+
+* **The demo target is gone.** `src/TechDiscInput/` (the Mono, BepInEx 5 plugin) and
+  `tools/build-deploy.ps1` are deleted, and Steam app `4196270` appears nowhere in the tree.
+  One target: app `2819400`, IL2CPP. A folder holding the game's exe but no `GameAssembly.dll`
+  is refused - by the setup program, by the panel and by `tools\mod.cmd` - rather than
+  installed into. What the Mono build proved is left in
+  [techdisc-input-feasibility.md](techdisc-input-feasibility.md) as evidence.
+* **`tools\dgm-paths.ps1`** is the one place the scripts ask where the game is (Steam's registry
+  entry, `steamapps\libraryfolders.vdf`, that library's `appmanifest_2819400.acf`, then the
+  usual library roots) and where the mod's files are (the game's own `doorstop_config.ini` via
+  `target_assembly` / `coreclr_path`, then BepInEx inside the game folder, then the repo's
+  `_sandbox\deploy-il2cpp`). `src\TechDiscModGui\ModPaths.cs` and the installer's own Pascal
+  follow the same rules so the three cannot disagree about which game is meant.
+  Measured gotcha: `Join-Path` throws `DriveNotFound` on a path whose drive letter has no drive
+  behind it - which is exactly what a Steam library on a removed drive is - so the paths are
+  concatenated by hand (`DgmPath`); `Test-Path` answers `False` there and that is the answer
+  wanted.
+* **`tools\build-installer.cmd`** produces `_sandbox\installer-out\TechDiscMod-Setup-<version>.exe`:
+  70 MB with LZMA2 over a ~330 MB payload (BepInEx `core` + `dotnet` 186 MB, a self-contained
+  panel publish 145 MB, chosen so the panel needs no .NET install). It needs Inno Setup 6; on
+  this machine 6.7.4 is installed per-user at `_sandbox\innosetup\` and the script looks there
+  first, then the usual locations, and stops with instructions if none is found.
+  Compile facts measured with 6.7.4: `[Files] Flags: recursesubcreates` no longer exists (use
+  `recursesubdirs`), `WizardForm.ShowErrorMessage` does not exist (use
+  `MsgBox(msg, mbError, MB_OK)`), `ArchitecturesInstallIn64BitMode=x64` is deprecated
+  (`x64compatible`), and `PrivilegesRequiredOverridesAllowed=dialog` opens a "Select Setup
+  Install Mode" window that Setup waits on even under `/VERYSILENT` - so that directive is out
+  and the setup runs at `lowest`.
+* **Verified by installing into a throwaway folder**, not the real install: `_sandbox\fakegame`
+  with a dummy `Disc Golf Masters.exe` and `GameAssembly.dll`. Silent install put BepInEx,
+  `dotnet`, the plugin, the tools and the panel in it and wrote a `doorstop_config.ini` whose
+  paths point inside it; the installed `TechDiscMod\tools\mod.cmd status|disable|enable|
+  play-normal` and the installed panel's `--status` and `--selftest` all answered about that
+  folder; the uninstall removed everything the setup added and left the folder's own two files
+  (plus Inno's own `unins000.exe`). The G: install was not touched. An installed panel finds its
+  game by walking up from where it stands (`ModPaths.InstalledGameDir()`), and installed
+  `mod.ps1` does the same, so that layout needs nothing in the registry.
+* **The panel scrolls.** One `AutoScroll` panel over an autosized `TableLayoutPanel`, every
+  group AutoSize in both directions, the log box the only absolute height left, and
+  `MainForm.PageWrap.For(clientWidth)` the arithmetic for what wraps where - a narrow window
+  rewraps instead of losing the end of a path, a short one moves the bottom behind the
+  scrollbar. `WM_MOUSEWHEEL` is routed by a message filter to the scrollable control under the
+  pointer, because Windows sends it to the focused control otherwise. `--selftest` is 76 checks,
+  five of them on those widths. Measured at the window's 640×420 minimum with UI Automation:
+  57 controls, none outside the window rect, the token box 360 px wide, and the wheel reaching
+  the last row.
+
 ## Prompt for the next session
 
 ```
@@ -768,7 +818,8 @@ what has not" before claiming anything about the TechDisc side.
 |---|---|
 | Repo | `G:\work\git\DiscGolfMasters_TechDiscMod` |
 | Standing brief | `G:\work\git\pithagoras\data\task-briefs\U6kwEJAlN8Kz\task-brief.md` — attempt 4 of up to 5, work alone, finish with the literal completion marker in a fenced code block, commit neither the brief nor `_sandbox/` |
-| Steam install | `G:\Games\steam_joe\steamapps\common\Disc Golf Masters` — two files added by `tools\install-mod.ps1` (`winhttp.dll`, `doorstop_config.ini`) and nothing else; `tools\mod.cmd disable` removes their effect and `uninstall` removes them. Its BepInEx, plugin, config and log live in `_sandbox\deploy-il2cpp` |
+| Steam install | `G:\Games\steam_joe\steamapps\common\Disc Golf Masters` — two files added by `tools\install-mod.ps1` (`winhttp.dll`, `doorstop_config.ini`) and nothing else; `tools\mod.cmd disable` removes their effect and `uninstall` removes them. Its BepInEx, plugin, config and log live in `_sandbox\deploy-il2cpp`. An install made by `TechDiscMod-Setup.exe` instead has BepInEx, `dotnet` and `TechDiscMod\` inside the game folder, and its ini points there — which is what every tool here reads rather than assuming |
+| Installer | `installer\techdisc-mod.iss` + `tools\build-installer.cmd` → `_sandbox\installer-out\TechDiscMod-Setup-<version>.exe`; payload staged at `_sandbox\installer-payload`; Inno Setup 6.7.4 at `_sandbox\innosetup\` |
 | Game copy used for testing | `_sandbox\game-full` |
 | Deploy folder | `_sandbox\deploy-il2cpp` (BepInEx 6 Unity.IL2CPP `6.0.0-be.793`); plugin at `BepInEx\plugins\TechDiscInput.Il2Cpp.dll` |
 | Mod runtime log | `_sandbox\deploy-il2cpp\BepInEx\LogOutput.log` |
@@ -848,8 +899,9 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
 ## Measured facts — do not re-derive
 
 * The shipped game is **IL2CPP** (Unity 6000.3.27f1, version 0.4.0, buildNumber 4744):
-  `GameAssembly.dll` + `il2cpp_data/Metadata/global-metadata.dat`, no `Managed/`. The
-  demo (Steam app 4196270) is Mono, which is why there are two plugin projects.
+  `GameAssembly.dll` + `il2cpp_data/Metadata/global-metadata.dat`, no `Managed/`. That is the
+  only build this mod is for: the Mono plugin and the demo's app id are out of the tree, and
+  every tool refuses a folder with no `GameAssembly.dll`.
 * `BepInEx.cfg` must leave `UnityBaseLibrariesSource` empty — the CDN 404s for Unity
   6000.x, so interop generates from the game's own metadata.
 * `harmony.PatchAll(type)` bound 1 of 4 patches with no error. Patches are applied per

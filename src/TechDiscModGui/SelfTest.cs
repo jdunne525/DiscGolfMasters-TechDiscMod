@@ -4,14 +4,17 @@
 // They cover the parts the panel decides things with, because those are the parts a mistake
 // in would silently do the wrong thing to a game install: reading a key out of the right
 // section (the plugin has "Enabled" in two sections), writing a key back inside its own
-// section, finding the deploy folder the doorstop ini actually points at, and never letting
-// the play token into a string the person might paste into a bug report.
+// section, finding the game folder Steam records and the deploy folder the doorstop ini
+// actually points at - for a repo build and for an install made by TechDiscMod-Setup.exe,
+// where BepInEx sits inside the game folder - and never letting the play token into a string
+// the person might paste into a bug report.
 //
 // Same shape as tools\techdisc-reader-test.sh: "== N passed, M failed", exit code 1 on any
 // failure.
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using TechDiscInput;
 
@@ -37,12 +40,14 @@ namespace TechDiscModGui
                 IniMissingFile();
                 DeployDirFromIni();
                 SteamUri();
+                SteamRecords();
                 TokenRoundTrip(scratch);
                 TokenExpiryClaim();
                 TokenNeverDescribed();
                 SettingsRoundTrip(scratch);
                 StateReportIsSafe();
                 BannerWithoutGame();
+                SmallWindowWidths();
                 LogTail(scratch);
             }
             finally
@@ -52,6 +57,39 @@ namespace TechDiscModGui
 
             Console.WriteLine($"== {_pass} passed, {_fail} failed ==");
             return _fail == 0 ? 0 : 1;
+        }
+
+        // ---- the page's widths -----------------------------------------------------------
+
+        // A short or narrow window must hide nothing: every label wraps to what is visible and
+        // the page gets taller behind the scrollbar. That is arithmetic, not pixels, so it is
+        // checked here - the screenshot run is the check on the pixels.
+        private static void SmallWindowWidths()
+        {
+            var atMin = MainForm.PageWrap.For(640);          // the form's minimum client width
+            Check("the page fits the smallest window", atMin.Content <= 640);
+            Check("the value column keeps its floor in the smallest window", atMin.ValueColumn >= MainForm.PageWrap.ValueColumnFloor);
+            Check("a spanned note keeps its floor in the smallest window", atMin.Page >= MainForm.PageWrap.PageFloor - MainForm.PageWrap.GroupMargin);
+            Check("the token box keeps its floor in the smallest window", atMin.KeyBox >= MainForm.PageWrap.KeyBoxFloor);
+            Check("the token box never outgrows its own width", atMin.KeyBox <= MainForm.PageWrap.KeyBoxNatural);
+            Check("nothing in the smallest window is wider than the built page", atMin.Content <= MainForm.PageWidth);
+
+            var dragged = MainForm.PageWrap.For(200);        // a window squeezed past its minimum
+            Check("the floors hold even below the minimum width", dragged.Content >= MainForm.PageWrap.PageFloor && dragged.ValueColumn >= MainForm.PageWrap.ValueColumnFloor);
+            Check("the smallest window still wraps narrower than the page", dragged.ValueColumn < MainForm.ValueColWidth);
+
+            var wide = MainForm.PageWrap.For(1000);          // the window it opens at
+            Check("a wide window keeps the whole value column", wide.ValueColumn >= MainForm.ValueColWidth);
+            Check("a wide window caps the page at its built width", wide.Content <= MainForm.PageWidth);
+            Check("a wide window gives the token box its full width", wide.KeyBox == MainForm.PageWrap.KeyBoxNatural);
+
+            var previous = MainForm.PageWrap.For(640);
+            foreach (var w in new[] { 760, 900, 1100, 1400 })
+            {
+                var step = MainForm.PageWrap.For(w);
+                Check($"widths grow with the window at {w}", step.Content >= previous.Content && step.ValueColumn >= previous.ValueColumn);
+                previous = step;
+            }
         }
 
         // ---- ini / plugin config -------------------------------------------------------
@@ -121,20 +159,70 @@ namespace TechDiscModGui
 
         // ---- paths ---------------------------------------------------------------------
 
+        // Two layouts the same panel has to read correctly: a repo build, where doorstop points
+        // at a deploy folder outside the game, and an install made by the setup program, where
+        // BepInEx is inside the game folder and "deploy" is the game folder itself.
         private static void DeployDirFromIni()
         {
-            var il2cpp = "[General]\nenabled = true\ntarget_assembly=G:\\Game\\deploy\\BepInEx\\core\\BepInEx.Unity.IL2CPP.dll\n\n[Il2Cpp]\ncoreclr_path=G:\\Game\\deploy\\dotnet\\coreclr.dll\n";
-            Check("deploy folder from target_assembly", ModPaths.DeployDirFromIni(il2cpp) == @"G:\Game\deploy");
-            var mono = "[General]\nenabled = true\ntarget_assembly=D:\\mods\\deploy\\BepInEx\\core\\BepInEx.Preloader.dll\n";
-            Check("deploy folder from a mono ini", ModPaths.DeployDirFromIni(mono) == @"D:\mods\deploy");
-            var other = "[General]\nenabled = true\ntarget_assembly=\n";
-            Check("an ini that points nowhere gives no folder", ModPaths.DeployDirFromIni(other) == null);
+            var repo = ModPaths.DoorstopMarker + "\n[General]\nenabled = true\ntarget_assembly=G:\\Game\\deploy\\BepInEx\\core\\BepInEx.Unity.IL2CPP.dll\n\n[Il2Cpp]\ncoreclr_path=G:\\Game\\deploy\\dotnet\\coreclr.dll\n";
+            Check("deploy folder from target_assembly", ModPaths.DeployDirFromIni(repo) == @"G:\Game\deploy");
+            var installed = ModPaths.DoorstopMarker + " (written by TechDiscMod-Setup 1.0)\n[General]\nenabled = true\ntarget_assembly=D:\\SteamLibrary\\steamapps\\common\\Disc Golf Masters\\BepInEx\\core\\BepInEx.Unity.IL2CPP.dll\n\n[Il2Cpp]\ncoreclr_path=D:\\SteamLibrary\\steamapps\\common\\Disc Golf Masters\\dotnet\\coreclr.dll\n";
+            Check("an installer install: BepInEx in the game folder is the deploy folder",
+                ModPaths.DeployDirFromIni(installed) == @"D:\SteamLibrary\steamapps\common\Disc Golf Masters");
+            var other = "[General]\nenabled = true\ntarget_assembly=G:\\Other\\BepInEx\\core\\BepInEx.dll\n";
+            Check("another mod framework's ini is not read as ours", ModPaths.DeployDirFromIni(other) == null);
+            var blank = ModPaths.DoorstopMarker + "\n[General]\nenabled = true\ntarget_assembly=\n";
+            Check("an ini that points nowhere gives no folder", ModPaths.DeployDirFromIni(blank) == null);
+            Check("coreclr_path alone is a second witness",
+                ModPaths.DeployDirFromIni(ModPaths.DoorstopMarker + "\n[General]\nenabled = true\n\n[Il2Cpp]\ncoreclr_path=X:\\d\\dotnet\\coreclr.dll\n") == @"X:\d");
         }
 
         private static void SteamUri()
         {
             Check("shipped build's app id", ModPaths.SteamRunUri(@"X:\steamapps\common\Disc Golf Masters") == "steam://rungameid/" + ModPaths.ShippedSteamAppId);
-            Check("demo's app id", ModPaths.SteamRunUri(@"X:\steamapps\common\Disc Golf Masters Demo") == "steam://rungameid/" + ModPaths.DemoSteamAppId);
+            Check("no folder gives no uri", ModPaths.SteamRunUri(null) == null);
+        }
+
+        // Steam's own records, parsed without anyone's Steam: the library list and the app's
+        // manifest. These are what let the installer and the panel find the game on a machine
+        // nobody told them anything about.
+        private static void SteamRecords()
+        {
+            // Steam's vdf is full of quotes and backslashes, so each line is written out as
+            // it appears in the file rather than squeezed into one literal.
+            var vdf = """
+                "libraryfolders" {
+                    "0" {
+                        "path"         "C:\SteamLibrary"
+                        "id"           "1"
+                        "apps" {
+                            "2819400"   ""
+                        }
+                    }
+                    "1" {
+                        "path"         "D:\SteamLibrary\Steam"
+                    }
+                }
+                """;
+            var libs = string.Join("|", ModPaths.SteamLibraryPathsFromVdf(vdf));
+            Check("every library in the vdf", libs == @"C:\SteamLibrary|D:\SteamLibrary\Steam");
+            Check("no vdf is no libraries", !ModPaths.SteamLibraryPathsFromVdf(null).Any());
+
+            var acf = """
+                "appmanifest_2819400.acf"
+                {
+                    "appid"          "2819400"
+                    "name"           "Disc Golf Masters"
+                    "installdir"     "Disc Golf Masters"
+                }
+                """;
+            Check("the manifest's install folder",
+                ModPaths.InstallDirFromManifest(acf, @"D:\Steam\steamapps\common") == @"D:\Steam\steamapps\common\Disc Golf Masters");
+            var renamed = "\"installdir\"    \"Some Other Folder\"";
+            Check("a renamed folder is still Steam's record of it",
+                ModPaths.InstallDirFromManifest(renamed, @"E:\Lib\steamapps\common") == @"E:\Lib\steamapps\common\Some Other Folder");
+            Check("a manifest with no installdir names nothing",
+                ModPaths.InstallDirFromManifest("\"appid\"    \"2819400\"", @"X:\c") == null);
         }
 
         // ---- the play token ------------------------------------------------------------
@@ -196,12 +284,17 @@ namespace TechDiscModGui
         {
             var st = new ModState { HasGame = false };
             Check("no game is said plainly", st.Banner().StartsWith("No Disc Golf Masters install found"));
-            var off = new ModState { HasGame = true, Installed = true, DoorstopEnabled = "false" };
+            var off = new ModState { HasGame = true, IsIl2Cpp = true, Installed = true, DoorstopEnabled = "false" };
             Check("installed but off says the game is untouched", off.Banner().StartsWith("MOD IS OFF"));
-            var on = new ModState { HasGame = true, Installed = true, DoorstopEnabled = "true" };
+            var on = new ModState { HasGame = true, IsIl2Cpp = true, Installed = true, DoorstopEnabled = "true" };
             Check("on says what throws", on.Banner().Contains("TECH DISC") && on.ModOn);
-            var notInstalled = new ModState { HasGame = true };
+            var notInstalled = new ModState { HasGame = true, IsIl2Cpp = true };
             Check("nothing installed is said plainly", notInstalled.Banner().StartsWith("NOT INSTALLED"));
+            var mono = new ModState { HasGame = true, IsIl2Cpp = false, GameDir = @"X:\game" };
+            Check("a build this mod cannot load is refused", mono.Banner().StartsWith("NOT THE SHIPPED BUILD") && !mono.SupportedInstall);
+            Check("and said as the build it is", mono.BackendText().Contains("not an IL2CPP install") && mono.BackendText().Contains("2819400"));
+            var shipped = new ModState { HasGame = true, IsIl2Cpp = true };
+            Check("the shipped build is named as such", shipped.BackendText().Contains("IL2CPP") && shipped.BackendText().Contains("BepInEx 6") && shipped.SupportedInstall);
         }
 
         private static void LogTail(string scratch)
