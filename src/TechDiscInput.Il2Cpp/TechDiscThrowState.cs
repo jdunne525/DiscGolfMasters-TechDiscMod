@@ -19,7 +19,10 @@
 //
 // The mapping from an API value to a game value - magnitude for spin, the sign switches,
 // "added to your aim" versus "the whole launch angle" - lives here rather than in the
-// link, because the panel and the disc have to agree about it. That also makes it the one
+// link, because the panel and the disc have to agree about it. One of those switches is
+// decided at the release rather than at the arrival, because only the disc knows it: a
+// forehand throw negates its hyzer angle (HyzerForDisc), and LaunchTuner reports the number
+// back here (RecordReleaseValue) so the arrow on the box is still the number on the disc. That also makes it the one
 // piece of this mod that can be checked without Unity: tools\panel-test.cmd runs the
 // mapping and the panel's text over a stub throw, including the low-speed attempt, a throw
 // missing one number, and ApplyThrowToLaunch off.
@@ -179,7 +182,10 @@ namespace TechDiscInput
                     case "hyzerAngle":
                         // A sign switch is a number change, so it shows as an arrow too.
                         // Measured in play: the reported positive hyzer drifts an RHBH disc
-                        // left, which is a hyzer, so the game's sign is the API's sign.
+                        // left, which is a hyzer, so the game's sign is the API's sign. The
+                        // forehand negation is deliberately not here: it belongs to the disc
+                        // that leaves, and only the game knows which style it is thrown with -
+                        // HyzerForDisc and LaunchTuner carry that part.
                         v = invertHyzer ? -v : v;
                         break;
                     case "noseAngle":
@@ -213,6 +219,38 @@ namespace TechDiscInput
                 MarkNotWritten("this throw carried no numbers");
 
             return written;
+        }
+
+        /// <summary>
+        /// The hyzer angle a disc actually takes: the mapped angle, negated when the throw is
+        /// a forehand. The game tilts `Throw.initialHyzerAngle` the same way whichever style is
+        /// throwing, and it flips a forehand's SPIN but not its tilt - so the angle that fades a
+        /// backhand disc left fades a forehand disc the wrong way. A forehand hyzer falls to the
+        /// right, which is what a positive angle has to produce there, and the one number change
+        /// that does it is negating the angle.
+        ///
+        /// `Throw.lefty` is not folded in: its tilt convention has not been measured, and a
+        /// lefty disc was fading as it always has, so this rule keys on the forehand alone.
+        ///
+        /// A 0-degree disc stays 0 rather than becoming -0, so neither the log line nor the box
+        /// prints a minus sign for an angle that did not move.
+        /// </summary>
+        internal static float HyzerForDisc(float angle, bool forehand) =>
+            forehand && angle != 0f ? -angle : angle;
+
+        /// <summary>
+        /// Say what the disc really took for a value this throw reported, when the release
+        /// changed the number that was armed - the forehand hyzer negation is the one such
+        /// change. A value this throw did not arm is left alone: the box must not point a
+        /// throw's number at a disc that threw with the game's own value or the config file's,
+        /// so a dropped value keeps its `(game)` mark and gets no arrow.
+        /// </summary>
+        internal static void RecordReleaseValue(string apiName, float value)
+        {
+            if (!WrittenToDisc) return;
+            var i = Find(apiName);
+            if (i == null || !i.Reported.HasValue || i.Written == null) return;
+            i.Written = value;
         }
 
         /// The reasons the panel is given for numbers that arrived and were not put on the

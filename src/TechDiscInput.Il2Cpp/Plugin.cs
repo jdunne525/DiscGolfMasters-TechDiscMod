@@ -61,7 +61,9 @@
 // whatever the game computed, on every throw (Route C, LaunchTuner):
 //
 //   Launch.SpeedMph        -> Throw.launchSpeed        (mph)
-//   Launch.HyzerAngleDeg   -> Throw.initialHyzerAngle  (disc angle, game's sign)
+//   Launch.HyzerAngleDeg   -> Throw.initialHyzerAngle  (disc angle, game's sign;
+//                                                       negated on a forehand throw,
+//                                                       which fades the other way)
 //   Launch.NoseAngleDeg    -> Throw.initialNoseAngle   (nose angle)
 //   Launch.LaunchAngleDeg  -> Throw.direction          (elevation: tilt, aim kept)
 //   Launch.SpinRpm         -> Throw.launchRPM          (the game welds spin to the
@@ -203,7 +205,7 @@ namespace TechDiscInput
             _speedMph = Config.Bind("Launch", "SpeedMph", float.MinValue,
                 "Absolute launch speed in mph, over whatever the swing produced. This and NoseAngleDeg, HyzerAngleDeg and LaunchAngleDeg are the four values a Tech Disc swing reports.");
             _hyzerDeg = Config.Bind("Launch", "HyzerAngleDeg", float.MinValue,
-                "Initial hyzer / disc angle in degrees, in the game's own sign convention - the same value its angle input feeds.");
+                "Initial hyzer / disc angle in degrees, in the game's own sign convention - the same value its angle input feeds. A disc thrown forehand takes the negated angle: the game flips a forehand's spin but not its tilt, so the angle that fades a backhand disc left has to be negated to fade a forehand disc right.");
             _launchDeg = Config.Bind("Launch", "LaunchAngleDeg", float.MinValue,
                 "Launch (elevation) angle in degrees above the horizontal, up positive. The game has no field for it: it lives in Throw.direction's y component, so the horizontal aim is kept and the vector is tilted. This is the value the Tech Disc API reports as launchAngle.");
             _launchMode = Config.Bind("Launch", "LaunchAngleMode", "Add",
@@ -254,7 +256,7 @@ namespace TechDiscInput
             _techTimeoutSec = Config.Bind("TechDisc", "RequestTimeoutSec", 95f,
                 "Seconds a request may take before it is given up on. The API holds a new-throw wait for ~60 s, so this must be above that.");
             _techInvertHyzer = Config.Bind("TechDisc", "InvertHyzer", false,
-                "Negate the hyzer angle the API reports before writing it. Tech Disc reports positive as hyzer; the game's own sign convention is what has to be matched, so this is for the first manual test to settle.");
+                "Negate the hyzer angle the API reports before writing it. Tech Disc reports positive as hyzer; the game's own sign convention is what has to be matched, so this is for the first manual test to settle. It composes with the forehand negation: a forehand disc takes the negated angle whatever this switch says.");
             _techInvertSpin = Config.Bind("TechDisc", "InvertSpin", false,
                 "Negate the spin the API reports. Tech Disc reports backspin as negative; the game's launchRPM sign is what has to be matched, so magnitude is used unless this is on.");
             _techInvertNose = Config.Bind("TechDisc", "InvertNose", true,
@@ -609,8 +611,17 @@ namespace TechDiscInput
                 }
                 if (hyzer != float.MinValue)
                 {
-                    t.initialHyzerAngle = hyzer;
-                    changed += $" hyzer->{hyzer:0.0}";
+                    // The angle the disc takes is the mapped angle negated when this disc is
+                    // thrown forehand: the game flips a forehand's spin but not its tilt, so the
+                    // same tilt fades a forehand disc the other way from what the throw reported.
+                    // The rule is TechDiscThrowState's, and the number it lands on is reported
+                    // back there, so the arrow on the box is the number on the disc.
+                    var discHyzer = TechDiscThrowState.HyzerForDisc(hyzer, t.forehand);
+                    t.initialHyzerAngle = discHyzer;
+                    changed += $" hyzer->{discHyzer:0.0}" +
+                               (discHyzer == hyzer ? "" : " (forehand, negated)");
+                    if (discHyzer != hyzer)
+                        TechDiscThrowState.RecordReleaseValue("hyzerAngle", discHyzer);
                 }
                 // The game builds its own elevation into direction before this prefix runs
                 // (aim pitch + PlayerDrive.launchAngleModifier), so the angle it started with

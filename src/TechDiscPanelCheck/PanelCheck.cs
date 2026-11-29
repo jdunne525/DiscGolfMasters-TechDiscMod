@@ -4,7 +4,8 @@
 // numbers go onto the game's launch values, and the panel says so. Both halves of that are
 // here - TechDiscThrowState.ApplyInputs, which is the mapping from an API value to a game
 // value (the magnitude of a signed spin, the two sign switches, "added to your aim" versus
-// "the whole angle"), and PanelBlock, the text the HUD prints. They are the plugin's own
+// "the whole angle"), TechDiscThrowState.HyzerForDisc, the forehand negation the release adds
+// to a disc angle, and PanelBlock, the text the HUD prints. They are the plugin's own
 // files compiled in, not a copy: TechDiscLink hands the same ApplyInputs a writer over
 // LaunchOverride, and StatusHud prints the same PanelBlock.
 //
@@ -71,6 +72,7 @@ namespace TechDiscPanelCheck
             CompleteThrowShowsEveryInput(body);
             ValuesTheDiscActuallyTakes(body);
             SignSwitches();
+            TheForehandHyzerFlip();
             ReplaceLaunchMode();
             TheLaunchLineCarriesTheAim();
             MissingSpinIsNoneNotZero();
@@ -255,6 +257,60 @@ namespace TechDiscPanelCheck
             Check("InvertSpin keeps the API's negative spin", Written.GetValueOrDefault("spinRpm") == -1000f);
             Check("and the spin line shows that number with no arrow, because nothing changed it",
                   Has(block, "spin -1000.0 rpm") && !Has(block, "spin -1000.0 rpm ->"));
+        }
+
+        /// <summary>
+        /// The forehand rule. The game tilts `Throw.initialHyzerAngle` the same way whichever
+        /// style is throwing and flips only a forehand's spin, so the angle that fades a backhand
+        /// disc left fades a forehand disc the wrong way: a forehand hyzer falls to the right, and
+        /// the angle has to be negated for a positive one to go there. The rule is decided at the
+        /// release - only the disc knows its style - and the number it lands on is reported back to
+        /// the throw state, so the box's arrow is the number the disc took.
+        /// </summary>
+        private static void TheForehandHyzerFlip()
+        {
+            Check("a backhand disc takes the angle as mapped", TechDiscThrowState.HyzerForDisc(13.8f, false) == 13.8f);
+            Check("a forehand disc takes it negated, so a positive hyzer tilts it right",
+                  TechDiscThrowState.HyzerForDisc(13.8f, true) == -13.8f);
+            Check("and a forehand anhyzer is negated into a hyzer", TechDiscThrowState.HyzerForDisc(-12f, true) == 12f);
+            Check("a 0-degree disc stays 0 rather than printing a minus for an angle that moved nothing",
+                  TechDiscThrowState.HyzerForDisc(0f, true) == 0f &&
+                  !TechDiscThrowState.HyzerForDisc(0f, true).ToString("F1", CultureInfo.InvariantCulture).Contains("-"));
+
+            var t = ThrowRecord.FromJson(
+                "{\"id\":\"31\",\"throwTime\":1763000000000,\"speedMph\":55,\"spinRpm\":-1000," +
+                "\"hyzerAngle\":12,\"noseAngle\":5,\"launchAngle\":8}");
+            TechDiscThrowState.Register(t, null);
+            Written.Clear();
+            TechDiscThrowState.ApplyInputs(t, false, false, true, false, Writer);
+            Check("the armed value is still the backhand number, because the style is the disc's " +
+                  "and the disc has not left yet", Written.GetValueOrDefault("hyzerAngle") == 12f);
+            Check("so the box shows one number while the throw waits on the tee",
+                  Has(Block("4 s", false), "hyzer +12.0\u00b0") && !Has(Block("4 s", false), "hyzer +12.0\u00b0 ->"));
+
+            // What LaunchTuner does with a disc the game is throwing forehand.
+            var disc = TechDiscThrowState.HyzerForDisc(Written["hyzerAngle"], true);
+            Written["hyzerAngle"] = disc;
+            TechDiscThrowState.RecordReleaseValue("hyzerAngle", disc);
+            var block = Block("4 s", true);
+            Check("the forehand disc leaves with the negated angle", Written.GetValueOrDefault("hyzerAngle") == -12f);
+            Check("and the box shows both numbers, so its arrow is the number on the disc",
+                  Has(block, "hyzer +12.0\u00b0 -> -12.0\u00b0"));
+            Check("and the line still fits the panel's width", MaxLine(block) <= PanelLineChars);
+
+            // A number this throw never armed must not be rewritten by the flip: that is the
+            // state where the disc threw the game's own value, or the config file's.
+            TechDiscThrowState.Register(t, null);
+            TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenPutt);
+            Written.Clear();
+            TechDiscThrowState.RecordReleaseValue("hyzerAngle", -12f);
+            Check("a dropped value keeps its game mark and gets no arrow",
+                  Has(Block("4 s", false), "hyzer +12.0\u00b0  (game)") && !Has(Block("4 s", false), "hyzer +12.0\u00b0 ->"));
+
+            TechDiscThrowState.Clear();
+            TechDiscThrowState.RecordReleaseValue("hyzerAngle", -12f);
+            Check("and with no throw registered it claims nothing at all",
+                  TechDiscThrowState.PanelBlock("4 s", false, false, Aim) == "no throw yet");
         }
 
         private static void ReplaceLaunchMode()
