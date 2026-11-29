@@ -502,6 +502,43 @@ One thing the game adds that the mod does not: `PlayerDrive.noseAngleModifier` a
 so a course or a stance can nudge nose and elevation past what was written. `LaunchTuner` writes
 at `DiscBehaviour.Throw`, which is after both, so its numbers are the last word on the disc.
 
+## The forehand throw: its hyzer angle goes in negated, because a forehand disc fades the other way
+
+**A hyzer angle is the disc's own tilt, and the tilt that fades a backhand disc left fades a
+forehand disc right.** The arm comes from the other side, so the number that has to reach the
+disc is the negation of the number the throw reported. `TechDiscThrowState.HyzerForDisc(angle,
+forehand)` is that rule and `LaunchTuner` applies it at the release, because `Throw.forehand`
+is on the disc that leaves and nowhere else: `ApplyInputs` deliberately maps the angle without
+it, which is also why the rule sits in `TechDiscThrowState` - it is the one part of the release
+that `tools\panel-test.cmd` can check.
+
+A 0-degree disc stays 0 rather than becoming `-0`, so neither the log nor the box prints a minus
+sign for an angle that did not move. `Throw.lefty` is not folded in: its tilt has not been
+measured, both runs below had `lefty=False`, and a lefty disc has faded as it always has.
+
+Measured on the shipped build, Canon Park 1, one stub throw served twice
+(`_sandbox\run-fh.sh`, scratch), same tee and same numbers both times - `mph=58.3 rpm=1120.0
+hyzer=10.0 nose=4.0 launch=7.0`, the course tilt dropped, `InvertNose` on and `InvertHyzer` /
+`InvertSpin` off, the release the harness's own F9 hold - with the second run toggling the
+game's forehand with F before it:
+
+| the swing | what the override wrote | what the launch line said | the flight |
+|---|---|---|---|
+| backhand | `hyzer->10.0` | `hyzer=10.0 … forehand=False lefty=False` | `throw landed: 66.4 m (217.7 ft) … duration=6.4s`, `drift: 40.2 ft left of the aim line, 213.9 ft along it` |
+| forehand | `hyzer->-10.0 (forehand, negated)` | `hyzer=-10.0 … forehand=True lefty=False` | `throw landed: 45.0 m (147.5 ft) … duration=5.2s`, `drift: 36.9 ft right of the aim line, 142.7 ft along it` |
+
+The reported +10° is a hyzer, so it has to fall toward the disc's hyzer side whichever arm holds
+it: left for the backhand, right for the forehand. That is what the two rows say. The play
+report this came from was the forehand disc crossing the line to the left side, which is the
+backhand's fade; the negation is the whole change, and the forehand's shorter flight is the
+game's own - this build carries `BackhandStrongerThanForehand` and
+`ForehandStrongerThanBackhand` - on the same 58.3 mph and 1120 rpm.
+
+The box says it too. `LaunchTuner` reports the disc's number back to the state
+(`TechDiscThrowState.RecordReleaseValue`), so after a forehand throw the throw's block reads
+`hyzer +10.0° -> -10.0°`: what Tech Disc reported, then what the disc took, the same arrow the
+nose and spin lines use for their sign switches.
+
 ## The launch angle on the aiming view: the 0-degree dash
 
 The crosshairs are the middle of the screen, but a launch angle is measured from level, not
@@ -616,7 +653,7 @@ throw also carries:
 |---|---|---|
 | `speedMph` | `Throw.launchSpeed` | `speed 53.4 mph` |
 | `spinRpm` (negative for backspin) | `Throw.launchRPM` | `spin -972.1 rpm -> 972.1` when the magnitude or `TechDisc.InvertSpin` changed it, and one number when it did not |
-| `hyzerAngle` | `Throw.initialHyzerAngle` | `hyzer +13.8°`, or `hyzer +13.8° -> -13.8°` when `TechDisc.InvertHyzer` flips the sign |
+| `hyzerAngle` | `Throw.initialHyzerAngle` | `hyzer +13.8°`, or `hyzer +13.8° -> -13.8°` when `TechDisc.InvertHyzer` flips the sign. A disc thrown forehand takes the negated angle on top of that switch, so its line reads `hyzer +10.0° -> -10.0°` |
 | `noseAngle` | `Throw.initialNoseAngle`, negated by `TechDisc.InvertNose` | `nose +6.6° -> -6.6°`, or one number with the switch off |
 | `launchAngle` | `Throw.direction` — there is no elevation field, so the aim pitch plus this tilts the vector | `launch +9.2°`: the throw's own angle. What it is added to - the aim above it, or nothing in `LaunchAngleMode = Replace` - is the `angle` line's business |
 | `wobble` | nowhere: the game's own wobble torque stands | not on the box at all. The throw's log line names it, and the box has no room to spend on a value the game does not take |

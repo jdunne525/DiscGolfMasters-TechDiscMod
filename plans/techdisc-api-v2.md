@@ -51,7 +51,10 @@ negative in its own example (`-1071.56`), while the game's `Throw.launchRPM` is 
 (the game welds spin to speed at 20.3 RPM per mph, `Huckit.MPHtoRPM`). `TechDisc.InvertSpin`
 defaults to **false**, which writes the magnitude — positive, matching what the game
 produces on its own. `TechDisc.InvertHyzer` defaults to false too, because a reported
-positive hyzer drifts an RHBH disc left in the game, which is a hyzer. `TechDisc.InvertNose`
+positive hyzer drifts an RHBH disc left in the game, which is a hyzer. A disc thrown forehand
+takes that angle negated whatever the switch says — the tilt's side belongs to the arm, and the
+game does not flip it for a forehand — so `hyzerAngle +10` reaches a forehand disc as `-10`,
+which is the measurement in `plans/techdisc-implementation.md`'s forehand section. `TechDisc.InvertNose`
 defaults to **true**, because the two nose conventions are mirror images: Tech Disc gives
 nose-up as positive, and the game's `Throw.initialNoseAngle` is added to the disc's world X
 euler (`transform.localEulerAngles.x += t.initialNoseAngle` in `DiscBehaviour.Throw`), which

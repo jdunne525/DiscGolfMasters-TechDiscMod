@@ -851,6 +851,41 @@ Written 2026-11-29 at the end of task `9gw0gdMGyfGR`.
   (the old one showed the removed `Turn ON` / `Turn OFF` buttons); the original is kept at
   `_sandbox/CfgtoolScreenshot1-original.png`.
 
+## Since this file was written: the forehand hyzer angle is negated, because a forehand disc fades the other way
+
+Written 2026-11-29 at the end of task `wiepqu1EKl1E`.
+
+* **The sign was wrong only on a forehand throw.** A Tech Disc throw reporting `hyzerAngle +10`
+  tilted a backhand disc correctly and sent a forehand disc across the line to the wrong side.
+  `Throw.initialHyzerAngle` is the disc's tilt and the game does not negate it for a forehand,
+  while the arm - and so the side the disc fades - comes from the other side. A forehand hyzer
+  falls to the right, so what reaches a forehand disc is the negation of the mapped angle.
+* **The rule is `TechDiscThrowState.HyzerForDisc(angle, forehand)`, applied by `LaunchTuner` at
+  the release**, not in `ApplyInputs`: `Throw.forehand` exists only on the disc that leaves, so
+  the number the throw arrives with is unchanged and the disc's number is decided where the style
+  is known. It stays a function of `TechDiscThrowState`, so `tools\panel-test.cmd` checks it
+  without Unity: a backhand keeps the angle, a forehand negates it, an anhyzer becomes a hyzer,
+  and 0 stays 0 rather than becoming `-0`.
+* **Measured as a matched pair** on the shipped build, Canon Park 1, one stub throw served twice
+  (`_sandbox\run-fh.sh`, scratch; `mph=58.3 rpm=1120.0 hyzer=10.0 nose=4.0 launch=7.0`, course
+  tilt dropped, `InvertNose` on, `InvertHyzer` / `InvertSpin` off, the release the harness's own
+  F9 hold, F pressed before the forehand run):
+  - backhand: `launch override: … hyzer->10.0 …`, `launch: … hyzer=10.0 … forehand=False`,
+    `throw landed: 66.4 m (217.7 ft) … duration=6.4s`, `drift: 40.2 ft left of the aim line`.
+  - forehand: `launch override: … hyzer->-10.0 (forehand, negated) …`,
+    `launch: … hyzer=-10.0 … forehand=True`, `throw landed: 45.0 m (147.5 ft) … duration=5.2s`,
+    `drift: 36.9 ft right of the aim line, 142.7 ft along it`. A repeat of the forehand run on
+    the current build kept the sign: `hyzer->-10.0`, `drift: 64.3 ft right`, 250.5 ft flown.
+  So a reported +10° falls toward the disc's hyzer side on both swings - left behind a backhand
+  arm, right in front of a forehand one - which is what a hyzer angle is for.
+* **The box shows the change without being told about it.** `LaunchTuner` calls
+  `TechDiscThrowState.RecordReleaseValue("hyzerAngle", …)` when the negation moved the number,
+  so the throw's line reads `hyzer +10.0°` while it is armed and `hyzer +10.0° -> -10.0°` once a
+  disc has flown with it. Both were read off the panel on screen.
+* **`Throw.lefty` is not folded in**, and the config text says how the switches compose:
+  `Launch.HyzerAngleDeg` and `TechDisc.InvertHyzer` decide the mapped number, and a forehand disc
+  takes that number negated whatever they say.
+
 ## Prompt for the next session
 
 ```
@@ -1014,6 +1049,13 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
   `LaunchTuner.WithElevation` replaces that tilt (logged 12.0 and 30.0, exactly the
   config values) and the azimuth survives. `Throw.initialNoseAngle` only tilts the
   disc's rotation in `DiscBehaviour.Throw`; it is not the launch angle.
+* **A hyzer angle falls toward the disc's hyzer side, and that side flips with the swing.**
+  `Throw.initialHyzerAngle` is not negated per style by the game (its spin sign is: `lefty` /
+  `forehand` / `inverseSpin`, per `plans/techdisc-input-feasibility.md`). Measured on Canon Park 1
+  with `mph=58.3 rpm=1120.0 nose=-4.0 elev≈7`: `hyzer=10.0 forehand=False` drifts **40.2 ft left**
+  of the aim line, `hyzer=-10.0 forehand=True` drifts **36.9 ft right** of it (213.9 ft and 142.7 ft
+  along it). So a forehand disc has to be given the negated angle - `TechDiscThrowState.HyzerForDisc`
+  - or it fades to the backhand's side.
 * **The aiming view in pixels**: the gameplay camera's vertical field of view on the shipped
   build is ≈60°, so at 1080 px tall one degree of launch angle is worth ≈16.6 px at the
   middle of the view (`540 / tan 30°`). Measured with `AngleLines`: aim +0.2° put the
@@ -1036,6 +1078,12 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
   * `F12` tap = UI driver on/off (dumps every `Button` with hierarchy path and screen
     rect in screenshot pixels), `F12` hold = the game's own debug UI
   * `Ctrl+F9` also fires for a real hardware Ctrl — only injected modifiers are invisible.
+  * `F` reaches the game as an ordinary letter key and is its forehand toggle: it moves
+    `InputHandler`'s style to `Standstill_forehand` / `Runup_forehand` /
+    `Sidestep_forehandRight` / `Knee_forehand`, and the released disc carries
+    `Throw.forehand=True` (measured: the launch line flipped from `forehand=False` to
+    `forehand=True` after one injected `f`). The function-key restriction above is about F1-F8
+    and F11, not about the letter F.
   * `Ctrl+F12` toggles the throw source and does reach Unity when the chord is latched
     (see above); `ctrl+f12` through the skill's `input.ps1` flips it both ways in the log.
 * The EA build pops a **modal "game modification identified"** dialog on launch; Enter
