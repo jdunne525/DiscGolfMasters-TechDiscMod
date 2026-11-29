@@ -107,13 +107,18 @@ position you hold a key to keep is a position you cannot throw from. The mod's o
 | `X` | one step to the **right** of it |
 | `Backspace` | walk back to the lie the game put you at |
 
-One press is one step, walked rather than teleported, and the player **stays where the step
-landed** — through the throw and the flight after it. Press again for another step in the
-same direction, press the other key to step back, and the game moving you to a new lie ends
-the step. Nothing is held, and the aim itself is untouched: a step goes sideways to the line
-being thrown. `Controls.SideStep = false` puts the keys away and leaves the game's own
-lean-out controls the only ones. How far a step goes and what the game allows, where the
-disc then leaves from, the tee pad's own rule, and the lines that say all of this are in
+One press is one step, walked rather than teleported, and about a metre — **1 m either way is
+the reach of the control** (`Controls.SideStepMaxM`), so a run of presses cannot walk you away
+from the shot you are lining up: a press past the limit says so instead. The player **stays
+where the step landed** — through the throw and the flight after it — because the mod holds
+them there. Press the other key to step back one step at a time, and `Backspace` walks back to
+the lie. Nothing has to be held on the keyboard, and the aim itself is untouched: a step goes
+sideways to the line being thrown. The game moving you to its own lie — the next lie, a
+re-throw, a restarted hole — ends the step, and the game's own lean-out takes the position
+back the moment you move it by hand. `Controls.SideStep = false` puts the keys away, takes the
+hold off, and leaves the game's own lean-out controls the only ones. How far a step goes and
+what the game allows, where the disc then leaves from, the tee pad's own rule that walks a
+player back to the pad and what answers it, and the lines that say all of this are in
 [plans/techdisc-implementation.md](plans/techdisc-implementation.md), "Side step".
 
 ## The control panel: the same switches in a window

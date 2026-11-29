@@ -150,12 +150,13 @@ box was built as UGUI.
 ## Side step: how a step works, and where the disc leaves from
 
 The game's own lean-out is a **hold**. Its bindings read a control held while the move
-happens — the mouse's middle button with a sideways move, the gamepad's left trigger or the
-left stick pushed sideways (`InputActions` map actions `LeanOutLeft` / `LeanOutRight`), and
-`PlayerInput` keeps it as a mode that is switched on and off again
-(`OnXStepModeChanged(active, snapToPosition)`). Nothing on the keyboard is bound to it, and a
-Tech Disc throw arrives over the network while nobody is at the keyboard at all, so a position
-you hold a key to keep is a position you cannot throw from.
+happens — the mouse's middle button with a sideways move, the gamepad's left and right triggers,
+the left stick pushed sideways — and `PlayerInput` keeps it as a mode that is switched on and
+off again (`OnXStepModeChanged(active, snapToPosition)`, `xStepModeChangedEvent`,
+`PowerBarUI.OnXStepChanged`; the runup shares that mode, which is why the mod reads
+`InputHandler.IsSidestepActive()` for the lean-out rather than the mode flag). Nothing on the
+keyboard is bound to it, and a Tech Disc throw arrives over the network while nobody is at the
+keyboard at all, so a position you hold a key to keep is a position you cannot throw from.
 
 The mod's own side step (`src/TechDiscInput.Il2Cpp/SideStep.cs`) is a tap instead — `Z`, `X`
 and `Backspace`, listed with what each press does in the readme's side-step table.
@@ -163,49 +164,84 @@ and `Backspace`, listed with what each press does in the readme's side-step tabl
 One press is one step of `Controls.SideStepDistanceM` (1 m, about 3.3 ft), taken over
 `Controls.SideStepSeconds` (0.45 s) so the player walks it rather than appearing at the end
 of it, and the player **stays where the step landed** — through the throw and the flight after
-it. Press again for another step in the same direction, or press the other key to step back;
-`Controls.SideStepMaxM` (5 m) caps how far from the lie the mod asks for, so a run of presses
-cannot walk you out of the playing area. `Controls.SideStep` off puts the keys away and leaves
-the game's own lean-out controls the only ones. Nothing is held: a Tech Disc throw arrives over
-the network with nobody at the keyboard, which is what this control is for.
+it — because the mod **holds** them on that spot. Press the other key to step back one step at
+a time, `Backspace` walks back to the lie. `Controls.SideStepMaxM` (1 m) is the reach either
+way: it is a step to one side, not a walk away from the shot being lined up, and a press past
+it says so rather than moving further. `Controls.SideStep` off puts the keys away, takes the
+hold off, and leaves the game's own lean-out controls the only ones. Nothing has to be *held on
+the keyboard*: a Tech Disc throw arrives over the network with nobody at the keyboard, which is
+what this control is for.
 
 Left and right are the aim's left and right, so a step goes sideways to the line being thrown
 and the aim itself is untouched: the aim holder travels with the player, pointing where it
-pointed. What ends a shift is the game moving the player itself (the next lie, a re-throw, a
-restarted hole): the step belonged to the lie it was taken from, so the next one starts from
-where you stand now.
+pointed. What ends a shift is the game moving the player to its own lie (the next lie, a
+re-throw, a restarted hole): the step belonged to the lie it was taken from, so the next one
+starts from where you stand now. The mod moved the player itself, so a distance between the
+player and the lie cannot tell "the game relocated them" from "the mod stepped them sideways".
+Two of the game's own numbers are read every standing frame instead — `GetCurrentLieDistanceToBasket`
+and `GetCurrentThrowCount` — and a change in either only ends a step when the player is also
+off the spot the mod left them on. Measured on Canon Park 2 before that was settled: the throw
+count moves a frame or two after the game relocates the player, and the lie distance is a
+`CeilToInt` of the distance to the basket, so a basket settling by a centimetre flips it, and
+either read on its own dropped a step the player was still standing on, at the very spot they
+had been stepped to.
 
 **Where the disc leaves from.** The game puts the disc at where the player stands — measured on
-Canon Park 1, the player 2 m right of the lie at (551.7, 40.4, 592.5) and the disc placed at
-(552.0, 41.2, 592.8), the usual 0.35 m between feet and release point — so a throw after a step
-leaves from the stepped spot. Checked with a Tech Disc throw thrown from a stepped lie:
+Canon Park 1, the player stepped 1 m right of the lie to (540.9, 40.0, 673.9) and the disc
+placed at (541.0, 41.0, 674.3), the usual 0.35 m between feet and release point — so a throw
+after a step leaves from the stepped spot. Measured in the shipped game, stepping on the tee and
+then throwing:
 
 ```text
-side step: the game moved the player to a new lie at (553.5, 40.4, 591.6) - the step is dropped and the next one starts from here
-side step: right 1 m (3.3 ft), taken over 0.45 s, asking for 2 m (6.6 ft) from the lie
-side step: the player stands 2 m (6.6 ft) from the lie, +2.0 m from the line being thrown (right of it), at (551.7, 40.4, 592.5), and stays there - the throw leaves from here
-after the call: ... player=(551.7, 40.4, 592.5) discPos=(552.0, 41.2, 592.8)
-launch: mph=51.3 rpm=921.5 ... source=techdisc throw 1795809504 start=(552.0, 41.8, 592.4) sidestep=2 m (6.6 ft) right of the lie
+side step: the lie is at (541.9, 40.0, 674.0) - a step starts from here
+side step: right 1 m (3.3 ft), taken over 0.45 s, asking for 1 m (3.3 ft) from the lie
+side step: the player stands 1 m (3.3 ft) from the lie, +1.0 m from the line being thrown (right of it), at (540.9, 40.0, 673.9), and is held there - the throw leaves from here
+after the call: ... player=(540.9, 40.0, 673.9) discPos=(541.0, 41.0, 674.3)
+launch: mph=53.1 rpm=1079.3 ... source=game controls start=(541.2, 41.4, 674.0) sidestep=1 m (3.3 ft) right of the lie
 ```
 
-**The tee is the game's, not the mod's.** On the tee pad the game puts the player back on the
-spot it chose for them when the throw starts, and the disc leaves from there: the same check on
-the tee box left `after the call: ... player=(541.9, 40.0, 674.0)` — back at the lie, not the
-0.3 m the player had been stepped to — and the release line reads `sidestep=none`. A step on
-the tee still moves where you stand and what you are aiming at, which is what you use it for
-while lining up; the tee shot itself comes off the pad, because that is the game's rule
-(`PlayerInput.UpdatePlayerPositionOnTeepad`, `PlayerBehaviour.IsPositionAtTheTeepad`,
-`HoleSettings.IsOnActiveTeepad`). Every shot after the first is thrown from wherever the step
-put you.
+and the same at a fairway lie, `after the call: ... player=(554.6, 40.6, 591.3)` with
+`sidestep=1 m (3.3 ft) right of the lie`.
+
+**The tee pad walks you back, and the step answers it.** This is what made the control look
+broken: `PlayerInput.Update` calls `UpdatePlayerPositionOnTeepad()` every frame while the player
+stands within 2 m of the pad (`PlayerBehaviour.IsPositionAtTheTeepad`), and that walks them
+ towards the pad's own spot — `GetPositionFromTeepad() + targetLiePositionOffset` — at
+`Time.deltaTime * 1f`, one metre a second. A 1 m step was therefore walked back inside a second,
+whether or not the key was still held, and the throw that followed logged the lie. Two things
+answer it, both in `SideStep.cs`:
+
+* `TeepadPrefix` is a Harmony prefix on that private method, registered like every other patch
+  in `Plugin.cs`. It returns false only on the frames the mod is holding a stepped position at
+  the lie it is holding it from, so the game's tee-pad rule is not fought frame on frame. Every
+  other frame — no step, a runup, a swing, a flight, the game's own lean-out — it runs as
+  shipped, which is what leaves `targetLiePositionOffset` (the pad corner the game walks you to
+  when you aim off the pad) and the lean-out working;
+* `Tick` puts the player back on the spot they stepped to whenever they have drifted off it
+  (more than 0.01 m, which is a frame of that walk-back), through the same
+  `PlayerBehaviour.TeleportPlayer` seam as a step. It gives up and says so if something keeps
+  taking the player back further than 0.15 m for about a sixth of a second, rather than fighting
+  it frame on frame.
+
+The mod stands back while the game's own lean-out is driving the player
+(`InputHandler.IsSidestepActive`): the step is released, the hold is off, and the next press
+starts from where the hand moved them. Measured: nothing released a held step while standing at
+the lie in the shipped game, so the yield does not fire on its own. Verified in the shipped game
+by stepping, standing 12 s — longer than the walk-back takes to undo a 1 m step — and then
+throwing: the player was still on the stepped spot and `launch:` read
+`sidestep=1 m (3.3 ft) right of the lie` on both the tee and a fairway lie.
 
 Everything said about a step is **measured from the player**, never from what was asked for, so
 the game having its own say about a position shows up rather than being hidden:
 
 ```text
-side step: the lie is at (553.5, 40.4, 591.6) - a step starts from here
+side step: the lie is at (553.8, 40.4, 591.1) - a step starts from here
 side step: right 1 m (3.3 ft), taken over 0.45 s, asking for 1 m (3.3 ft) from the lie
-side step: the player stands 1 m (3.3 ft) from the lie, +1.0 m from the line being thrown (right of it), at (552.6, 40.4, 592.1), and stays there - the throw leaves from here
-side step: the game kept the player at 0.6 m (2.0 ft) from this lie, not 2 m (6.6 ft) - it does not let them stand that far from it, so the next step starts from here
+side step: the player stands 1 m (3.3 ft) from the lie, +1.0 m from the line being thrown (right of it), at (552.9, 40.4, 591.6), and is held there - the throw leaves from here
+side step: right is not available - the player is already 1 m (3.3 ft) from the lie and Controls.SideStepMaxM is 1 m (3.3 ft)
+side step: back to the lie, 1 m (3.3 ft), taken over 0.45 s
+side step: the player is back on the lie at (553.8, 40.4, 591.1) - nothing is held there, so the game's own position rules have them again
+side step: the game kept the player at 0.6 m (2.0 ft) from this lie, not 2 m (6.6 ft) - it does not let them stand that far from it, so the next step starts from here. at (553.2, 40.4, 591.4), and they are held there
 sidestep  +1.0 m (3.3 ft) right of the lie            <- the box on the left edge, while you line up
 ```
 

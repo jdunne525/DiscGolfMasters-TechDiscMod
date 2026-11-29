@@ -38,13 +38,15 @@
 // share it.
 //
 // The side step's keys are a different shape: Z steps left, X steps right, Backspace
-// walks back to the lie (SideStep.cs). They carry one action each and no hold, because
-// the point of them is that nothing has to be held: a Tech Disc throw arrives over the
-// network while nobody is at the keyboard, and a position you hold a key to keep is a
-// position you cannot throw from. They are chosen from the keys this build's InputActions
-// bind nothing to (its gameplay map uses W A S D E F R H N C, space, enter, escape,
-// shift, ctrl and alt), so a step does not also change the disc, the throw style or
-// anything else.
+// walks back to the lie (SideStep.cs). They carry one action each and no key is held,
+// because the point of them is that nothing has to be held to keep the position: a Tech
+// Disc throw arrives over the network while nobody is at the keyboard, and a position you
+// hold a key to keep is a position you cannot throw from. The mod holds the stepped
+// position itself, against the game's own rule that walks a player back to the spot it
+// chose, which is what made a step fade back to the lie. They are chosen from the keys
+// this build's InputActions bind nothing to (its gameplay map uses W A S D E F R H N C,
+// space, enter, escape, shift, ctrl and alt), so a step does not also change the disc,
+// the throw style or anything else.
 //
 // In UI driver mode the plugin presses the game's own menu buttons through UGUI
 // (Button.onClick.Invoke), because injected mouse input does not reach Unity's
@@ -234,13 +236,13 @@ namespace TechDiscInput
             _techAutoThrow = Config.Bind("TechDisc", "AutoThrow", true,
                 "Release the disc in the game when a throw arrives from TechDisc: you throw the Tech Disc, the game throws the disc. Off = the numbers come from TechDisc but you release with the game's own controls. Only a throw inside the recent window releases, and only when the game is ready to throw.");
             _sideStep = Config.Bind("Controls", "SideStep", true,
-                "Let Z and X step the player left or right of the aim they are holding: one press is one step, the step is taken over Controls.SideStepSeconds rather than as a jump, and the player stays there until the game moves them to the next lie. Off makes those keys do nothing and leaves the game's own lean-out controls the only ones.");
+                "Let Z and X step the player left or right of the aim they are holding: one press is one step, the step is taken over Controls.SideStepSeconds rather than as a jump, and the player is held there until the game moves them to its own lie. Off makes those keys do nothing, takes the hold away, and leaves the game's own lean-out controls the only ones.");
             _sideStepM = Config.Bind("Controls", "SideStepDistanceM", 1f,
-                "How far one press steps, in Unity's metres (1 m is 3.3 ft). Press again to take another step in the same direction, or the other key to step back.");
+                "How far one press steps, in Unity's metres (1 m is 3.3 ft). Controls.SideStepMaxM is the reach either way, so a second press in the same direction says it is already there and the other key steps back.");
             _sideStepSecs = Config.Bind("Controls", "SideStepSeconds", 0.45f,
                 "How long a step takes. It is the difference between walking a step and appearing at the end of it.");
-            _sideStepMaxM = Config.Bind("Controls", "SideStepMaxM", 5f,
-                "How far from the lie a run of presses may ask to stand, either side. It is there so pressing the same key repeatedly cannot walk the player out of the playing area. The game has its own say about a position and can keep the player closer than this; what the panel and the log report is where the player actually stands.");
+            _sideStepMaxM = Config.Bind("Controls", "SideStepMaxM", 1f,
+                "How far from the lie the mod will hold the player, either side. 1 m by default, which is the reach of the control: one press of Z or X is about a metre, and a press past this says so rather than walking further. It is there so a run of presses cannot move the player away from the shot they are lining up. What the panel and the log report is where the player actually stands.");
 
             SideStep.Enabled = _sideStep;
             SideStep.StepM = _sideStepM;
@@ -297,6 +299,11 @@ namespace TechDiscInput
             Patch(harmony, typeof(DiscBehaviour), nameof(DiscBehaviour.Throw), typeof(InputProbe), nameof(InputProbe.DiscThrowPostfix), typeof(LaunchTuner), nameof(LaunchTuner.Prefix));
             Patch(harmony, typeof(Throw), nameof(Throw.ThrowComplete), typeof(InputProbe), nameof(InputProbe.ThrowCompletePostfix), null, null);
             Patch(harmony, typeof(InputLineVisuals), nameof(InputLineVisuals.OnPlayerStateChanged), null, null, typeof(VisualsGuard), nameof(VisualsGuard.Prefix));
+            // The game's frame rule that walks a player standing near the tee pad back to the
+            // pad's own spot at 1 m per second - the thing that turned a step into a brief
+            // sidestep that faded back to the lie. The prefix skips it while the mod holds a
+            // stepped position and lets it run every other frame.
+            Patch(harmony, typeof(Dgm.PlayerInput), "UpdatePlayerPositionOnTeepad", null, null, typeof(SideStep), nameof(SideStep.TeepadPrefix));
             Log.LogInfo($"Harmony patches applied: {harmony.GetPatchedMethods().Count()}");
 
             _powerListener = (UnityAction<Vector2>)OnPowerInputChanged;
@@ -317,9 +324,11 @@ namespace TechDiscInput
             Log.LogInfo("Hotkeys: F9 tap = UI pointer step, F9 hold = scripted throw; F10 tap = sample log, F10 hold = launch override; F12 tap = UI driver mode, F12 hold = game debug UI");
             Log.LogInfo($"side step: Z steps left, X steps right of the aim you are holding, Backspace walks back to the lie. " +
                         $"One press is one step ({(_sideStepM != null ? _sideStepM.Value : 1f):0.##} m, {(_sideStepM != null ? _sideStepM.Value : 1f) * 3.28084:0.#} ft) taken over " +
-                        $"{(_sideStepSecs != null ? _sideStepSecs.Value : 0.45f):0.00} s, and the player stays there - no holding, so the throw (yours, or a Tech Disc throw releasing itself) " +
-                        $"leaves from that position. Up to {(_sideStepMaxM != null ? _sideStepMaxM.Value : 5f):0.##} m from the lie " +
-                        $"(Controls.SideStepMaxM); {(_sideStep != null && _sideStep.Value ? "on" : "off")} (Controls.SideStep)");
+                        $"{(_sideStepSecs != null ? _sideStepSecs.Value : 0.45f):0.00} s, up to {(_sideStepMaxM != null ? _sideStepMaxM.Value : 1f):0.##} m " +
+                        $"({(_sideStepMaxM != null ? _sideStepMaxM.Value : 1f) * 3.28084:0.#} ft) from the lie either way (Controls.SideStepMaxM), and the mod holds you there - " +
+                        $"the game's own walk-back to the lie or the tee pad no longer takes it away - so the throw (yours, or a Tech Disc throw " +
+                        $"releasing itself) leaves from that position. Nothing is held while the game's own lean-out is moving you. " +
+                        $"{(_sideStep != null && _sideStep.Value ? "on" : "off")} (Controls.SideStep)");
             Log.LogInfo("THROW SOURCE: " + ThrowSourceName() + " - it is always the Tech Disc, and it is shown on screen too (Debug.ShowStatusHud)");
             Log.LogInfo($"TechDisc link: listening from launch; play token {TechDiscTokenStore.Describe(TechDiscTokenStore.ReadToken(TechDiscTokenStore.TokenPath(_techTokenFile.Value), out _))} " +
                         $"in {TechDiscTokenStore.TokenPath(_techTokenFile.Value)} - tools\\techdisc-token.ps1 shows and changes it");

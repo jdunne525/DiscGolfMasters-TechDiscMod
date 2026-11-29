@@ -539,7 +539,8 @@ it, so a network throw could never use it.
 **`src/TechDiscInput.Il2Cpp/SideStep.cs` is the mod's own.** `Z` steps left of the aim, `X`
 right, `Backspace` walks back to the lie: one press one step of `Controls.SideStepDistanceM`
 (1 m) over `Controls.SideStepSeconds` (0.45 s), and the player stays there until the game moves
-them to the next lie. Only while `playerState == ReadyToThrow`, so a swing, a flight or a
+them to the next lie — held, as of the later section below. Only while
+`playerState == ReadyToThrow`, so a swing, a flight or a
 walkup is the game's. The move goes through `PlayerBehaviour.TeleportPlayer`. Left and right are
 the aim's, read from `GetAimHolder().forward` with `GetDirectionToBasket()` as the fall-back —
 read only, never written, for the reasons in the note above about the aim holder. Four
@@ -558,7 +559,8 @@ read only, never written, for the reasons in the note above about the aim holder
   so the tee shot leaves from the pad: `after the call: ... player=(541.9, 40.0, 674.0)` with
   `sidestep=none`, whatever was stepped. That is `PlayerInput.UpdatePlayerPositionOnTeepad`,
   `PlayerBehaviour.IsPositionAtTheTeepad`, `HoleSettings.IsOnActiveTeepad`; the mod does not
-  fight it.
+  fight it. *(Superseded: that walk-back is what made a step fade back to the lie, and the mod
+  now answers it — see "the side step stopped holding, and the tee pad is why" below.)*
 
 Because the game has its own say about a position, **everything the control reports is measured
 from the player, never from the ask**, and a step the game shortened is said as such
@@ -686,6 +688,68 @@ GUI `--selftest` `== 51 passed, 0 failed ==`. The two measurements above were ta
 `_sandbox\game-full`; the install itself is ON, so the next launch from Steam has the box, the
 dashes and the nose fix.
 
+## Since this file was written: the side step stopped holding, and the tee pad is why
+
+The report was "you broke the sidestep: once I release the key it returns to center, and even
+holding the key it returns to center; it should only allow about 1 m either way". Two things
+were wrong, and both are in `src/TechDiscInput.Il2Cpp/SideStep.cs` now:
+
+* **Nothing held the step.** The game's `PlayerInput.Update` calls the private
+  `UpdatePlayerPositionOnTeepad()` on every frame the player stands within 2 m of the pad
+  (`PlayerBehaviour.IsPositionAtTheTeepad`), and it walks the player towards
+  `TeePadBehaviour.GetPositionFromTeepad() + targetLiePositionOffset` at `Time.deltaTime * 1f`.
+  One metre a second against a 1 m step is a step that fades back to the lie in one second,
+  with or without the key held - which is exactly what was described. `SideStep.Tick` then
+  *followed* the game, so the reading agreed with the fade and said nothing about it.
+* **The reach was 5 m,** so a run of presses could walk the player away from the shot.
+  `Controls.SideStepMaxM` is **1 m** now, and a press past it is refused in the log.
+
+What answers them: `TeepadPrefix`, a Harmony prefix on `Dgm.PlayerInput
+.UpdatePlayerPositionOnTeepad` (registered in `Plugin.cs` alongside the others; the patched
+count is **7** and the startup line names it), returning false only on the frames the mod holds
+a stepped position - so the game's own tee-pad rule runs untouched everywhere else, including
+the pad-corner walk it does when you aim off the pad (`LimitPlayerRotationAtTeepad` sets
+`targetLiePositionOffset`) and the lean-out; and `Tick`, which puts the player back on the spot
+they stepped to once they have drifted 0.01 m off it, through `PlayerBehaviour.TeleportPlayer`,
+and releases the step (saying so) if something holds them 0.15 m off it for ~10 frames.
+`SideStep.TeepadPrefix` is skipped during a runup, a swing and a flight: `_heldFrame` is only
+ever true on a frame where the player is `ReadyToThrow`.
+
+The step ends when the game relocates the player, read from the game's own numbers
+(`GetCurrentLieDistanceToBasket`, `GetCurrentThrowCount`) *and* from the player being off the
+spot the mod left them on: measured before that, either number alone dropped a step the player
+was still standing on, because the throw count changes a frame or two after the relocation and
+the lie distance is `CeilToInt`, so a centimetre flips it. `InputHandler.IsSidestepActive()`
+makes the mod stand back while the game's own lean-out has the player.
+
+Measured in `_sandbox\game-full` (`_sandbox\run-hold2.sh`, `_sandbox\run-sidestep.sh`; Canon
+Park 1, game's own swing, no launch override):
+
+```text
+side step: the lie is at (541.9, 40.0, 674.0) - a step starts from here
+side step: right 1 m (3.3 ft), taken over 0.45 s, asking for 1 m (3.3 ft) from the lie
+side step: the player stands 1 m (3.3 ft) from the lie, +1.0 m from the line being thrown (right of it), at (540.9, 40.0, 673.9), and is held there - the throw leaves from here
+side step: right is not available - the player is already 1 m (3.3 ft) from the lie and Controls.SideStepMaxM is 1 m (3.3 ft)
+side step: back to the lie, 1 m (3.3 ft), taken over 0.45 s
+side step: the player is back on the lie at (553.8, 40.4, 591.1) - nothing is held there, so the game's own position rules have them again
+side step: the game has moved the player to its own lie at (555.4, 40.6, 590.8) - the step is dropped and the next one starts from here
+after the call: ... player=(540.9, 40.0, 673.9) discPos=(541.0, 41.0, 674.3)
+launch: ... start=(541.2, 41.4, 674.0) sidestep=1 m (3.3 ft) right of the lie
+```
+
+The check for the report is the 12-second wait: step, stand 12 s (the walk-back undoes an
+unheld 1 m step in 1 s), throw. Both on the tee and on a fairway lie the player was still on
+the stepped spot and the `launch:` line read `sidestep=1 m (3.3 ft) right of the lie`. The
+on-screen box reads `sidestep +1.0 m (3.3 ft) right of the lie` while standing there
+(`_sandbox\hold-4.png`). Nothing released a step on its own in any of these runs, so the
+lean-out yield does not fire by itself; it has not been exercised from the harness, because
+the game's own lean-out needs the middle mouse button or a gamepad trigger and injected mouse
+input reaches nothing in this game.
+
+`tools\normal-play.cfg` now reads `SideStepMaxM = 1`, and the plugin's own default is 1, so an
+existing config line with 5 in it is what a person has to change (BepInEx keeps the stored
+value; the description in the file says what the number is for).
+
 ## Prompt for the next session
 
 ```
@@ -789,10 +853,20 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
 * `BepInEx.cfg` must leave `UnityBaseLibrariesSource` empty — the CDN 404s for Unity
   6000.x, so interop generates from the game's own metadata.
 * `harmony.PatchAll(type)` bound 1 of 4 patches with no error. Patches are applied per
-  method through `AccessTools.Method` and the patched count is logged; all six bind:
+  method through `AccessTools.Method` and the patched count is logged; all seven bind:
   `InputHandler.OnPowerUp`, `InputHandler.OnDiscAngle`, `PlayerBehaviour.ThrowDisc`,
-  `DiscBehaviour.Throw` (+ the Route C prefix), `Throw.ThrowComplete`, and the
-  `InputLineVisuals` guard.
+  `DiscBehaviour.Throw` (+ the Route C prefix), `Throw.ThrowComplete`, the
+  `InputLineVisuals` guard, and `PlayerInput.UpdatePlayerPositionOnTeepad` (the side
+  step's hold; its name is passed as a string because it is private).
+* **The game walks a player near the tee pad back to the pad, 1 m per second.**
+  `PlayerInput.Update` calls `UpdatePlayerPositionOnTeepad()` while
+  `PlayerBehaviour.IsPositionAtTheTeepad(position)` (2 m) holds, and that does
+  `MoveTowards(transform.position, teepad.GetPositionFromTeepad() + targetLiePositionOffset,
+  Time.deltaTime * 1f)` - nothing else. `targetLiePositionOffset` is the game's own sideways
+  offset at the pad: `LimitPlayerRotationAtTeepad` sets it to the pad's front-left or
+  front-right corner when the aim is turned off the pad, and `OnPlayerStateChanged`/aim input
+  clears it. Anything that wants a player to *stay* somewhere on the tee has to answer this
+  method; that is what `SideStep.TeepadPrefix` does while the mod holds a step.
 * Throw release: raising `InputHandler.onPowerInputChanged` delivers samples but never
   throws — the release is the game's own `InputAction` callback.
   `InputHandler.SubmitPowerInput(Vector2, double)` makes the game call
@@ -900,7 +974,9 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
    (a putt swing takes only a putt's numbers today — see the putting section above),
    calibration file.
 4. Re-dump proxies and re-check the patched signatures after every game update
-   (`tools\gen-proxies.ps1`, then the startup log's patched count must stay 6), then
+   (`tools\gen-proxies.ps1`, then the startup log's patched count must stay 7 - six of
+   them are listed below, and the seventh is the side step's prefix on
+   `Dgm.PlayerInput.UpdatePlayerPositionOnTeepad`), then
    `tools\mod.cmd install` again if the game folder's two files went with the update.
 
 **Handing the machine over**: `tools\mod.cmd status` must read `MOD ON` unless the person asked for
