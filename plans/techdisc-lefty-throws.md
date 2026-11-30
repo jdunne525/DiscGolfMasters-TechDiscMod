@@ -1,0 +1,211 @@
+# Left-handed throws — what to do next
+
+Written 2026-11-30, after the forehand/backhand stance switch (`X1.(main).36`) and the
+question "are left handed throws handled properly?". The answer that started this file:
+**the arm is handled, the handedness is not.**
+
+The two rules this plan works to, from the person who plays here:
+
+* **Never change the throwing hand in the game on a throw's behalf.** What happens when
+  `SettingsManager.LeftyMode` is moved under the player is unknown, and it is a setting the
+  player chooses on the settings screen. So a throw whose hand differs from the game's is
+  **reported, not fixed** — a warning on the box and a line in the log.
+* **When the throw's hand and the game's hand agree, the throw has to be right.** A left-handed
+  player who has set Lefty mode in the game must get a disc that flies as their Tech Disc
+  throw was made — arm, tilt, spin side. That is the case to measure and to fix.
+
+## Where it stands
+
+* `ThrowRecord.ArmOf` reads `LHBH` as backhand and `LHFH` as forehand, so a lefty throw asks
+  for the right arm and the stance switch moves it — checked by `tools\panel-test.cmd`.
+* Handedness is nowhere in the game's `InputStyle` (the 17 styles are stance × arm, plus the
+  putt and sidestep styles), so the arm switch cannot touch it. In this build handedness is a
+  **player setting**: `Dgm.SettingsManager.LeftyMode` / `SetLeftyMode(bool)`, the player-pref
+  key `SettingsManager.playerPrefsKey_useLeftyMode`, a settings-screen toggle
+  (`SubMenuSettingsSetup.leftyModeToggle`, `SettingsContextEnum.LeftyMode = 6`) and
+  `PlayerBehaviour.SettingsManager_OnLeftyModeChanged` with a `WaitTheSetLeftyToAnimator`
+  coroutine — the animation follows the setting.
+* The flight numbers are the gap. `TechDiscThrowState.HyzerForDisc(angle, forehand)` negates
+  the hyzer tilt for a forehand disc **only**, and the comment at `TechDiscThrowState.cs:238`
+  says `Throw.lefty` was never folded in because its tilt convention was never measured. The
+  game's side arithmetic is `ThrowAngles.SpinDirection(bool forehand, bool lefty)` and
+  `ThrowAngles.RollerSide(PlayerThrow throwType, bool lefty)` — the side flips with handedness
+  as well as with the arm, so a lefty disc very likely takes a tilt that fades on the wrong
+  side, the exact fault the forehand negation was written for.
+* Nothing reads or sets `LeftyMode` today; `Throw.lefty` is only reported
+  (`Plugin.cs:525`). So a lefty Tech Disc throw arriving while the game is right-handed flies
+  right-handed and the log says so: `launch: … forehand=True lefty=False`.
+
+## What is settled without measuring, and what is not
+
+Settled:
+
+* **The spin's direction is the game's, so no lefty spin numbers are needed.**
+  `TechDiscThrowState.cs:186` writes `Math.Abs(v)` (with `TechDisc.InvertSpin` as the only sign
+  switch) and the disc's rotational sense comes from `ThrowAngles.SpinDirection(forehand, lefty)`.
+  The Tech Disc schema documents `spinRpm` as absolute — "positive clockwise, negative
+  counterclockwise, looking from the disc-local +Z (flight-plate side) toward the centre"
+  (`plans/techdisc-api-v2.md`) — so it mirrors between left-hand and right-hand throws, and the
+  account's own RHBH throw `1795136250` came back `+972.1` against the docs' `-1071.56` anyway.
+  Magnitude in, game's direction out is already correct for a lefty disc **when the game is in
+  Lefty mode**.
+* **The arm rule needs no lefty data** — `LHBH`/`LHFH` read correctly already.
+
+Not known, and both are answerable in the game rather than from an account:
+
+1. **Does the game mirror the hyzer tilt for a lefty disc, or leave the tilt sign as it does for
+   a forehand?** This decides whether `HyzerForDisc` takes handedness into account, and whether
+   the rule is "negate for forehand" or "negate for forehand XOR lefty". It matters only in the
+   matching case (lefty player, Lefty mode on).
+2. **What the throw's hand mismatch looks like to the player**, so the warning says something
+   actionable rather than alarming.
+
+## Getting the Tech Disc side without a lefty account
+
+Nobody here has a lefty throw on the account, and the API lists no throw history — only
+`latest` — so nothing can be scraped (`plans/techdisc-api-v2.md`). In this order:
+
+1. **Quote what the schema already says.** `handedness` is metadata beside `primaryType`;
+   `spinRpm` is documented as an absolute sense; `hyzerAngle` is documented only as "hyzer angle
+   in degrees — the *corrected* value for display", which says nothing about handedness. Write
+   those into the docs as quoted, and mark the lefty hyzer/nose reading as **not documented**.
+2. **Ask for the missing definition.** Question for Tech Disc support (or their manual, if a
+   copy reaches this machine — there is no browser here, so a fetched page has to be pasted in):
+   *for a left-hand throw, is `hyzerAngle` the thrower-relative tilt, so a lefty hyzer is the
+   mirror of a righty hyzer in world terms, and is `noseAngle` likewise?* Record the answer
+   verbatim in `plans/techdisc-api-v2.md` with the date. If nothing comes back, the working
+   assumption is the physical mirror — a lefty hyzer fades to the opposite side of the line from
+   a righty hyzer — written as an assumption, not as a fact.
+3. **Synthesize the records.** `tools\techdisc-stub.py` already injects throws and `--forehand`
+   says its measured drive as `RHFH`. Add `--lefty`: `handedness "LEFT"` with `primaryType LHBH`,
+   and `--lefty --forehand` as `LHFH`, same numbers as the measured drive (`mph=58.3 rpm=-1120.0
+   hyzer=10.0 nose=4.0 launch=7.0 wobble=2.2`). Those records test what the **mod** does with a
+   lefty throw — its hand reading, its warning, its tilt sign — and the flight they produce is
+   measured in the game. Say in the docs that they are synthetic, not captures.
+4. **Measure the game's own lefty throw, which needs no Tech Disc data at all.** With Lefty mode
+   on, a throw made with the game's own controls at the Canon Park 1 tee tells the tilt side
+   directly — the same method that produced the righty baseline. That answers question 1 without
+   caring what Tech Disc ever sent.
+
+## Reading the game's side arithmetic, and setting Lefty mode for a measurement
+
+The mod will not change the hand, so the only way to see the lefty case is to put the game in
+Lefty mode **by hand, from a harness key**, and take it back out afterwards. Two keys beside
+`Debug.EnableUIDriver`, both no-ops by default:
+
+* `Debug.LeftyProbe` — on the frame loop's first frame, log `ThrowAngles.SpinDirection(forehand,
+  lefty)` for all four combinations, `ThrowAngles.RollerSide(player.GetActiveThrowType(), lefty)`,
+  `SettingsManager.playerPrefsKey_useLeftyMode` (its actual string) and
+  `SettingsManager.LeftyMode`. That is the table `HyzerForDisc` gets keyed on, read from the
+  shipped build rather than reasoned out.
+* `Debug.LeftyMode` — a `bool?`. With a value, call `SettingsManager.SetLeftyMode(value)` once on
+  the first frame and log `lefty mode: was <before>, now <after> (Debug.LeftyMode)`, reading the
+  value back from `SettingsManager.LeftyMode` so the line proves the game took it. **This key is
+  the only place the mod ever calls `SetLeftyMode`.** Nothing derived from a throw touches it —
+  that is the rule the person set, and it is stated in the key's own description text so nobody
+  later turns it into a feature.
+
+The settings-screen toggle is a Unity `Toggle`, not a `Button`, so the UI driver's `F9`/`F10`
+(`Button.onClick`) cannot press it — which is another reason the measurement goes through the
+harness key rather than the menu.
+
+Proof the setting really took, all three in one run: the log line with the value read back;
+`launch: … lefty=True` from the existing `ThrowDisc` postfix, which proves the disc was built
+lefty rather than a flag being set; and a windup screenshot (`shot.ps1`) showing the mirrored
+throw.
+
+**Restore it, and know why it matters.** PlayerPrefs for this build live in
+`HKCU\Software\Spinoff Games\Disc Golf Masters` — the same store for `_sandbox\game-full` and for
+the real install, so a lefty measurement changes the person's own game. Read the value out of the
+registry before the run (`reg query "HKCU\Software\Spinoff Games\Disc Golf Masters"`), end the run
+with a launch that sets `Debug.LeftyMode = false`, and re-read the registry to show it is back.
+Measured 2026-11-30: that key currently holds only the `Screenmanager*` and `unity.*` entries —
+no lefty entry at all, so the player is on the setting's default and "restored" means the entry is
+false or absent again. The game's own throw stats record handedness too
+(`ThrowStatsRecord.IsLefty`), so a lefty run also writes lefty stats — say so in the run notes
+rather than pretending it is inert.
+
+## The measurements, on the tee the baselines came from
+
+Same hole (Canon Park 1), same tee, course tilt dropped, `InvertNose` on, `InvertHyzer` and
+`InvertSpin` off — the settings every previous measurement used. Baselines in hand: righty
+backhand with the stub's +10 hyzer drifts ~40 ft left, righty forehand ~37-39 ft right, an
+in-game-controls throw lands ~272-273 ft 32-37 ft left.
+
+| run | Lefty mode | the record | what to read | what it decides |
+|---|---|---|---|---|
+| probe | as the player has it | none | the four `SpinDirection` values, the `RollerSide` value, the pref key | whether the game flips the side with `lefty` as it does with `forehand` |
+| game's own throw | on (`Debug.LeftyMode`) | none | `launch: … lefty=True`, `throw landed:`, `drift:` | which side a lefty disc takes a plain hyzer tilt in this build |
+| matching lefty | on | stub `--lefty` (LHBH) | `hyzer->…`, `drift:` | whether the current rule puts the fade on the lefty disc's hyzer side — the case that must be fixed |
+| matching lefty forehand | on | stub `--lefty --forehand` (LHFH) | same | the arm × handedness combination |
+| mismatch | off | stub `--lefty` (LHBH) | the warning line, the log line, `lefty=False`, `drift:` | what the player sees today, and what the warning has to say |
+
+Scratch: `_sandbox/cfg/L-lefty.cfg`, `_sandbox/run-lefty.sh` (probe, then Lefty mode on, the two
+synthetic throws, then the restore launch) and `_sandbox/run-lefty2.sh` (the game's own lefty
+throw as the baseline), built from `_sandbox/run-arm.sh` and `_sandbox/run-arm2.sh`. Those drivers
+run `_sandbox\game-full`, whose `doorstop_config.ini` points inside that folder, so the built dll
+is copied into `_sandbox\game-full\BepInEx\plugins`; the EA build's `GAME MODIFICATION DETECTED`
+dialog needs an injected `enter` before any menu button shows up in the dump; and a throw that
+goes out of bounds parks the game on a dialog, so read the screenshot before reading a missing
+`launch:` line as a failure.
+
+## What to change
+
+1. **`ThrowRecord.Lefty`** — handedness from `handedness` (`LEFT`/`RIGHT`, trimmed,
+   case-insensitive), with `primaryType`'s `L`/`R` prefix as the tiebreaker when the two
+   disagree, and `null` when neither says. The summary line gains `hand=left` / `hand=right`
+   beside `arm=`. `TechDiscThrowState.Lefty` carries it and is cleared with the rest.
+2. **A warning, not a switch.** When a throw names a hand and the game is in the other one:
+   * the log: `techdisc throw <id> was thrown left-hand and the game is in right-hand mode, so
+     the disc will fly right-handed — Lefty mode is on the game's settings screen; nothing was
+     changed`;
+   * the box: one line, at the 14 px status font like `SidestepHint`, inside the same ~48
+     character budget the hint line was measured at — words like
+     `lefty throw  game throws right-handed  set Lefty mode in Settings` — read off a screenshot
+     before it is called final, and with `BodyH`/`PanelH` raised by the new line the way the
+     arrow-keys line raised them (205 → 228, 305 → 328). It shows while a throw with a mismatched
+     hand is registered, including after its disc has flown, because that is when the player is
+     wondering why the flight looked wrong.
+   * **No config key** for moving the hand, and nothing that calls `SetLeftyMode` from a throw.
+     The arm switch (`TechDisc.AutoSwitchArm`) still runs in the mismatch case — the arm is still
+     the throw's arm and the game's `F`-key switch is the game's own business — and the warning
+     says the hand is what is left wrong.
+3. **`TechDiscThrowState.HyzerForDisc(angle, forehand, lefty)`** — the negation rule from the
+   measured table, not from reasoning. 0 stays 0. The box's `hyzer +10.0° -> -10.0°` arrow
+   follows whatever `RecordReleaseValue` is told, so it needs no new code, only the right number.
+4. **The box's status line gains the hand** — `arm backhand  lefty`, the word read from
+   `SettingsManager.LeftyMode` in `ThrowStyle.Tick` beside the arm word, so it moves when the
+   player changes the setting on the settings screen. `StatusMaxChars` 58 has to be re-measured
+   with `lefty` and the longest link words, since that is 5 more characters on a clipped line.
+5. **`tools\techdisc-stub.py --lefty`**, and the `--lefty --forehand` combination.
+6. **`tools\panel-test.cmd`**: the hand reading (including a `handedness`/`primaryType`
+   disagreement and a record that names neither), the `HyzerForDisc` truth table over the four
+   arm × handedness combinations, the warning line's text and width, the status line's width.
+   `ThrowStyle` stays out of the check — it is the part only a run can reach.
+7. **Docs**: a section in `plans/techdisc-implementation.md`, a "Since this file was written"
+   section in `plans/handoff-next-session.md` with the measured table and the rule that the mod
+   never moves the hand, the lefty answer (or the absence of one) in `plans/techdisc-api-v2.md`,
+   a README line under "Forehand and backhand" for the warning, and item 6 of
+   `plans/todo-left-open.md` narrowed to what is still unplayed.
+
+## Do not claim before it is measured
+
+* That a lefty disc's fade side is the mirror of a righty one **in this build** — the probe and
+  the lefty baseline decide it.
+* That Tech Disc's `hyzerAngle` for a lefty throw is thrower-relative — the schema does not say
+  so, and the synthetic records prove only what the mod does, not what a real lefty device sent.
+* That the account has ever thrown left-handed: it has not, and the API lists no history to check.
+* That a lefty measurement left the machine as it was — the restore launch and the re-read
+  registry entry are part of the run, not a footnote.
+
+## Order of work
+
+1. Add `Debug.LeftyProbe` and `Debug.LeftyMode`, build, run the probe, log the table.
+2. Put Lefty mode on from the harness key, prove it three ways, throw with the game's own
+   controls, read the drift, restore the setting and re-read the registry.
+3. Add `--lefty` to the stub, run the matching pair and the mismatch, read the tilt and drift
+   lines and the box.
+4. Decide the `HyzerForDisc` rule from those numbers; write the hand reading, the warning line,
+   the status word and the checks.
+5. Re-run everything (`tools\panel-test.cmd`, `tools/techdisc-reader-test.sh`, the panel's
+   `--selftest`, one game run per changed path), restore the machine, commit.
