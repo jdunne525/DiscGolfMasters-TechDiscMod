@@ -205,7 +205,7 @@ class State:
             self.injected.append(t)
         return t
 
-    def inject(self, skew_sec, low_speed=False):
+    def inject(self, skew_sec, low_speed=False, forehand=False):
         now_ms = self.server_now_ms()
         at_ms = now_ms + skew_sec * 1000
         if low_speed:
@@ -213,8 +213,13 @@ class State:
             t = throw(at_ms, speedMph=6.8, warningStatus="LOW_SPEED", primaryType="putt",
                       tags=["connection-check"], flightNumbers=None)
         else:
+            # --forehand says this same measured drive as a sidearm throw. The numbers are the
+            # ones the shipped game was already measured with, so the only difference a run
+            # sees is the arm the record names - which is what the game's own forehand switch
+            # is being checked against.
             t = measured(at_ms=at_ms, speed=58.3, spin=-1120.0, hyzer=10.0,
-                         nose=4.0, launch=7.0, wobble=2.2, discPresetId="stub-driver")
+                         nose=4.0, launch=7.0, wobble=2.2, discPresetId="stub-driver",
+                         **({"primaryType": "RHFH", "secondaryType": "Hyzer"} if forehand else {}))
         with self.lock:
             self.injected.append(t)
         return t
@@ -356,11 +361,16 @@ def injector(st):
     """Throws appear on the stub's clock while a test is running, so the wait loop's 204,
     arrival, skew and dedupe paths all get exercised in one run."""
     if st.args.inject_after > 0:
-        threading.Timer(st.args.inject_after, lambda: st.inject(0)).start()
+        threading.Timer(st.args.inject_after,
+                         lambda: st.inject(0, forehand=st.args.forehand)).start()
     if st.args.inject_low_speed_after > 0:
         threading.Timer(st.args.inject_low_speed_after, lambda: st.inject(0, low_speed=True)).start()
     if st.args.inject_skew_after > 0:
         threading.Timer(st.args.inject_skew_after, lambda: st.inject(st.args.skew_sec)).start()
+    if st.args.inject_second_after > 0:
+        # The other arm, so one run shows the stance moving both ways.
+        threading.Timer(st.args.inject_second_after,
+                        lambda: st.inject(0, forehand=not st.args.forehand)).start()
     if st.args.replay_after > 0 and st.replay is not None:
         threading.Timer(st.args.replay_after, lambda: st.inject_replay()).start()
 
@@ -375,6 +385,14 @@ def main():
                     help="seconds until a below-10-mph attempt appears")
     ap.add_argument("--inject-skew-after", type=float, default=0,
                     help="seconds until a throw with a throwTime ahead of server time appears")
+    ap.add_argument("--forehand", action="store_true",
+                    help="say the injected throw as a forehand (primaryType RHFH) rather than "
+                         "the default RHBH: the throw a game run is measuring a forehand "
+                         "switch on, numbers and all")
+    ap.add_argument("--inject-second-after", type=float, default=0,
+                    help="seconds until a SECOND throw appears, with the other arm than the "
+                         "first one's: two throws in a row is how a switch in both directions "
+                         "is measured in one run")
     ap.add_argument("--skew-sec", type=float, default=60, help="how far ahead of server time it sits")
     ap.add_argument("--rate-once", action="store_true", help="answer the first wait with 429")
     ap.add_argument("--refuse-waits", type=int, default=0,

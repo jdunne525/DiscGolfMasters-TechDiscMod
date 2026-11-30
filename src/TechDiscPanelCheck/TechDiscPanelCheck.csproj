@@ -8,9 +8,9 @@
     check that runs without Unity, without the network and without a play token.
 
     It compiles the plugin's own files (MiniJson.cs, ServerClock.cs, TechDiscPayload.cs,
-    TechDiscThrowState.cs, LaunchOverride.cs, AngleProjection.cs) exactly as src\TechDiscReader
-    and src\TechDiscModGui compile theirs, so this is the code the game runs rather than a copy
-    of it. The launch override a throw arms is a dictionary here: TechDiscThrowState
+    TechDiscThrowState.cs, LaunchOverride.cs, AngleProjection.cs, ArmStyleRule.cs) exactly as
+    src\TechDiscReader and src\TechDiscModGui compile theirs, so this is the code the game runs
+    rather than a copy of it. The launch override a throw arms is a dictionary here: TechDiscThrowState
     decides the mapping and hands the values to whoever supplies the writer - in the game
     that writer is LaunchOverride, which is why LaunchOverride is compiled in too: the two
     rules that say whether the mod touches a throw at all (the throw source, and a putt swing
@@ -20,6 +20,12 @@
     vector the disc flies with and the vector the 0-degree line on the screen is drawn along,
     and it is doubles with no Unity types in it, so the angle the line claims can be checked
     without a screen.
+
+    ArmStyleRule is compiled in for the same reason a third time: it is the game's InputStyle
+    table stated as integers, which is what lets the forehand/backhand switch - the one thing
+    in the mod that reaches into the game's own stance - be checked for its map of stances
+    without the game running. ThrowStyle.cs, which calls the game, is not compiled here: it is
+    the part only a run can reach.
 
     Build:  dotnet build -c Release src\TechDiscPanelCheck
     Run:    tools\panel-test.cmd      (== N passed, M failed ==, exit 1 on any failure)
@@ -50,6 +56,7 @@
     <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscThrowState.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\LaunchOverride.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\AngleProjection.cs" />
+    <Compile Include="..\TechDiscInput.Il2Cpp\ArmStyleRule.cs" />
   </ItemGroup>
 
 </Project>

@@ -73,6 +73,22 @@ with the launch angle among them.
 
 ![In game: the box on the left says TECH DISC and lists the throw's numbers](img/screenshots_a.png)
 
+### Forehand and backhand
+
+Your throw says which arm made it, and the game lines you up with one arm at a time — `F` is its
+own switch between them. When your throw was made with the arm you are **not** lined up in, the
+mod moves you before the disc is released, using the game's own switch rather than writing a flag
+onto the disc, so the stance, the animation and the spin direction follow the arm and not only the
+numbers. The box's status line says which arm you stand in — `arm backhand`, `arm forehand` — and
+it moves when you press `F` yourself, because the word is the game's stance.
+
+It only moves between stances that have both arms: standing, runup and kneeling. A putt swing and
+the sideways stances are left exactly as the game has them, and a throw that names no arm — a
+putt, a tomahawk — changes nothing. `TechDisc.AutoSwitchArm` is the switch, on by default; with it
+off the mod still reports the arm your throw was made with and `F` is the only thing that switches
+it. A switch costs the game's next swing its power for a moment, so the release waits that moment
+out instead of throwing a weak disc.
+
 ### Stepping to the side
 
 A Tech Disc throw arrives over the network while nobody is at the keyboard, so a position you
@@ -131,6 +147,7 @@ installed it and online modes work again.
 | no green `TECH DISC` box on the left | the mod is not loaded; the panel says "NOT INSTALLED" |
 | box says `not armed — …` | a throw arrived and was not put on a disc, with the reason |
 | arrow keys turn nothing | a menu, a transition screen or the action wheel has the screen, as they do the mouse's aim; or the aim already sits at the limit this tee pad allows |
+| the disc fades the other way from your throw | check the box's `arm` word: a forehand throw only moves your stance if the stance you are in has a forehand version, and `TechDisc.AutoSwitchArm` off leaves the switch to `F` |
 | game starts with the modification dialog | normal; press Enter |
 | panel shows a key with an expiry in the past | paste a new Play token |
 | the disc flies nothing like your throw | check the box's numbers; the nose angle's sign has its own checkbox |

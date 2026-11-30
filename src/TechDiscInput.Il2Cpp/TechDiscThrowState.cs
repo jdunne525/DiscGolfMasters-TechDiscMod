@@ -86,6 +86,11 @@ namespace TechDiscInput
         internal static string WhyNotWritten;
         /// primaryType / secondaryType, e.g. "RHBH / Hyzer".
         internal static string ThrowType;
+        /// Which arm the throw this state holds was thrown with - true forehand, false
+        /// backhand, null when its record named none. It is what ThrowStyle is asked to line
+        /// the game up for, and it is the throw's own arm, not the game's stance: the stance
+        /// is ThrowStyle.ArmWord, which is where a switch shows up.
+        internal static bool? Forehand;
         /// Whether the throw the Tech Disc reported is a putt. A putt swing takes a putt's
         /// numbers and refuses a drive's, and this is what tells the two apart at the release.
         internal static bool IsPutt;
@@ -120,6 +125,7 @@ namespace TechDiscInput
             WobbleDeg = t.WobbleDeg;
             Disc = disc;
             ThrowType = TypeOf(t);
+            Forehand = t.Forehand;
             IsPutt = string.Equals(t.PrimaryType, "putt", StringComparison.OrdinalIgnoreCase);
 
             Inputs.Add(new Input
@@ -294,6 +300,7 @@ namespace TechDiscInput
             WrittenToDisc = false;
             WhyNotWritten = null;
             ThrowType = null;
+            Forehand = null;
             IsPutt = false;
             Disc = null;
             WobbleDeg = null;
@@ -311,6 +318,16 @@ namespace TechDiscInput
         {
             if (string.IsNullOrEmpty(t.PrimaryType)) return null;
             return string.IsNullOrEmpty(t.SecondaryType) ? t.PrimaryType : t.PrimaryType + " / " + t.SecondaryType;
+        }
+
+        /// <summary>
+        /// "forehand" or "backhand" for the throw this state holds, null when its record named
+        /// no arm. It names the arm the throw was made WITH; the arm the game is lined up in is
+        /// ThrowStyle.ArmWord, and the two differ exactly while a switch is owed.
+        /// </summary>
+        internal static string ArmWord()
+        {
+            return Forehand.HasValue ? ArmStyleRule.ArmWord(Forehand.Value) : null;
         }
 
         /// <summary>

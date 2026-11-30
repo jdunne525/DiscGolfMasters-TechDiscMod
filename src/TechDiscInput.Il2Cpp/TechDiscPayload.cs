@@ -3,7 +3,11 @@
 //
 // The four numbers the throw interface needs are speedMph, spinRpm, hyzerAngle and
 // launchAngle; noseAngle and wobble come with them, and releaseState carries the
-// instantaneous measured pose. Both this file and MiniJson.cs are compiled into the
+// instantaneous measured pose. The record also says which ARM it was thrown with, read
+// out of primaryType - forehand or backhand - because the game lines a player up with one
+// arm at a time and a throw made with the other one is not the throw the disc is about to
+// leave with. It is read from the classification the API stores rather than from the spin's
+// sign: see Forehand. Both this file and MiniJson.cs are compiled into the
 // plugin and into the standalone reader, so what the tests parse is what the game parses.
 //
 // The low-speed rule is the API's, not ours: a throw under 10 mph arrives with speed and
@@ -40,6 +44,22 @@ namespace TechDiscInput
         public string PrimaryType;
         public string SecondaryType;
         public string Handedness;
+        /// <summary>
+        /// Which arm the throw was thrown with: true forehand, false backhand, null when the
+        /// record names no arm. Read from `primaryType` alone.
+        ///
+        /// The spin's sign is deliberately not used, even though the schema documents
+        /// `spinRpm` as signed: the account's own throw `1795136250` - `primaryType RHBH`, a
+        /// right-hand BACKHAND drive - came back with `spinRpm 972.1`, positive, while the
+        /// documentation's own example shows `-1071.56` for an RHBH throw. A sign that
+        /// disagrees with the record's own classification in the first record looked at is
+        /// not a signal to switch a player's stance on, so the type string decides and the
+        /// sign decides nothing.
+        ///
+        /// `secondaryType` is not read either: it carries the disc's angle ("Hyzer",
+        /// "Hyzer flip"), not the arm.
+        /// </summary>
+        public bool? Forehand;
         public string Client;
         public string DeviceUid;
         public string DeviceSoftware;
@@ -74,6 +94,7 @@ namespace TechDiscInput
             t.PrimaryType = MiniJson.Text(o, "primaryType");
             t.SecondaryType = MiniJson.Text(o, "secondaryType");
             t.Handedness = MiniJson.Text(o, "handedness");
+            t.Forehand = ArmOf(t.PrimaryType);
             t.Client = MiniJson.Text(o, "client");
             t.DeviceUid = MiniJson.Text(o, "deviceUid");
             t.DeviceSoftware = MiniJson.Text(o, "deviceSoftware");
@@ -81,6 +102,29 @@ namespace TechDiscInput
             t.Hidden = MiniJson.Text(o, "hidden");
             t.Tags = MiniJson.TextList(o, "tags");
             return t;
+        }
+
+        /// <summary>
+        /// The arm out of the API's primary throw classification. It is a free-form string -
+        /// the schema documents it as "Primary throw classification" with no enum - so the
+        /// arm is read from the words in it rather than from a fixed list:
+        /// `RHBH`/`LHBH` are backhand, `RHFH`/`LHFH` and anything naming a forehand or a
+        /// sidearm are forehand, and everything else - `putt`, a tomahawk, a type this
+        /// reader has not seen - names no arm and answers null, which leaves the game's own
+        /// stance untouched rather than guessing one.
+        ///
+        /// The two-letter forms are what the API's own example sends (`RHBH`) and what the
+        /// local stub of it sends for a sidearm (`RHFH`). `FH` and `BH` are checked as
+        /// substrings so a `RIGHT-forehand`-style string reads the same way, and a putt
+        /// carries neither.
+        /// </summary>
+        public static bool? ArmOf(string primaryType)
+        {
+            if (string.IsNullOrEmpty(primaryType)) return null;
+            var s = primaryType.Trim().ToUpperInvariant();
+            if (s.Contains("FOREHAND") || s.Contains("SIDEARM") || s.Contains("FH")) return true;
+            if (s.Contains("BACKHAND") || s.Contains("BH")) return false;
+            return null;
         }
 
         /// <summary>The API's own low-speed rule: a finite speed below 10 mph is an attempt, not a throw.</summary>
@@ -148,6 +192,7 @@ namespace TechDiscInput
             if (!string.IsNullOrEmpty(DiscPresetId)) sb.Append(" disc=").Append(DiscPresetId);
             sb.Append(" flightNumbers=").Append(Numbers(FlightNumbers, "/").TrimEnd('/'));
             if (!string.IsNullOrEmpty(PrimaryType)) sb.Append(" type=").Append(PrimaryType);
+            if (Forehand.HasValue) sb.Append(" arm=").Append(Forehand.Value ? "forehand" : "backhand");
             if (!string.IsNullOrEmpty(WarningStatus)) sb.Append(" warning=").Append(WarningStatus);
             if (!string.IsNullOrEmpty(Hidden) && Hidden != "false") sb.Append(" hidden=").Append(Hidden);
             if (Tags.Count > 0) sb.Append(" tags=").Append(string.Join(",", Tags));

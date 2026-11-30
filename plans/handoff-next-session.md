@@ -924,6 +924,69 @@ Written 2026-11-29 at the end of task `7iD7w0gppMcx`.
   arithmetic (`AngleProjection.TurnDeg`, which wraps at ±180° and keeps an unread aim NaN):
   152 checks, 0 failures.
 
+## Since this file was written: a throw's arm moves the game's forehand/backhand stance
+
+Written 2026-11-29 at the end of task `gJ9kPq7a067U`.
+
+* **What was asked**: switch between forehand and backhand automatically, from how the Tech Disc
+  throw was made, with the game's own method, when the throw is opposite to how the player is
+  lined up.
+* **The game's method is one static field and one call.** `Dgm.InputHandler.CurrentInputStyle` is
+  the stance, `InputHandler.SetInputStyle(style, snap)` is what the game's own `F` key
+  (`ForhandToggle`) goes through, and the style decides which `PlayerThrow` asset the disc is built
+  from (`PlayerBehaviour.GetActiveThrowType` among `standstillThrow`, `standstillForehandThrow`,
+  `runupThrow`, `runupForehandThrow`, `kneeBackhandThrow`, `kneeForehandThrow`). So the mod asks
+  for the style and the arm comes with it: `Throw.forehand` is not written and the swing is not
+  faked.
+* **The arm is read from `primaryType`, never from the spin's sign** — `ThrowRecord.Forehand`,
+  `ThrowRecord.ArmOf`: `RHBH`/`LHBH` backhand, `RHFH`/`LHFH`/forehand/sidearm forehand, `putt` or
+  an unknown type no arm. The sign was ruled out on evidence: the account's own throw `1795136250`
+  is `RHBH` with `spinRpm +972.1` while the API docs' RHBH example is `-1071.56`. `secondaryType`
+  is the disc's angle, not the arm, and is not read. The summary line now carries `arm=forehand` /
+  `arm=backhand`.
+* **`ArmStyleRule` is the build's `InputStyle` table as integers**: standstill 0/1, runup 2/3 and
+  knee 13/14 are the stances with two arms; putting 4-6, sidestep 7-12 and knee putts 15/16 have no
+  twin, so the switch leaves them alone (`Twin` answers -1, `HasTwoArms` false). It is compiled
+  into `src\TechDiscPanelCheck` — the one part of this feature that can be checked without the
+  game — and `tools\panel-test.cmd` is **196 checks, 0 failures**. `ThrowStyle.cs` calls the game
+  and is deliberately not compiled there.
+* **`ThrowStyle` is the ask, and it is asked only when the throw's numbers went onto the disc**
+  (`WrittenToDisc`), so numbers the game will not take never move where the player stands. It waits
+  for `PlayerState.ReadyToThrow` or `RunupOngoing` and says once that it waits; an ask is dropped
+  when the link stops and when a putt took the disc. `TechDisc.AutoSwitchArm` (default on) is the
+  switch, said at Awake in the log.
+* **A switch puts the next swing behind, so the release waits**: the game refuses a power change for
+  a moment after a style switch (`DoPreventPowerChangeDueToRecentInputStyleSwitch`), so
+  `ScriptedThrow` holds the swing and fires it when the game stops refusing, capped at
+  `ThrowStyle.SettleCapSec` (1.2 s) and then `StopSettling()`, so a later swing is not held behind
+  the same switch twice. The four "cannot release" reasons are now `WhyNotReleasable()`, asked again
+  before a held swing fires.
+* **Measured on the shipped build, Canon Park 1** (`_sandbox\run-arm.sh`, `_sandbox\run-arm2.sh`,
+  scratch; the stub's `--forehand` and `--inject-second-after`, AutoThrow and AutoSwitchArm on, the
+  modification dialog dismissed with an injected Enter, the menu walked with the plugin's UI
+  driver):
+  - `type=RHFH arm=forehand` while lined up backhand → `was thrown forehand and the player was
+    lined up in Standstill_backhand: the game's own style switch moved it to Standstill_forehand -
+    the same switch the F key makes`, `… will not take a power change yet, so the swing waits for
+    that to settle`, `hyzer->-10.0 (forehand, negated)`, `launch: … forehand=True`,
+    `throw landed: 45.2 m (148.2 ft) … penalized=False`, `drift: 38.7 ft right of the aim line,
+    143.0 ft along it` — the same side as the hand-thrown forehand's 36.9 ft right.
+  - `type=RHBH arm=backhand` after an injected `f` had put the player forehand → `was thrown
+    backhand and the player was lined up in Standstill_forehand: the game's own style switch moved
+    it to Standstill_backhand`, `launch: … hyzer=10.0 … forehand=False` — no negation.
+  - the arm already right → `… which is that arm - nothing to switch`, released as thrown.
+  - no hole loaded → `… the player is nowhere, so the stance is not moved yet - it moves as soon as
+    a throw can be made from it`, nothing moved.
+* **The game re-lines the player up between lies**: after the forehand disc flew, the next lie came
+  back in `Standstill_backhand`, so the second throw needed no switch. A stance the mod moved is
+  the game's own stance, and the game is free to change it afterwards.
+* **On the box** the stance word sits on the status line — `arm backhand`, `arm forehand` — because
+  the stance is the game's state, not a number Tech Disc reported; `StatusMaxChars` 58 keeps the
+  line in the box's 410 px and the link's words give way to it. Read off the screen: `arm backhand`
+  at the tee, `arm forehand` after `f`, `arm backhand` after the throw that moved it back.
+* **Checked without the game as well**: `tools\techdisc-reader-test.sh` 32 passed, 0 failed; the
+  control panel's `--selftest` 109 passed, 0 failed; the plugin builds with 0 warnings, 0 errors.
+
 ## Prompt for the next session
 
 ```

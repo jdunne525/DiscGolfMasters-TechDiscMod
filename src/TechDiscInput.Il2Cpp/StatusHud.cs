@@ -285,9 +285,42 @@ namespace TechDiscInput
         private static Color TitleColor() => new Color(0.2f, 1f, 0.45f);
 
         /// <summary>
-        /// The one line of connection and state: what the link is doing, said briefly.
+        /// The one line of connection and state: what the link is doing, and the arm the game
+        /// is lined up to throw with.
+        ///
+        /// The arm is the game's own stance - `Dgm.InputHandler.CurrentInputStyle`, read
+        /// through ArmStyleRule - so the word changing IS the switch, whether this mod made it
+        /// for a Tech Disc throw or the person made it with the game's own F key. It is said on
+        /// this line rather than in the throw block because it is a state of the game and not a
+        /// number Tech Disc reported, and the block is the throw's six lines of numbers.
+        ///
+        /// The link's words give way to the arm when the two together are wider than the box -
+        /// `Text` clips to its rect rather than growing - because the arm is what a forehand
+        /// throw is looked for on the screen.
         /// </summary>
-        private static string Status() => TechDiscLink.HudStatus();
+        private static string Status()
+        {
+            var link = TechDiscLink.HudStatus();
+            var arm = ThrowStyle.ArmWord();
+            if (arm == null) return link;
+            var tail = "  arm " + arm;
+            if (link.Length + tail.Length > StatusMaxChars)
+                link = Short(link, Math.Max(0, StatusMaxChars - tail.Length));
+            return link + tail;
+        }
+
+        /// <summary>What the status line holds: ~58 characters, which is the box's 410 px at
+        /// the status font's 14 px (this build's font is about half an em wide per character,
+        /// so 7 px at 14 px and ~10 px at the body font's 20 px, where the same arithmetic gives
+        /// the 41 characters the throw block is kept under).</summary>
+        private const int StatusMaxChars = 58;
+
+        /// <summary>Cut a line to what fits, the way the link cuts its own error words.</summary>
+        private static string Short(string s, int max)
+        {
+            if (string.IsNullOrEmpty(s) || s.Length <= max) return s;
+            return max <= 1 ? "" : s.Substring(0, max - 1) + "~";
+        }
 
         /// <summary>
         /// The one line that offers an action rather than a reading: the keys of both controls

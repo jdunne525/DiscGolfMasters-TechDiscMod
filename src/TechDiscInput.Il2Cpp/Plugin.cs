@@ -87,6 +87,17 @@
 // degrees the crosshairs are offset from - so what angle the disc will leave at, and how far
 // that is from level, are visible in play.
 //
+// A throw says which ARM it was made with, in its primary type (RHBH, RHFH), and the game
+// lines a player up with one arm at a time: `Dgm.InputHandler.CurrentInputStyle`. A throw
+// made with the arm the player is not lined up in asks the game to move to the other one,
+// before the disc is released, and it asks with the game's own switch - `ThrowStyle` calls
+// `InputHandler.SetInputStyle`, the same call the game's F key makes - so the stance, the
+// animation and the spin direction follow the arm instead of a flag being written onto the
+// disc. `TechDisc.AutoSwitchArm` is that switch; the arm the game stands in is on the panel's
+// status line. A stance with only one arm - a putt swing, a sidestep - is left exactly as the
+// game has it, and the swing a switch just put behind waits for the game to take a power
+// change again before it fires.
+//
 // The launch angle is added to the game's, not swapped for it: Launch.LaunchAngleMode =
 // Add puts the game's aim angle and the Tech Disc's launchAngle together, and the game's
 // own hole tilt (PlayerDrive.launchAngleModifier, about 5 degrees on Canon Park 1) is
@@ -172,6 +183,7 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> _techLogThrows;
         internal static ConfigEntry<string> _techThrowLog;
         internal static ConfigEntry<bool> _techAutoThrow;
+        internal static ConfigEntry<bool> _techAutoArm;
 
         // The side step: Z and X move the player sideways off the line they are throwing
         // along, one press one step, gradually, and the player stays where the step landed.
@@ -244,6 +256,8 @@ namespace TechDiscInput
                 "Write a received throw's numbers onto the launch override, switching Launch.Enabled on to use them. On by default: with the link on, that is what makes a Tech Disc throw fly as it was thrown. Turn it off to watch the numbers arrive without the game changing.");
             _techAutoThrow = Config.Bind("TechDisc", "AutoThrow", true,
                 "Release the disc in the game when a throw arrives from TechDisc: you throw the Tech Disc, the game throws the disc. Off = the numbers come from TechDisc but you release with the game's own controls. Only a throw inside the recent window releases, and only when the game is ready to throw.");
+            _techAutoArm = Config.Bind("TechDisc", "AutoSwitchArm", true,
+                "Switch the game's throwing style to the arm a Tech Disc throw was made with, before the disc is released. A throw says its arm in its primary type (RHBH backhand, RHFH forehand); if the game is lined up with the other arm, the mod moves it with the game's own switch - the one the F key uses - so the stance, the animation and the spin follow. Off leaves the stance alone: the throw's arm is still reported, and the game's F key is the only thing that switches it.");
             _sideStep = Config.Bind("Controls", "SideStep", true,
                 "Let Z and X step the player left or right of the aim they are holding: one press is one step, the step is taken over Controls.SideStepSeconds rather than as a jump, and the player is held there until the game moves them to its own lie. Off makes those keys do nothing, takes the hold away, and leaves the game's own lean-out controls the only ones.");
             _sideStepM = Config.Bind("Controls", "SideStepDistanceM", 1f,
@@ -299,6 +313,7 @@ namespace TechDiscInput
             TechDiscLink.ThrowLogFile = _techThrowLog;
             TechDiscLink.AutoThrow = _techAutoThrow;
             TechDiscLink.LaunchMode = _launchMode;
+            ThrowStyle.Enabled = _techAutoArm;
 
             StatusHud.LaunchOn = _tuneOn;
             StatusHud.ShowHud = _showHud;
@@ -309,6 +324,13 @@ namespace TechDiscInput
             AngleLines.ShowLines = _showAngleLines;
 
             Log.LogInfo($"{PluginName} v{PluginVersion} awake (IL2CPP build, BepInEx 6)");
+            // Whether a throw made with the other arm moves the game's stance: said at Awake,
+            // because a forehand throw that flies backhand looks like a bad throw rather than
+            // like a switch that is off.
+            Log.LogInfo("forehand switching " +
+                        (_techAutoArm != null && _techAutoArm.Value
+                            ? "on: a Tech Disc throw made with the other arm moves the game's throwing style before the disc is released (TechDisc.AutoSwitchArm)"
+                            : "off: TechDisc.AutoSwitchArm is false, so the game keeps its stance and the F key is the only switch"));
 
             var harmony = new Harmony(PluginGuid);
             // Patch each method by hand rather than PatchAll: a patch that does not bind
@@ -611,9 +633,13 @@ namespace TechDiscInput
                     if (LaunchOverride.Armed)
                     {
                         Log.LogInfo($"putt: the game's own putt throws - the numbers from techdisc throw " +
-                                    $"{LaunchOverride.ThrowId ?? "?"} were dropped, nothing was written");
+                                    $"{LaunchOverride.ThrowId ?? "?"} were dropped, nothing was written, " +
+                                    "and the stance that throw asked for with them");
                         LaunchOverride.Clear();
                         TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenPutt);
+                        // A drive that asked for the other arm and then lost its numbers to a
+                        // putt must not have its stance move owed to a later disc.
+                        ThrowStyle.Forget();
                     }
                     return;
                 }
@@ -874,6 +900,13 @@ namespace TechDiscInput
             // arrives over the network can release the disc the same way a key does.
             internal static ScriptedThrow Current;
 
+            // A release the game's style switch put behind. The game refuses a power change
+            // for a moment after a style switch (DoPreventPowerChangeDueToRecentInputStyleSwitch),
+            // so a swing fired straight into a switch comes out with no power behind it; the
+            // release waits for that moment to pass rather than throw a weak disc.
+            private string _switchRelease;
+            private float _switchReleaseAt;
+
             // Il2CppInterop calls this constructor when IL2CPP instantiates the type.
             public ScriptedThrow(IntPtr ptr) : base(ptr) { Current = this; }
 
@@ -882,37 +915,57 @@ namespace TechDiscInput
             /// hole and ready to throw, and only when no disc is already in flight: a throw
             /// that lands while the player is between lies must not fire into a menu or
             /// into a flight that is already going.
+            ///
+            /// A stance the mod just moved to the throw's arm puts the swing behind: the game
+            /// will not take a power change for a moment after its own style switch, so the
+            /// release is held until it stops refusing (ThrowStyle.SettleCapSec at most) and
+            /// then fires anyway. A switch that cost the throw its power is worse than a
+            /// switch that waited, and a throw nobody released is a throw lost.
             /// </summary>
             internal static void ReleaseForTechDiscThrow(string throwId)
             {
                 var s = Current;
                 if (s == null) { Log.LogWarning("techdisc: no frame loop component, so the throw could not be released"); return; }
+                var why = WhyNotReleasable();
+                if (why != null)
+                {
+                    Log.LogInfo($"techdisc throw {throwId}: {why}, so nothing was released");
+                    return;
+                }
+                if (ThrowStyle.Settling())
+                {
+                    s._switchRelease = throwId;
+                    s._switchReleaseAt = Time.unscaledTime;
+                    Log.LogInfo($"techdisc throw {throwId}: the game's throwing style was switched for this throw " +
+                                "and it will not take a power change yet, so the swing waits for that to settle");
+                    return;
+                }
+                s.FireRelease(throwId);
+            }
+
+            /// <summary>Why a Tech Disc throw cannot release the disc this moment, in the few
+            /// clauses the log line has room for, or null when it can.</summary>
+            private static string WhyNotReleasable()
+            {
+                var s = Current;
                 var player = UnityEngine.Object.FindAnyObjectByType<PlayerBehaviour>();
-                if (player == null)
-                {
-                    Log.LogInfo($"techdisc throw {throwId}: no PlayerBehaviour in the scene, so nothing was released (the numbers are armed for the next throw)");
-                    return;
-                }
+                if (player == null) return "no PlayerBehaviour in the scene (the numbers are armed for the next throw)";
                 if (player.playerState != PlayerState.ReadyToThrow && player.playerState != PlayerState.RunupOngoing)
-                {
-                    Log.LogInfo($"techdisc throw {throwId}: the player is {player.playerState}, not ready to throw, so nothing was released");
-                    return;
-                }
+                    return $"the player is {player.playerState}, not ready to throw";
                 var disc = UnityEngine.Object.FindAnyObjectByType<DiscBehaviour>();
-                if (disc != null && disc.IsThrown)
-                {
-                    Log.LogInfo($"techdisc throw {throwId}: a disc is already in flight, so nothing was released");
-                    return;
-                }
-                if (s._phase != Phase.Idle)
-                {
-                    Log.LogInfo($"techdisc throw {throwId}: a swing is already running, so nothing was released");
-                    return;
-                }
+                if (disc != null && disc.IsThrown) return "a disc is already in flight";
+                if (s == null || s._phase != Phase.Idle) return "a swing is already running";
+                return null;
+            }
+
+            /// <summary>Begin the game's own swing. Everything about the throw after this point
+            /// is the game's: the windup, the flick, the release.</summary>
+            private void FireRelease(string throwId)
+            {
                 Log.LogInfo($"techdisc throw {throwId}: releasing the disc in the game with these numbers");
-                s._phase = Phase.Windup;
-                s._t = 0f;
-                s._samples = 0;
+                _phase = Phase.Windup;
+                _t = 0f;
+                _samples = 0;
             }
 
             private void Update()
@@ -978,6 +1031,25 @@ namespace TechDiscInput
                 // to, for the box and the log. They are read on the game's own mouse-look frame
                 // too, in AimKeys.MouseLookPostfix.
                 AimKeys.Tick(player, Time.deltaTime);
+                // The stance the armed throw wants. This is where a switch that had to wait for
+                // the player to be ready to throw happens, before any swing of this frame - the
+                // person's own or the one a Tech Disc throw asked for.
+                ThrowStyle.Tick(player);
+                // A swing that was held behind the game's style switch. It goes when the game
+                // stops refusing a power change, and when ThrowStyle.SettleCapSec passes it goes
+                // whatever the game says: the throw is the point, the wait is only so the switch
+                // does not cost the throw its power.
+                if (_switchRelease != null &&
+                    (!ThrowStyle.Settling() || Time.unscaledTime - _switchReleaseAt > ThrowStyle.SettleCapSec))
+                {
+                    var id = _switchRelease;
+                    _switchRelease = null;
+                    ThrowStyle.StopSettling();
+                    var blocked = WhyNotReleasable();
+                    if (blocked == null) FireRelease(id);
+                    else Log.LogInfo($"techdisc throw {id}: the swing waited for the style switch and then found " +
+                                     $"{blocked}, so nothing was released");
+                }
 
                 if (_phase != Phase.Idle) Step();
             }

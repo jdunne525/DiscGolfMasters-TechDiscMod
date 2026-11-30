@@ -356,6 +356,13 @@ namespace TechDiscInput
             if (ApplyThrowToLaunch != null && ApplyThrowToLaunch.Value) ApplyToLaunch(t);
             else TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenSwitch);
             _status = $"throw detected ({Host()})";
+            // Which arm this throw was made with, asked before the disc is released. The game
+            // lines a player up with one arm at a time, so a throw made with the other one
+            // asks the game to move to it - its own switch, the F key's. Only a throw whose
+            // numbers went onto the disc asks: numbers the game is not going to take must not
+            // move where the player stands.
+            if (TechDiscThrowState.WrittenToDisc)
+                ThrowStyle.WantArm(TechDiscThrowState.Forehand, t.Id ?? "?", TechDiscThrowState.ThrowType);
             // The shipping path: a throw you made with your Tech Disc while playing releases
             // the disc in the game.
             if (AutoThrow != null && AutoThrow.Value)
@@ -513,6 +520,8 @@ namespace TechDiscInput
             _status = "";
             LaunchOverride.Clear();
             TechDiscThrowState.Clear();
+            // A stance the mod was still owed belongs to a throw that is no longer armed.
+            ThrowStyle.Forget();
             _presets.Clear();
             Log.LogInfo($"techdisc link stopped: {why}");
         }

@@ -62,8 +62,19 @@ panel is what the installer is for".
 4. **A screenshot for the README's in-game line.** `img/screenshots_a.png` is the player's image and
    shows the box as an older build drew it. If it should show the current box — with the side step's
    keys on its last line — re-shoot it from a run of `_sandbox\run-mode.sh`.
-5. **`_sandbox\fakegame`, `_sandbox\fakegame2`, `_sandbox\installer-payload` and
-   `_sandbox\innosetup` are scratch** (gitignored). Nothing depends on them; delete at will.
+5. **`_sandbox\fakegame`, `_sandbox\fakegame2`, `_sandbox\installer-payload`,
+   `_sandbox\innosetup` and `_sandbox\game-full`'s own BepInEx folder are scratch** (gitignored).
+   Nothing depends on them; delete at will.
    `_sandbox\innosetup` is a per-user Inno Setup install and is what `tools\build-installer.ps1`
-   finds first. `_sandbox\game-full` is the installed copy the tests use;
-   `_sandbox\game-full-doorstop-backup.ini` is the ini it had before the installer's own was written.
+   finds first. `_sandbox\game-full` is the installed copy the tests use — its
+   `doorstop_config.ini` points at the BepInEx inside that folder, so a scratch run has to copy the
+   built dll into `_sandbox\game-full\BepInEx\plugins`, while the real Steam install points at
+   `_sandbox\deploy-il2cpp`; `_sandbox\game-full-doorstop-backup.ini` is the ini it had before the
+   installer's own was written.
+6. **The forehand/backhand switch has only been played standing still.** `ArmStyleRule` gives the
+   runup (2/3) and knee (13/14) stances twins and `tools\panel-test.cmd` checks them, but no run has
+   thrown from either, and the "style has no other arm to switch to" line — a putt swing, a
+   sidestep — has been reached only in the check, never in the game. Both are one run away: a hole
+   where the game puts you in a runup, and a putt swing with a drive's numbers armed.
+   See [handoff-next-session.md](handoff-next-session.md), "a throw's arm moves the game's
+   forehand/backhand stance".

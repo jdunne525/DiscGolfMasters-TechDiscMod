@@ -21,7 +21,7 @@ hold are still written down in one place.
 |---|---|
 | `plans/techdisc-input-feasibility.md` | The findings: Steam/store evidence, engine + scripting backend, the throw input pipeline, three mod routes, risks, staged plan |
 | `plans/techdisc-api-v2.md` | The TechDisc V2 API as it is published: the four release numbers, the server-time cursor rules that say a throw is new, low-speed attempts, rate limits, and where the play token is kept |
-| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the box on the left edge that says what the link is doing, lists that throw's numbers at 20 px — the launch angle with the aim it is added to — and puts `arrows aim  z left  x right  backspace = the lie` under them, and `AngleLines`, the dash at the crosshairs that marks 0 degrees and the dash at the angle the disc leaves at, both only while a shot is being lined up, and `SideStep`, the tap-based side step: `Z`/`X` walk you one step left or right of the aim and leave you there to throw from, and `AimKeys`, the arrow keys that steer that aim the way the mouse does - `Up`/`Down` raise or lower the launch angle, `Left`/`Right` turn it sideways, all of it through the game's own `InputHandler.onLeftStickInputChanged` so the game's rate, its +-30 degree cap and its tee-pad limit are the ones that apply |
+| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the box on the left edge that says what the link is doing, lists that throw's numbers at 20 px — the launch angle with the aim it is added to — and puts `arrows aim  z left  x right  backspace = the lie` under them, and `AngleLines`, the dash at the crosshairs that marks 0 degrees and the dash at the angle the disc leaves at, both only while a shot is being lined up, and `SideStep`, the tap-based side step: `Z`/`X` walk you one step left or right of the aim and leave you there to throw from, and `AimKeys`, the arrow keys that steer that aim the way the mouse does - `Up`/`Down` raise or lower the launch angle, `Left`/`Right` turn it sideways, all of it through the game's own `InputHandler.onLeftStickInputChanged` so the game's rate, its +-30 degree cap and its tee-pad limit are the ones that apply, and `ThrowStyle` with `ArmStyleRule`, which moves the game's own forehand/backhand stance (`InputHandler.CurrentInputStyle`, switched with `InputHandler.SetInputStyle` - the game's `F` key call) when a Tech Disc throw was made with the arm the player is not lined up in |
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id, and the documented new-throw wait loop. It compiles the plugin's `MiniJson.cs`, `ServerClock.cs`, `TechDiscTokenStore.cs` and `TechDiscPayload.cs`, so what it tests is what the game runs |
 | `tools/mod.ps1`, `tools/mod.cmd` | Put the mod in and say what is where: `install`, `uninstall`, `play-normal`, `status`. There is no on and no off, so `enable` and `disable` are accepted only to say so - `enable` installs, `disable` points at `uninstall` and `play-normal`. There is no throw-source action either: the Tech Disc throws whenever the plugin loads. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
 | `src/TechDiscModGui/`, `tools/mod-gui.cmd` | The same things in a window instead of a prompt: one `Install` button, `Uninstall`, `Rebuild plugin`, `Refresh`, starting the game, what the mod does in game, the API key, the log. The readme calls it "The control panel". It runs the repo's `tools\*.ps1` rather than re-implementing them, and it reads and writes the play token through `TechDiscTokenStore` - the plugin's own file, compiled in here as `src/TechDiscReader` compiles it |
@@ -33,8 +33,8 @@ hold are still written down in one place.
 | `tools/build-installer.ps1`, `tools/build-installer.cmd` | Stage the payload (loader, BepInEx, dotnet, plugin, config with the launch override off, panel publish, tools), refuse to compile when a staged file is missing, read the version from the plugin project and compile the setup program with ISCC |
 | `tools/techdisc-token.ps1`, `tools/techdisc-token.cmd` | Where the play token lives, when it expires, and how to change it (the token is never printed) |
 | `tools/reader.cmd` | The command-line reader without needing to type the `dotnet run` line |
-| `tools/techdisc-stub.py`, `tools/techdisc-reader-test.sh` | A local stand-in for the API's contract, and the checks that run the reader against it — the cursor rules, the low-speed rule, the skew rule, and the replay of a throw captured from the real API with `--raw-out` |
-| `src/TechDiscPanelCheck/`, `tools/panel-test.cmd` | The on-screen throw stats checked without the game: the mapping from a Tech Disc value to a game value, and the lines the panel prints. Compiles the plugin's own files, as the reader and the control panel do |
+| `tools/techdisc-stub.py`, `tools/techdisc-reader-test.sh` | A local stand-in for the API's contract, and the checks that run the reader against it — the cursor rules, the low-speed rule, the skew rule, and the replay of a throw captured from the real API with `--raw-out`. `--forehand` says its injected drive as a sidearm throw and `--inject-second-after` sends a second throw with the other arm, which is how a game run measures the stance switch in both directions |
+| `src/TechDiscPanelCheck/`, `tools/panel-test.cmd` | The on-screen throw stats checked without the game: the mapping from a Tech Disc value to a game value, the lines the panel prints, and the forehand/backhand stance table the switch reads. Compiles the plugin's own files, as the reader and the control panel do |
 | `_sandbox/` | Local scratch: copies of the installs + the deploy folders and logs (not in git) |
 
 ## Installed means loaded — there is no switch
@@ -633,6 +633,84 @@ The box says it too. `LaunchTuner` reports the disc's number back to the state
 (`TechDiscThrowState.RecordReleaseValue`), so after a forehand throw the throw's block reads
 `hyzer +10.0° -> -10.0°`: what Tech Disc reported, then what the disc took, the same arrow the
 nose and spin lines use for their sign switches.
+
+## The arm a throw was made with: the game's own forehand/backhand stance is moved before the disc is released
+
+**A Tech Disc throw says which arm made it, and the game lines a player up with one arm at a
+time.** `Dgm.InputHandler.CurrentInputStyle` is that stance and `InputHandler.SetInputStyle(style,
+snap)` is how it changes - the same call the game's own `F` key (`ForhandToggle`) makes. The style
+is not a label: `PlayerBehaviour.GetActiveThrowType` picks the `PlayerThrow` asset the disc is
+built from out of `standstillThrow`, `standstillForehandThrow`, `runupThrow`, `runupForehandThrow`,
+`kneeBackhandThrow` and `kneeForehandThrow`, so the stance carries the animation, the release point
+and the spin direction. A throw made with the arm the player is not lined up in therefore has to
+move the stance before the disc leaves, and it is moved by asking the game for its own switch.
+Nothing writes `Throw.forehand` and nothing fakes a swing: those would give a disc the arm's
+numbers without the arm's flight.
+
+**The arm comes from the throw record's `primaryType`, not from the spin's sign.**
+`ThrowRecord.Forehand` / `ThrowRecord.ArmOf` read it: `RHBH` and `LHBH` are backhand, `RHFH`,
+`LHFH` and anything naming a forehand or a sidearm are forehand, and everything else - `putt`, a
+tomahawk, a classification this reader has not seen - names no arm and answers `null`, which asks
+nothing. `spinRpm` is documented as signed and was still refused: the account's own throw
+`1795136250` is `RHBH` with `spinRpm +972.1` while the documentation's RHBH example is `-1071.56`,
+and a sign that disagrees with the record's own classification in the first record looked at is
+not something to move a player's stance on. `secondaryType` carries the disc's angle ("Hyzer",
+"Hyzer flip"), not the arm, so it is not read either. The summary line gained `arm=forehand` /
+`arm=backhand` next to `type=`.
+
+**`ArmStyleRule` is the game's `InputStyle` enum stated as integers**, because the enum is the
+game's and only a dump of this build says its numbers: standstill 0 and 1, runup 2 and 3, knee 13
+and 14 are the three stances with both arms. The putting styles 4-6, the sidestep styles 7-12 and
+the knee putts 15-16 are swings of their own - `Sidestep_forehandRight` names an arm but has no
+backhand twin - so `HasTwoArms` answers false for them, `Twin` answers -1, and the switch leaves
+them exactly as the game has them rather than guessing a stance. `Twin` returns the style
+unchanged when it already is the wanted arm, because standing in it is not a switch. The table is
+compiled into `src\TechDiscPanelCheck` and `tools\panel-test.cmd` checks it - the map, the names,
+the one-arm styles, and that no switch ever jumps a stance - which is the only way it can be
+checked at all. `ThrowStyle.cs`, which calls the game, is not compiled there.
+
+**`ThrowStyle` is the ask**, and it is asked only when the throw's numbers went onto the disc
+(`TechDiscThrowState.WrittenToDisc`): numbers the game is not going to take must not move where
+the player stands. It tries at once, and when the player cannot throw it waits in `Tick` for
+`PlayerState.ReadyToThrow` or `PlayerState.RunupOngoing`, saying once that it waits rather than
+once a frame. An ask is dropped when the link's state is dropped, and when a putt took the disc -
+a drive that asked for the other arm and lost its numbers to a putt must not have its stance move
+owed to a later disc. `TechDisc.AutoSwitchArm` (on by default) is the switch: off, the throw's arm
+is still reported in the log and on the box and `F` is the only thing that moves the stance.
+
+**A switch puts the next swing behind, so the release waits for the game.** Right after a style
+switch the game refuses a power change (`DoPreventPowerChangeDueToRecentInputStyleSwitch`), so a
+swing fired into a switch comes out with nothing behind it. `ScriptedThrow.ReleaseForTechDiscThrow`
+holds that swing and `Update` fires it when the game stops refusing, with `ThrowStyle.SettleCapSec`
+(1.2 s) as the cap - a throw nobody released is a throw lost, so the cap is the out, and
+`ThrowStyle.StopSettling()` is called as it goes so a later swing is not held behind the same
+switch twice. The four reasons a throw cannot release were folded into `WhyNotReleasable()`, which
+the held swing asks again before it fires.
+
+Measured on the shipped build, Canon Park 1, `_sandbox\run-arm.sh` and `_sandbox\run-arm2.sh`
+(scratch): the stub's `--forehand` says the same measured drive as `RHFH`, `--inject-second-after`
+sends a second throw with the other arm, `TechDisc.AutoThrow` and `TechDisc.AutoSwitchArm` are on,
+the EA build's modification dialog is dismissed with an injected Enter and the menu is walked with
+the plugin's own UI driver.
+
+| the stance, the throw | what the switch said | what the disc took |
+|---|---|---|
+| lined up backhand, `type=RHFH arm=forehand` | `was thrown forehand and the player was lined up in Standstill_backhand: the game's own style switch moved it to Standstill_forehand - the same switch the F key makes`, then `it will not take a power change yet, so the swing waits for that to settle` | `hyzer->-10.0 (forehand, negated)`, `launch: … hyzer=-10.0 … forehand=True`, `throw landed: 45.2 m (148.2 ft) … penalized=False`, `drift: 38.7 ft right of the aim line, 143.0 ft along it` |
+| lined up forehand by the person's own injected `f`, `type=RHBH arm=backhand` | `was thrown backhand and the player was lined up in Standstill_forehand: the game's own style switch moved it to Standstill_backhand - the same switch the F key makes` | `launch: … hyzer=10.0 … forehand=False` - no negation |
+| the arm already right | `was thrown backhand and the game is lined up in Standstill_backhand, which is that arm - nothing to switch` | released as thrown |
+| no hole loaded | `was thrown forehand and the player is nowhere, so the stance is not moved yet - it moves as soon as a throw can be made from it` | nothing moved, nothing released |
+
+The forehand disc's 38.7 ft of right drift is the same side and near the same size as the hand-
+thrown forehand of the section above (36.9 ft right), so a switched stance flies the way a stance
+the person switched into themselves flies.
+
+**The box says the stance on its status line**, `arm backhand` / `arm forehand` after the link's
+words - `StatusHud.Status` reads `ThrowStyle.ArmWord()`. It is a state of the game rather than a
+number Tech Disc reported, so it is not in the throw's block of numbers, and the word changing is
+the switch whether this mod made it or the person made it with `F`: measured on screen, the line
+read `arm backhand` at the tee, `arm forehand` after an injected `f`, and `arm backhand` again
+after a backhand throw moved it back. `StatusMaxChars` (58, the box's 410 px at the status font's
+14 px) keeps it inside the panel and the link's own words give way to the arm.
 
 ## The launch angle on the aiming view: the 0-degree dash
 

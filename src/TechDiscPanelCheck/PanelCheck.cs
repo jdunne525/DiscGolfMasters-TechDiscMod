@@ -73,6 +73,8 @@ namespace TechDiscPanelCheck
             ValuesTheDiscActuallyTakes(body);
             SignSwitches();
             TheForehandHyzerFlip();
+            TheArmOfAReportedThrow(body);
+            TheStancesAndTheirArms();
             ReplaceLaunchMode();
             TheLaunchLineCarriesTheAim();
             MissingSpinIsNoneNotZero();
@@ -312,6 +314,95 @@ namespace TechDiscPanelCheck
             TechDiscThrowState.RecordReleaseValue("hyzerAngle", -12f);
             Check("and with no throw registered it claims nothing at all",
                   TechDiscThrowState.PanelBlock("4 s", false, false, Aim) == "no throw yet");
+        }
+
+        /// <summary>
+        /// Which arm a reported throw says it was thrown with - the read the game's forehand
+        /// switch runs on. The API's throw classification is a free-form string, so the check
+        /// is that the strings the API and the stub send read as arms, that an angle or a putt
+        /// reads as no arm, and that "no arm" asks for nothing rather than guessing a stance.
+        /// </summary>
+        private static void TheArmOfAReportedThrow(string body)
+        {
+            Check("RHBH is a backhand throw", ThrowRecord.ArmOf("RHBH") == false);
+            Check("LHBH is a backhand throw too", ThrowRecord.ArmOf("LHBH") == false);
+            Check("RHFH is a forehand throw", ThrowRecord.ArmOf("RHFH") == true);
+            Check("LHFH is a forehand throw too", ThrowRecord.ArmOf("LHFH") == true);
+            Check("the word forehand is read however it is written", ThrowRecord.ArmOf("right-forehand") == true);
+            Check("a sidearm is a forehand", ThrowRecord.ArmOf("Sidearm") == true);
+            Check("case and spacing do not matter", ThrowRecord.ArmOf("  rhfh ") == true);
+            Check("a putt names no arm", ThrowRecord.ArmOf("putt") == null);
+            Check("a tomahawk names no arm", ThrowRecord.ArmOf("RHT") == null);
+            Check("an angle is not an arm", ThrowRecord.ArmOf("Hyzer flip") == null);
+            Check("no type names no arm", ThrowRecord.ArmOf("") == null && ThrowRecord.ArmOf(null) == null);
+
+            var t = ThrowRecord.FromJson(body);
+            Check("the record reads the arm out of its own classification", t.Forehand == false);
+            Check("and the throw's log line says which arm it was", Has(t.Summary(), "type=RHBH arm=backhand"));
+            var silent = ThrowRecord.FromJson("{\"id\":\"2\",\"speedMph\":50,\"spinRpm\":-900}");
+            Check("a record that names no arm says no arm rather than a backhand",
+                  silent.Forehand == null && !Has(silent.Summary(), "arm="));
+
+            // The throw state the panel reads, and what the block does NOT say.
+            TechDiscThrowState.Register(ThrowRecord.FromJson(body), "Explorer (Innova Star)");
+            Check("the throw state holds the arm", TechDiscThrowState.Forehand == false);
+            CheckLine("and says it in the word the panel uses", TechDiscThrowState.ArmWord(), "backhand");
+            var fh = ThrowRecord.FromJson("{\"id\":\"3\",\"throwTime\":1763000000000,\"speedMph\":55,\"spinRpm\":-1000," +
+                                          "\"hyzerAngle\":12,\"primaryType\":\"RHFH\"}");
+            TechDiscThrowState.Register(fh, null);
+            TechDiscThrowState.ApplyInputs(fh, false, false, true, false, Writer);
+            Check("a forehand throw's state says forehand",
+                  TechDiscThrowState.Forehand == true && TechDiscThrowState.ArmWord() == "forehand");
+            Check("the arm is not on the throw block, which is the throw's numbers and not the game's stance",
+                  !Has(Block("4 s", false), "forehand"));
+            Check("and the block is still the six lines the panel's rect holds",
+                  Count(Block("4 s", false), "\n") == 5 && MaxLine(Block("4 s", false)) <= PanelLineChars);
+            TechDiscThrowState.Clear();
+            Check("a cleared state holds no arm", TechDiscThrowState.Forehand == null && TechDiscThrowState.ArmWord() == null);
+        }
+
+        /// <summary>
+        /// The game's stances, the arms each one has, and the twin a switch moves to. The
+        /// numbers are the shipped build's InputStyle values; the pairs are the only switches
+        /// there are, and everything else has to answer "none" rather than move a player into
+        /// a stance they did not choose.
+        /// </summary>
+        private static void TheStancesAndTheirArms()
+        {
+            CheckLine("the enum's own name for the backhand standstill", ArmStyleRule.Name(0), "Standstill_backhand");
+            CheckLine("and for the runup forehand", ArmStyleRule.Name(3), "Runup_forehand");
+            CheckLine("and for the knee forehand", ArmStyleRule.Name(14), "Knee_forehand");
+            CheckLine("and for the push putt", ArmStyleRule.Name(4), "Putting_Push");
+            Check("a style this build does not name is said as a number, not invented a name",
+                  Has(ArmStyleRule.Name(99), "style 99") && Has(ArmStyleRule.Name(-1), "style -1"));
+
+            Check("a standstill has both arms", ArmStyleRule.HasTwoArms(0) && ArmStyleRule.HasTwoArms(1));
+            Check("so does a runup", ArmStyleRule.HasTwoArms(2) && ArmStyleRule.HasTwoArms(3));
+            Check("so does a knee", ArmStyleRule.HasTwoArms(13) && ArmStyleRule.HasTwoArms(14));
+            Check("a putt swing has no arm to switch", !ArmStyleRule.HasTwoArms(4) &&
+                  !ArmStyleRule.HasTwoArms(5) && !ArmStyleRule.HasTwoArms(15) && !ArmStyleRule.HasTwoArms(16));
+            Check("a sidestep has none either", !ArmStyleRule.HasTwoArms(7) && !ArmStyleRule.HasTwoArms(8));
+
+            Check("standing backhand, asked forehand: the forehand standstill", ArmStyleRule.Twin(0, true) == 1);
+            Check("standing forehand, asked backhand: the backhand standstill", ArmStyleRule.Twin(1, false) == 0);
+            Check("a runup switches inside the runup", ArmStyleRule.Twin(2, true) == 3 && ArmStyleRule.Twin(3, false) == 2);
+            Check("a knee switches inside the knee", ArmStyleRule.Twin(13, true) == 14 && ArmStyleRule.Twin(14, false) == 13);
+            Check("a stance already the wanted arm is itself, which is not a switch",
+                  ArmStyleRule.Twin(2, false) == 2 && ArmStyleRule.Twin(3, true) == 3 && ArmStyleRule.Twin(14, true) == 14);
+            Check("a stance with no twin is answered with none", ArmStyleRule.Twin(4, true) == -1 &&
+                  ArmStyleRule.Twin(8, false) == -1 && ArmStyleRule.Twin(16, true) == -1 && ArmStyleRule.Twin(-1, true) == -1);
+            Check("a switch never jumps stance", ArmStyleRule.Twin(0, true) != 3 && ArmStyleRule.Twin(2, true) != 1 &&
+                  ArmStyleRule.Twin(13, true) != 1);
+
+            Check("the forehand styles read forehand", ArmStyleRule.ArmOf(1) == true &&
+                  ArmStyleRule.ArmOf(3) == true && ArmStyleRule.ArmOf(14) == true);
+            Check("the backhand styles read backhand", ArmStyleRule.ArmOf(0) == false &&
+                  ArmStyleRule.ArmOf(2) == false && ArmStyleRule.ArmOf(13) == false);
+            Check("the sidestep names the arm its own name gives it", ArmStyleRule.ArmOf(8) == true);
+            Check("a putt swing names none", ArmStyleRule.ArmOf(4) == null && ArmStyleRule.ArmOf(15) == null);
+            Check("an unknown style says nothing rather than backhand", ArmStyleRule.ArmOf(-1) == null);
+            CheckLine("the word for a forehand", ArmStyleRule.ArmWord(true), "forehand");
+            CheckLine("the word for a backhand", ArmStyleRule.ArmWord(false), "backhand");
         }
 
         private static void ReplaceLaunchMode()
