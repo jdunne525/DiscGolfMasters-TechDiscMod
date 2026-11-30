@@ -93,6 +93,15 @@ off the mod still reports the arm your throw was made with and `F` is the only t
 it. A switch costs the game's next swing its power for a moment, so the release waits that moment
 out instead of throwing a weak disc.
 
+The box's status line also says which **hand** the game throws with — `lefty` or `righty`. That is
+your own setting on the game's settings screen, and the mod never changes it on a throw's behalf:
+what it does when it moves under you is the game's business, not a throw's. So a throw made with
+the other hand than the game is in is **reported rather than fixed** — an amber line on the box,
+`lefty throw  game right-handed  Lefty mode on`, and the same thing said in a sentence in the log —
+because that disc flies the way the game throws, not the way you threw. Put Lefty mode where your
+throw was made and the line goes away. The arm switch above still runs in that case, so a
+left-handed forehand still lines you up forehand; the warning says the hand is what is left wrong.
+
 ### Stepping to the side
 
 A Tech Disc throw arrives over the network while nobody is at the keyboard, so a position you
@@ -152,6 +161,7 @@ installed it and online modes work again.
 | box says `not armed — …` | a throw arrived and was not put on a disc, with the reason |
 | arrow keys turn nothing | a menu, a transition screen or the action wheel has the screen, as they do the mouse's aim; or the aim already sits at the limit this tee pad allows |
 | the disc fades the other way from your throw | check the box's `arm` word: a forehand throw only moves your stance if the stance you are in has a forehand version, and `TechDisc.AutoSwitchArm` off leaves the switch to `F` |
+| amber line on the box: `lefty throw …` / `righty throw …` | your throw's hand and the game's Lefty mode are different hands, so the disc flies the game's way; set Lefty mode on the game's settings screen — the mod will not do it for you |
 | game starts with the modification dialog | normal; press Enter |
 | panel shows a key with an expiry in the past | paste a new Play token |
 | the disc flies nothing like your throw | check the box's numbers; the nose angle's sign has its own checkbox |

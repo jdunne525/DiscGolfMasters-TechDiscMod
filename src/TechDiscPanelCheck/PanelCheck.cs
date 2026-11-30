@@ -74,6 +74,10 @@ namespace TechDiscPanelCheck
             SignSwitches();
             TheForehandHyzerFlip();
             TheArmOfAReportedThrow(body);
+            TheHandOfAReportedThrow(body);
+            TheHyzerAngleOverArmsAndHands();
+            TheHandMismatchIsReportedNotFixed();
+            TheStatusLineCarriesArmAndHand();
             TheStancesAndTheirArms();
             ReplaceLaunchMode();
             TheLaunchLineCarriesTheAim();
@@ -263,22 +267,25 @@ namespace TechDiscPanelCheck
         }
 
         /// <summary>
-        /// The forehand rule. The game tilts `Throw.initialHyzerAngle` the same way whichever
-        /// style is throwing and flips only a forehand's spin, so the angle that fades a backhand
-        /// disc left fades a forehand disc the wrong way: a forehand hyzer falls to the right, and
-        /// the angle has to be negated for a positive one to go there. The rule is decided at the
-        /// release - only the disc knows its style - and the number it lands on is reported back to
-        /// the throw state, so the box's arrow is the number the disc took.
+        /// The forehand half of the hyzer rule. The game tilts `Throw.initialHyzerAngle` into the
+        /// disc's local Z and flips only a throw's spin with the arm, so the angle that fades a
+        /// backhand disc left fades a forehand disc the wrong way: a forehand hyzer falls to the
+        /// right, and the angle has to be negated for a positive one to go there. The rule is
+        /// decided at the release - only the disc knows its style - and the number it lands on is
+        /// reported back to the throw state, so the box's arrow is the number the disc took.
+        ///
+        /// The disc's own hand is the other thing the rule keys on, for the same reason and with
+        /// the same one negation: see `TheHyzerAngleOverArmsAndHands`.
         /// </summary>
         private static void TheForehandHyzerFlip()
         {
-            Check("a backhand disc takes the angle as mapped", TechDiscThrowState.HyzerForDisc(13.8f, false) == 13.8f);
+            Check("a backhand disc takes the angle as mapped", TechDiscThrowState.HyzerForDisc(13.8f, false, false) == 13.8f);
             Check("a forehand disc takes it negated, so a positive hyzer tilts it right",
-                  TechDiscThrowState.HyzerForDisc(13.8f, true) == -13.8f);
-            Check("and a forehand anhyzer is negated into a hyzer", TechDiscThrowState.HyzerForDisc(-12f, true) == 12f);
+                  TechDiscThrowState.HyzerForDisc(13.8f, true, false) == -13.8f);
+            Check("and a forehand anhyzer is negated into a hyzer", TechDiscThrowState.HyzerForDisc(-12f, true, false) == 12f);
             Check("a 0-degree disc stays 0 rather than printing a minus for an angle that moved nothing",
-                  TechDiscThrowState.HyzerForDisc(0f, true) == 0f &&
-                  !TechDiscThrowState.HyzerForDisc(0f, true).ToString("F1", CultureInfo.InvariantCulture).Contains("-"));
+                  TechDiscThrowState.HyzerForDisc(0f, true, false) == 0f &&
+                  !TechDiscThrowState.HyzerForDisc(0f, true, false).ToString("F1", CultureInfo.InvariantCulture).Contains("-"));
 
             var t = ThrowRecord.FromJson(
                 "{\"id\":\"31\",\"throwTime\":1763000000000,\"speedMph\":55,\"spinRpm\":-1000," +
@@ -292,7 +299,7 @@ namespace TechDiscPanelCheck
                   Has(Block("4 s", false), "hyzer +12.0\u00b0") && !Has(Block("4 s", false), "hyzer +12.0\u00b0 ->"));
 
             // What LaunchTuner does with a disc the game is throwing forehand.
-            var disc = TechDiscThrowState.HyzerForDisc(Written["hyzerAngle"], true);
+            var disc = TechDiscThrowState.HyzerForDisc(Written["hyzerAngle"], true, false);
             Written["hyzerAngle"] = disc;
             TechDiscThrowState.RecordReleaseValue("hyzerAngle", disc);
             var block = Block("4 s", true);
@@ -359,6 +366,203 @@ namespace TechDiscPanelCheck
                   Count(Block("4 s", false), "\n") == 5 && MaxLine(Block("4 s", false)) <= PanelLineChars);
             TechDiscThrowState.Clear();
             Check("a cleared state holds no arm", TechDiscThrowState.Forehand == null && TechDiscThrowState.ArmWord() == null);
+        }
+
+        /// <summary>
+        /// Which HAND a reported throw says it was thrown with. The arm is read out of the same
+        /// two fields and the game has its own switch for it; the hand has none - it is the
+        /// player's setting (`SettingsManager.LeftyMode`, the settings-screen toggle) - so this
+        /// reading exists only to be compared with the game's hand and reported when they differ
+        /// (`TheHandMismatchIsReportedNotFixed`). `plans\techdisc-lefty-throws.md` holds the runs.
+        /// </summary>
+        private static void TheHandOfAReportedThrow(string body)
+        {
+            Check("LHBH names a left hand", ThrowRecord.HandOf("LHBH", null) == true);
+            Check("LHFH names a left hand", ThrowRecord.HandOf("LHFH", null) == true);
+            Check("RHBH names a right hand", ThrowRecord.HandOf("RHBH", null) == false);
+            Check("and an L or R prefix on its own is enough", ThrowRecord.HandOf("L", null) == true);
+            Check("a handedness field alone is read", ThrowRecord.HandOf(null, "LEFT") == true);
+            Check("trimmed and case-insensitive, like the arm is", ThrowRecord.HandOf(null, "  Left ") == true &&
+                  ThrowRecord.HandOf(null, "RIGHT") == false);
+            Check("a spelled-out type is read as well as RHFH", ThrowRecord.HandOf("LEFT-forehand", null) == true);
+            Check("a putt names no hand", ThrowRecord.HandOf("putt", null) == null);
+            Check("an angle names no hand", ThrowRecord.HandOf("Hyzer flip", null) == null);
+            Check("nothing at all names no hand",
+                  ThrowRecord.HandOf(null, null) == null && ThrowRecord.HandOf("", "") == null);
+
+            // The record's two places for a hand, disagreeing. primaryType is the record's own
+            // classification of the throw and what the arm is read from, so it wins; a handedness
+            // that contradicts it is the field nobody threw with.
+            Check("a handedness that contradicts the type gives way to the type",
+                  ThrowRecord.HandOf("LHBH", "RIGHT") == true && ThrowRecord.HandOf("RHFH", "LEFT") == false);
+            Check("and when only one of the two says anything, that one is used",
+                  ThrowRecord.HandOf("putt", "LEFT") == true && ThrowRecord.HandOf("LHBH", null) == true);
+
+            var lefty = ThrowRecord.FromJson("{\"id\":\"41\",\"throwTime\":1763000000000,\"speedMph\":58.3," +
+                                            "\"spinRpm\":-1120,\"hyzerAngle\":10,\"noseAngle\":4,\"launchAngle\":7," +
+                                            "\"wobble\":2.2,\"handedness\":\"LEFT\",\"primaryType\":\"LHBH\"," +
+                                            "\"secondaryType\":\"Hyzer\"}");
+            Check("a left-handed record reads left-handed", lefty.Lefty == true);
+            Check("and its log line says the hand beside the arm",
+                  Has(lefty.Summary(), "type=LHBH arm=backhand hand=left"));
+            var leftForehand = ThrowRecord.FromJson("{\"id\":\"42\",\"throwTime\":1763000000000,\"speedMph\":58.3," +
+                                                    "\"spinRpm\":-1120,\"hyzerAngle\":10,\"primaryType\":\"LHFH\"}");
+            Check("a left-handed forehand reads as a left hand on a forehand arm",
+                  leftForehand.Lefty == true && leftForehand.Forehand == true);
+            var righty = ThrowRecord.FromJson(body);
+            Check("the account's own record reads right-handed",
+                  righty.Lefty == false && Has(righty.Summary(), "arm=backhand hand=right"));
+            var neither = ThrowRecord.FromJson("{\"id\":\"43\",\"speedMph\":50,\"spinRpm\":-900,\"primaryType\":\"putt\"}");
+            Check("a record that names no hand says no hand rather than a right one",
+                  neither.Lefty == null && !Has(neither.Summary(), "hand="));
+
+            TechDiscThrowState.Register(lefty, "Explorer (Innova Star)");
+            Check("the throw state holds the hand", TechDiscThrowState.Lefty == true);
+            CheckLine("and says it in the word the box uses", TechDiscThrowState.HandWord(TechDiscThrowState.Lefty), "lefty");
+            TechDiscThrowState.Register(righty, null);
+            CheckLine("the right hand in its own word", TechDiscThrowState.HandWord(TechDiscThrowState.Lefty), "righty");
+            TechDiscThrowState.Clear();
+            Check("a cleared state holds no hand", TechDiscThrowState.Lefty == null);
+            Check("no hand is no word, so the status line invents none", TechDiscThrowState.HandWord(null) == null);
+        }
+
+        /// <summary>
+        /// The tilt a disc takes over the four arm x handedness combinations, measured rather than
+        /// reasoned (`plans\techdisc-lefty-throws.md`). The shipped build mirrors a throw's side
+        /// arithmetic with both flags - `Throw.SpinDirection() = 1 * (forehand ? -1 : 1) * (lefty ?
+        /// -1 : 1)`, `ThrowAngles.RollerSide(PlayerStandstillDriveSettings, false) = -1` against
+        /// `(..., true) = 1` - and a game-controls disc with Lefty mode on fades on the mirrored
+        /// side of the aim line with nothing tilted (20.5 ft right against 36.1 ft left right-
+        /// handed). But the tilt is not mirrored with it: the same armed numbers on the same tee
+        /// with the same disc gave
+        ///
+        ///   RHBH hyzer->+10.0  drift 22.7 ft LEFT     RHFH hyzer->-10.0  drift 36.9 ft RIGHT
+        ///   LHBH hyzer->+10.0  drift 24.5 ft LEFT     LHFH hyzer->-10.0  drift 11.5 ft LEFT
+        ///   LHBH hyzer->-10.0  drift 67.5 ft RIGHT   (the same throw after the rule below)
+        ///
+        /// A left-handed backhand disc handed the right-handed disc's number faded the same way,
+        /// so it needs the turn-over the forehand already had, and turned over it faded right; a
+        /// left-handed forehand disc already faded on the mirrored side of the right-handed
+        /// forehand's flight, so one negation is the whole of what it needs. Each flag therefore
+        /// carries its own negation, and a disc that is both is negated once, not twice. The sides
+        /// are what these runs are read for - their sizes move with the aim the game had at the lie
+        /// and with what the disc hit: `plans\techdisc-implementation.md` has the table.
+        /// </summary>
+        private static void TheHyzerAngleOverArmsAndHands()
+        {
+            Check("a right-handed backhand takes the angle as mapped", TechDiscThrowState.HyzerForDisc(12f, false, false) == 12f);
+            Check("a right-handed forehand takes it negated", TechDiscThrowState.HyzerForDisc(12f, true, false) == -12f);
+            Check("a left-handed backhand takes it negated too, because its fade is the mirror",
+                  TechDiscThrowState.HyzerForDisc(12f, false, true) == -12f);
+            Check("a left-handed forehand takes one negation, not two", TechDiscThrowState.HyzerForDisc(12f, true, true) == -12f);
+            Check("in both directions", TechDiscThrowState.HyzerForDisc(-7f, false, true) == 7f &&
+                  TechDiscThrowState.HyzerForDisc(-7f, true, true) == 7f &&
+                  TechDiscThrowState.HyzerForDisc(-7f, false, false) == -7f);
+            Check("a 0-degree disc stays 0 in all four combinations",
+                  TechDiscThrowState.HyzerForDisc(0f, false, false) == 0f &&
+                  TechDiscThrowState.HyzerForDisc(0f, true, false) == 0f &&
+                  TechDiscThrowState.HyzerForDisc(0f, false, true) == 0f &&
+                  TechDiscThrowState.HyzerForDisc(0f, true, true) == 0f);
+            CheckLine("the log says which flag turned the number over: the arm",
+                      TechDiscThrowState.HyzerNegatedBecause(true, false), "forehand");
+            CheckLine("the hand", TechDiscThrowState.HyzerNegatedBecause(false, true), "left-hand disc");
+            CheckLine("and both, as one negation rather than two",
+                      TechDiscThrowState.HyzerNegatedBecause(true, true), "forehand and left-hand disc");
+            Check("a number that did not move is said as no reason at all",
+                  TechDiscThrowState.HyzerNegatedBecause(false, false) == null);
+
+            // What the release does with a left-handed disc, and what the box says after it: the
+            // arrow is the number on the disc, whichever flag turned it over.
+            var t = ThrowRecord.FromJson(
+                "{\"id\":\"44\",\"throwTime\":1763000000000,\"speedMph\":55,\"spinRpm\":-1000,\"hyzerAngle\":12}");
+            TechDiscThrowState.Register(t, null);
+            Written.Clear();
+            TechDiscThrowState.ApplyInputs(t, false, false, true, false, Writer);
+            var disc = TechDiscThrowState.HyzerForDisc(Written["hyzerAngle"], false, true);
+            Written["hyzerAngle"] = disc;
+            TechDiscThrowState.RecordReleaseValue("hyzerAngle", disc);
+            Check("a left-handed backhand disc leaves with the angle turned over", disc == -12f);
+            Check("and the box shows both numbers for it", Has(Block("4 s", true), "hyzer +12.0\u00b0 -> -12.0\u00b0"));
+            TechDiscThrowState.Clear();
+        }
+
+        /// <summary>
+        /// The hand mismatch is said and not repaired. Two rules are checked here: that the words
+        /// fit the width the box's small type was measured at, and that nothing in them is a switch
+        /// - the mod never calls `SettingsManager.SetLeftyMode` for a throw, and the line points at
+        /// the settings screen instead. The one call in the plugin sits behind `Debug.LeftyMode` in
+        /// LeftyHarness.cs, which is not compiled into this check.
+        /// </summary>
+        private static void TheHandMismatchIsReportedNotFixed()
+        {
+            var warn = TechDiscThrowState.HandMismatchLine(true, false);
+            CheckLine("a left-handed throw while the game throws right-handed", warn,
+                      "lefty throw  game right-handed  Lefty mode on");
+            Check("inside the width the key note was measured at", warn.Length <= TechDiscThrowState.WarnMaxChars);
+            Check("and it names the setting rather than promising a switch",
+                  Has(warn, "Lefty mode on") && !Has(warn, "switched") && !Has(warn, "fixed"));
+
+            var warnBack = TechDiscThrowState.HandMismatchLine(false, true);
+            CheckLine("the other way round names the other setting", warnBack,
+                      "righty throw  game left-handed  Lefty mode off");
+            Check("and fits the same width", warnBack.Length <= TechDiscThrowState.WarnMaxChars);
+
+            Check("hands that agree warn about nothing",
+                  TechDiscThrowState.HandMismatchLine(true, true) == null &&
+                  TechDiscThrowState.HandMismatchLine(false, false) == null);
+            Check("a hand nobody named warns about nothing either",
+                  TechDiscThrowState.HandMismatchLine(null, false) == null &&
+                  TechDiscThrowState.HandMismatchLine(true, null) == null &&
+                  TechDiscThrowState.HandMismatchLine(null, null) == null);
+
+            var log = TechDiscThrowState.HandMismatchLog("1795136250", true, false);
+            Check("the log line says which throw, which hand it names and which hand the game is in",
+                  Has(log, "techdisc throw 1795136250 was thrown left-hand") &&
+                  Has(log, "right-hand mode") && Has(log, "fly right-handed"));
+            Check("and says in so many words that nothing was changed, and where the setting lives",
+                  Has(log, "nothing here changes it") && Has(log, "settings screen"));
+            var logBack = TechDiscThrowState.HandMismatchLog("42", false, true);
+            Check("the other direction says the other two hands", Has(logBack, "was thrown right-hand") &&
+                  Has(logBack, "left-hand mode") && Has(logBack, "fly left-handed"));
+            Check("agreeing hands write no log line", TechDiscThrowState.HandMismatchLog("42", true, true) == null);
+            Check("a game whose hand this build did not answer writes no log line", TechDiscThrowState.HandMismatchLog("42", true, null) == null);
+            Check("the warning's budget is the small type's, never wider than the status line's",
+                  TechDiscThrowState.WarnMaxChars <= TechDiscThrowState.StatusMaxChars);
+        }
+
+        /// <summary>
+        /// The status line's three parts and the width they have to share. The arm and the hand are
+        /// the two words a throw that flew wrong is looked for on the screen, so the link's words
+        /// give way to them; the line is measured against the same 58 characters that the box's
+        /// 410 px at the status font's 14 px gave, now carrying 5 more characters than it did
+        /// before the hand was added.
+        /// </summary>
+        private static void TheStatusLineCarriesArmAndHand()
+        {
+            var link = "throw detected (127.0.0.1:8099)";
+            CheckLine("the link alone when the game answers neither arm nor hand",
+                      TechDiscThrowState.StatusLine(link, null, null), link);
+            CheckLine("the arm, as the box used to say it", TechDiscThrowState.StatusLine(link, "backhand", null),
+                      "throw detected (127.0.0.1:8099)  arm backhand");
+            var both = TechDiscThrowState.StatusLine(link, "backhand", "lefty");
+            CheckLine("and the hand beside it", both, "throw detected (127.0.0.1:8099)  arm backhand  lefty");
+            Check("within the box's width", both.Length <= TechDiscThrowState.StatusMaxChars);
+            Check("the longest of the four words the box can pair", MaxLine(
+                      TechDiscThrowState.StatusLine(link, "forehand", "righty")) <= TechDiscThrowState.StatusMaxChars);
+
+            var longish = "link error (Cannot connect to destination host) - retry 30.0 s";
+            var cut = TechDiscThrowState.StatusLine(longish, "forehand", "righty");
+            Check("a long link gives way before the arm and the hand are cut",
+                  cut.Length <= TechDiscThrowState.StatusMaxChars && Has(cut, "arm forehand  righty") && Has(cut, "~"));
+            var widest = TechDiscThrowState.StatusLine("reconnecting - retry 300.0 s", "backhand", "lefty");
+            Check("and no pairing of the words the link and the game can say outgrows the box",
+                  MaxLine(widest) <= TechDiscThrowState.StatusMaxChars);
+            CheckLine("no link and no hand is an empty line rather than a stray space",
+                      TechDiscThrowState.StatusLine("", null, null), "");
+            CheckLine("a hand with no arm is said on its own", TechDiscThrowState.StatusLine("idle", null, "lefty"),
+                      "idle  lefty");
+            CheckLine("a null link is not a null line, and not a line that starts at a gap",
+                      TechDiscThrowState.StatusLine(null, "backhand", "lefty"), "arm backhand  lefty");
         }
 
         /// <summary>

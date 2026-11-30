@@ -21,6 +21,10 @@
 //   * the side step: where you stand relative to the lie, on its own line above the numbers;
 //   * the arrow keys: how far they have turned the aim from where the game pointed it - the
 //     launch angle and the azimuth the disc leaves along - on its own line under the angle;
+//   * and under the link's line, in the same small type and in amber, the one warning the box
+//     carries: a Tech Disc throw whose throwing hand is not the hand the game throws with. The
+//     mod does not move that setting on a throw's behalf, so the line names the mismatch and
+//     points at the settings screen rather than fixing it (`TechDiscThrowState.HandMismatchLine`);
 //   * and at the bottom, in the smallest type on the box, the keys of both:
 //     `arrows aim  z left  x right  backspace = the lie`. It is the one line here that offers an
 //     action rather than reporting a state - the others are readings.
@@ -176,13 +180,17 @@ namespace TechDiscInput
         // note below that block is its own line at the status font.
         private const float PanelX = 16f;                 // from the left edge of the screen
         private const float PanelW = 430f;
-        private const float PanelH = 328f;
+        // The box holds the title, the link's line, the hand warning, the nine body lines and the
+        // key note. The warning's line is what took this from 328 to 350 px, the same way the aim
+        // keys' line took the body rect from 205 to 228 px.
+        private const float PanelH = 350f;
         private const float Pad = 10f;
         // ~41 characters at the body font (the build's font sets a digit at 0.556 em), which
         // is what tools\panel-test.cmd keeps the throw block under.
         private const float TextW = PanelW - 2 * Pad;     // 410 px
         private const float TitleH = 28f;
         private const float StatusH = 19f;
+        private const float WarnH = 19f;                  // the hand warning, one line at the status font
         private const float BodyH = 228f;                 // nine lines at the body font
         private const float HintH = 20f;                  // the key note, one line
         // The body's font is the throw's numbers, and they are what the eye is looking for:
@@ -194,7 +202,12 @@ namespace TechDiscInput
         // Where each block sits, measured DOWN from the panel's top edge.
         private const float TitleY = Pad;
         private const float StatusY = TitleY + TitleH + 1f;
-        private const float BodyY = StatusY + StatusH + 4f;
+        // The hand warning sits between the link's line and the numbers: it is a state of the game,
+        // read in the same small type as the link's line, and it belongs beside the arm and hand
+        // words that line carries. It is drawn whether or not there is a warning to show, so the
+        // numbers below it do not jump when a throw arrives with the wrong hand.
+        private const float WarnY = StatusY + StatusH + 3f;
+        private const float BodyY = WarnY + WarnH + 4f;
         // 8 px under the body's rect: the longest body the box holds is nine lines - the angle
         // line, the aim keys' turn, the side step line and the throw's six - and this build's
         // font puts a 20 px line on a 23 px pitch (measured on a screenshot: two body lines 23
@@ -203,16 +216,19 @@ namespace TechDiscInput
         // The note is dimmer than the readings above it: it is a reminder of a key, not another
         // reading to take off the box.
         private static readonly Color HintColor = new Color(0.68f, 0.74f, 0.8f);
+        // The warning is amber: the one colour on this box that is not a reading. Same small type
+        // as the link's line, so the box says "this is wrong" without adding a number to read.
+        private static readonly Color WarnColor = new Color(1f, 0.78f, 0.35f);
 
         private static GameObject _root;
-        private static Text _title, _statusText, _body, _hint;
+        private static Text _title, _statusText, _body, _hint, _warn;
         private static GameObject _panelGo;
         // Whether a hole is loaded right now: the panel says what is throwing a disc, so it
         // shows while one can be thrown and not in the menus.
         private static bool _havePlayer;
         private static bool _imgui;
         private static Texture2D _white;
-        private static string _lastTitle = "", _lastStatus = "", _lastBody = "", _lastHint = "";
+        private static string _lastTitle = "", _lastStatus = "", _lastBody = "", _lastHint = "", _lastWarn = "";
         // The status line carries the link's retry timer and the throw's age, both of which
         // move on their own. Re-read them a few times a second rather than every frame, so a
         // registered throw does not rebuild the text mesh for a number that changes once a second.
@@ -261,10 +277,16 @@ namespace TechDiscInput
                 _nextRead = Time.unscaledTime + 0.25f;
                 var status = Status();
                 var body = Body();
+                var warn = WarnLine();
                 if (status != _lastStatus)
                 {
                     _lastStatus = status;
                     if (_statusText != null) _statusText.text = status;
+                }
+                if (warn != _lastWarn)
+                {
+                    _lastWarn = warn;
+                    if (_warn != null) _warn.text = warn;
                 }
                 if (body != _lastBody)
                 {
@@ -285,41 +307,43 @@ namespace TechDiscInput
         private static Color TitleColor() => new Color(0.2f, 1f, 0.45f);
 
         /// <summary>
-        /// The one line of connection and state: what the link is doing, and the arm the game
-        /// is lined up to throw with.
+        /// The one line of connection and state: what the link is doing, the arm the game is lined
+        /// up to throw with, and the hand the game throws with.
         ///
-        /// The arm is the game's own stance - `Dgm.InputHandler.CurrentInputStyle`, read
-        /// through ArmStyleRule - so the word changing IS the switch, whether this mod made it
-        /// for a Tech Disc throw or the person made it with the game's own F key. It is said on
-        /// this line rather than in the throw block because it is a state of the game and not a
-        /// number Tech Disc reported, and the block is the throw's six lines of numbers.
+        /// Both words are the game's own state - `Dgm.InputHandler.CurrentInputStyle` read through
+        /// ArmStyleRule, and `Dgm.SettingsManager.LeftyMode` - so a word changing IS the game moving
+        /// into that arm or that hand, whether this mod made the switch for a Tech Disc throw or the
+        /// person made it with the F key or the settings screen. They are said on this line rather
+        /// than in the throw block because they are states of the game and not numbers Tech Disc
+        /// reported, and the block is the throw's six lines of numbers.
         ///
-        /// The link's words give way to the arm when the two together are wider than the box -
-        /// `Text` clips to its rect rather than growing - because the arm is what a forehand
-        /// throw is looked for on the screen.
+        /// The order of the words and the width arithmetic are TechDiscThrowState.StatusLine, which
+        /// is what tools\panel-test.cmd measures: the link's words give way before the arm and the
+        /// hand are cut, because those two are what a throw that flew wrong is looked for here.
         /// </summary>
-        private static string Status()
-        {
-            var link = TechDiscLink.HudStatus();
-            var arm = ThrowStyle.ArmWord();
-            if (arm == null) return link;
-            var tail = "  arm " + arm;
-            if (link.Length + tail.Length > StatusMaxChars)
-                link = Short(link, Math.Max(0, StatusMaxChars - tail.Length));
-            return link + tail;
-        }
+        private static string Status() =>
+            TechDiscThrowState.StatusLine(TechDiscLink.HudStatus(), ThrowStyle.ArmWord(), ThrowStyle.HandWord());
 
-        /// <summary>What the status line holds: ~58 characters, which is the box's 410 px at
-        /// the status font's 14 px (this build's font is about half an em wide per character,
-        /// so 7 px at 14 px and ~10 px at the body font's 20 px, where the same arithmetic gives
-        /// the 41 characters the throw block is kept under).</summary>
-        private const int StatusMaxChars = 58;
-
-        /// <summary>Cut a line to what fits, the way the link cuts its own error words.</summary>
-        private static string Short(string s, int max)
+        /// <summary>
+        /// The hand warning under the status line, empty when the throw's hand and the game's hand
+        /// agree or either is unknown. It is drawn for as long as such a throw is registered -
+        /// including after its disc has flown, which is when the player is wondering why the flight
+        /// looked wrong - and it goes the moment the game is in the throw's hand, because what the
+        /// box prints is the mismatch and not the throw.
+        ///
+        /// Nothing here moves the setting: the mod never calls `SetLeftyMode` for a throw. The one
+        /// call in the plugin is behind the harness key in LeftyHarness.cs, and this line points at
+        /// the game's settings screen instead of touching it.
+        /// </summary>
+        private static string WarnLine()
         {
-            if (string.IsNullOrEmpty(s) || s.Length <= max) return s;
-            return max <= 1 ? "" : s.Substring(0, max - 1) + "~";
+            // Only for a throw whose numbers went onto a disc. A throw that arrived late, or a
+            // below-10 mph attempt, or a drive the game threw a putt over is on the box as
+            // "not armed" and will not fly with those numbers at all, so saying its hand is the
+            // wrong one would warn about a flight nobody is about to see.
+            if (!TechDiscThrowState.WrittenToDisc) return "";
+            return TechDiscThrowState.HandMismatchLine(TechDiscThrowState.Lefty,
+                LeftyHarness.ReadGameLefty()) ?? "";
         }
 
         /// <summary>
@@ -568,6 +592,10 @@ namespace TechDiscInput
             GUI.Label(new Rect(PanelX + Pad, top + TitleY, TextW, TitleH), title, _imguiTitle);
             GUI.color = new Color(0.75f, 0.8f, 0.85f);
             GUI.Label(new Rect(PanelX + Pad, top + StatusY, TextW, StatusH), status, _imguiStatus);
+            GUI.color = WarnColor;
+            // The same style as the link's line: the warning is the box's second line of small
+            // type, and this path has no components to update, so it reads what it draws.
+            GUI.Label(new Rect(PanelX + Pad, top + WarnY, TextW, WarnH), WarnLine(), _imguiStatus);
             GUI.color = Color.white;
             GUI.Label(new Rect(PanelX + Pad, top + BodyY, TextW, BodyH), body, _imguiBody);
             GUI.color = HintColor;
@@ -617,12 +645,14 @@ namespace TechDiscInput
 
                 _title = MakeText("title", font, TitleFont, TitleColor(), TitleY, TitleH);
                 _statusText = MakeText("link-status", font, StatusFont, new Color(0.75f, 0.8f, 0.85f), StatusY, StatusH);
+                _warn = MakeText("hand-warning", font, StatusFont, WarnColor, WarnY, WarnH);
                 _body = MakeText("numbers", font, BodyFont, Color.white, BodyY, BodyH);
                 _hint = MakeText("sidestep-key-note", font, StatusFont, HintColor, HintY, HintH);
 
                 Log("status HUD built (UGUI text with the build's own font: the Tech Disc as the " +
-                    "source, the link's state, the release angle and the throw's numbers, at " +
-                    BodyFont + " px, with the side step's keys under them, in a box on the left edge)");
+                    "source, the link's state, the arm and hand the game throws with, the release " +
+                    "angle and the throw's numbers, at " + BodyFont + " px, with the side step's keys " +
+                    "under them, in a box on the left edge)");
             }
             catch (Exception e)
             {
@@ -630,7 +660,7 @@ namespace TechDiscInput
                 _imgui = true;
                 if (_root != null) UnityEngine.Object.Destroy(_root);
                 _root = null;
-                _title = _statusText = _body = _hint = null;
+                _title = _statusText = _body = _hint = _warn = null;
                 _panelGo = null;
                 Log($"the UGUI status HUD could not be built ({e.Message}); drawing it with IMGUI instead");
             }

@@ -117,11 +117,13 @@ land after the prompt came back.
 
 **The Tech Disc's side of the throw is said on screen**, in a box against the left edge of
 the screen, centred vertically, that appears while a hole is loaded: `TECH DISC` in green,
-the link's state on one line under it, the release angle under that, what the arrow keys have
+the link's state on one line under it - with the arm and the hand the game throws with after it -
+the release angle under that, what the arrow keys have
 turned that aim, where the side step left you, and under those the Tech Disc throw the mod has
 registered - a label and a number per input, big enough to read at a glance
 (`Debug.ShowStatusHud = false` hides the box; the log always says what wrote a throw). It is
-430 px wide and 328 tall - a 22 px title, a 14 px status line, a 20 px body of nine lines and a
+430 px wide and 350 tall - a 22 px title, a 14 px status line, a 14 px line under it for the one
+warning the box carries (a throw whose hand is not the game's), a 20 px body of nine lines and a
 14 px note under it - and it is placed clear of the game's own UI: the bottom-left corner, where
 the "Hold to Replay" prompt appears after a disc has flown, is left to the game, and so is the
 game's own launch-angle dial at the middle of the screen.
@@ -158,6 +160,13 @@ The box is centred vertically, and that centring is what the rows above follow: 
 top at (1080 - 305) / 2 = 387, which is exactly the row the measured backing starts on, so 328
 tall puts it at 376 and its bottom at 704 - 13 rows higher and 13 lower, and the note's glyphs land
 on rows 679..687 by the same arithmetic, still above the game's own bottom-left corner.
+
+The hand warning's line is what took it from 328 to 350 px, sitting between the status line and the
+body (`WarnY`, `WarnH` 19 px at the status font) so the numbers below it do not jump when a throw
+arrives with the wrong hand. Read off a screenshot of the mismatch run at 1600x900
+(`_sandbox\lefty-series.sh`, scratch): the title, the status line with its arm and hand words,
+the amber warning, the nine body lines including the launch line and the key note under them, all
+inside the box, with the game's `Hold to Replay` prompt still below it.
 
 **The box needs the loader, and that is the whole of "the pane is gone".** It is drawn by the
 plugin, so with BepInEx not loading nothing is drawn — no box, no dashes, no `TechDiscInput`
@@ -613,14 +622,16 @@ at `DiscBehaviour.Throw`, which is after both, so its numbers are the last word 
 **A hyzer angle is the disc's own tilt, and the tilt that fades a backhand disc left fades a
 forehand disc right.** The arm comes from the other side, so the number that has to reach the
 disc is the negation of the number the throw reported. `TechDiscThrowState.HyzerForDisc(angle,
-forehand)` is that rule and `LaunchTuner` applies it at the release, because `Throw.forehand`
-is on the disc that leaves and nowhere else: `ApplyInputs` deliberately maps the angle without
-it, which is also why the rule sits in `TechDiscThrowState` - it is the one part of the release
-that `tools\panel-test.cmd` can check.
+forehand, lefty)` is that rule and `LaunchTuner` applies it at the release, because
+`Throw.forehand` and `Throw.lefty` are on the disc that leaves and nowhere else: `ApplyInputs`
+deliberately maps the angle without them, which is also why the rule sits in
+`TechDiscThrowState` - it is the one part of the release that `tools\panel-test.cmd` can check.
 
 A 0-degree disc stays 0 rather than becoming `-0`, so neither the log nor the box prints a minus
-sign for an angle that did not move. `Throw.lefty` is not folded in: its tilt has not been
-measured, both runs below had `lefty=False`, and a lefty disc has faded as it always has.
+sign for an angle that did not move. The hand is folded in too, and was not when this section was
+first written: it was measured later, and the rule and the four flights behind it are in the
+section on the throwing hand below. Every run in this section was thrown right-handed
+(`lefty=False`), so the numbers below stand as they were measured.
 
 Measured on the shipped build, Canon Park 1, one stub throw served twice
 (`_sandbox\run-fh.sh`, scratch), same tee and same numbers both times - `mph=58.3 rpm=1120.0
@@ -716,12 +727,177 @@ thrown forehand of the section above (36.9 ft right), so a switched stance flies
 the person switched into themselves flies.
 
 **The box says the stance on its status line**, `arm backhand` / `arm forehand` after the link's
-words - `StatusHud.Status` reads `ThrowStyle.ArmWord()`. It is a state of the game rather than a
-number Tech Disc reported, so it is not in the throw's block of numbers, and the word changing is
-the switch whether this mod made it or the person made it with `F`: measured on screen, the line
-read `arm backhand` at the tee, `arm forehand` after an injected `f`, and `arm backhand` again
-after a backhand throw moved it back. `StatusMaxChars` (58, the box's 410 px at the status font's
-14 px) keeps it inside the panel and the link's own words give way to the arm.
+words - `ThrowStyle.ArmWord()`, composed into the line by `TechDiscThrowState.StatusLine`. It is a
+state of the game rather than a number Tech Disc reported, so it is not in the throw's block of
+numbers, and the word changing is the switch whether this mod made it or the person made it with
+`F`: measured on screen, the line read `arm backhand` at the tee, `arm forehand` after an injected
+`f`, and `arm backhand` again after a backhand throw moved it back. `StatusMaxChars` (58, the box's
+410 px at the status font's 14 px) keeps it inside the panel and the link's own words give way to the
+stance word; the hand's word joins that line further down this file.
+
+## A throw's throwing hand: read, reported, and never moved
+
+Written 2026-11-30 for [techdisc-lefty-throws.md](techdisc-lefty-throws.md). The person who plays
+here set two rules, and they pull in different directions:
+
+* **Never change the throwing hand in the game on a throw's behalf.** What happens to the game when
+  its hand setting moves under the player is not known from here, and it is a setting the player
+  chooses on the settings screen. A throw whose hand differs from the game's is therefore
+  **reported and left alone**.
+* **When the throw's hand and the game's hand agree, the throw has to be right** - arm, tilt, spin
+  side - so a left-handed player who has set Lefty mode gets a disc that flies the way their throw
+  was made.
+
+**Handedness is a player setting, not a style.** The game's 17 `InputStyle` values are stance x arm
+plus the putt and sidestep styles, so the arm switch of the section above cannot reach handedness,
+and there is no style to ask for. What the build keeps is one static: `Dgm.SettingsManager.LeftyMode`,
+written by `SettingsManager.SetLeftyMode(bool)` (which fires `OnLeftyModeChanged`, which
+`PlayerBehaviour` follows with `WaitTheSetLeftyToAnimator`, so the animation follows the setting),
+stored under `SettingsManager.playerPrefsKey_useLeftyMode` = `"useLefty"`, and toggled on the
+settings screen (`SubMenuSettingsSetup.leftyModeToggle`, `SettingsContextEnum.LeftyMode = 6`).
+Unity stores PlayerPrefs in the registry under the hashed value name
+`useLefty_h2392278340` - not `useLefty`, so a `reg query` that greps for the plain key name finds
+nothing and reads as "unset" when the setting is on. `SettingsManager.BeforeSceneLoad` writes the
+default 0 for it before the first scene, which is why an entry that is absent and one that holds 0
+are the same play.
+
+**Reading it is `ThrowRecord.Lefty` / `ThrowRecord.HandOf`.** Two fields of a throw record name a
+hand: `handedness` (`LEFT`/`RIGHT`, trimmed, case-insensitive) and `primaryType`'s `L`/`R` prefix
+(`LHBH`, `LHFH`), and a spelled-out `LEFT-forehand` reads as well. When they disagree
+`primaryType` wins - it is the record's own classification of the throw and what the arm is read
+from, and a `handedness` that contradicts it is the field nobody threw with - and when neither says
+anything the answer is `null`, which warns about nothing. The spin's sign is not read for it, for
+the same reason it was refused for the arm. `TechDiscThrowState.Lefty` carries it and is cleared
+with the rest, and the summary line gained `hand=left` / `hand=right` beside `arm=`.
+
+**The tilt is where the hand changes the numbers, and the measurement said the game does not do it
+for you.** `Throw.initialHyzerAngle` goes into the disc's local Z
+(`transform.localEulerAngles.z += t.initialHyzerAngle` in `DiscBehaviour.Throw`), while the side
+arithmetic is the game's own and mirrors with both flags:
+
+```csharp
+Throw.SpinDirection() = 1 * (forehand ? -1 : 1) * (lefty ? -1 : 1)
+ThrowAngles.SpinDirection(false, false) =  1   (false, true) = -1   (true, false) = -1   (true, true) = 1
+ThrowAngles.RollerSide(PlayerStandstillDriveSettings, false) = -1   (..., true) = 1
+```
+
+Those four values and the `RollerSide` pair were read out of the shipped build rather than reasoned,
+with `Debug.LeftyProbe` (below). The flights say what the tilt does - Canon Park 1's tee, the
+Explorer, the same armed numbers every time (58.3 mph, 1120 rpm, hyzer +10, nose +4, launch +7,
+course tilt dropped, `InvertNose` on, `InvertHyzer` and `InvertSpin` off), Lefty mode set from the
+harness key on the frame loop's first frame:
+
+| the throw the stub named | Lefty mode | what the disc took | where it ended |
+|---|---|---|---|
+| `RHBH` (the right-handed baseline) | off | `hyzer->10.0`, `lefty=False` | `drift: 22.7 ft left of the aim line, 62.5 ft along it` - the same numbers earlier in this file, on the same tee: `drift: 40.2 ft left of the aim line, 213.9 ft along it` |
+| `LHBH`, before the change below | on | `hyzer->10.0`, `lefty=True` | `drift: 24.5 ft left of the aim line, 306.7 ft along it` |
+| `LHBH`, after the change below | on | `hyzer->-10.0 (left-hand disc, negated)`, `lefty=True` | `drift: 67.5 ft right of the aim line, 176.2 ft along it` |
+| `LHFH` | on | `hyzer->-10.0 (forehand, negated)`, `lefty=True` | `drift: 11.5 ft left of the aim line, 307.8 ft along it` |
+| the game's own controls, nothing armed | on | `hyzer=0.0`, `lefty=True` | `drift: 20.5 ft right of the aim line, 256.5 ft along it` |
+| the game's own controls, nothing armed | off | `hyzer=0.0`, `lefty=False` | `drift: 36.1 ft left of the aim line, 273.2 ft along it` (another such run: 42.5 ft left, 273.5 along) |
+
+Two things come out of that, and **only the side of the line is read from them**: how far a throw
+travels and how far it strays depend on where the game had the aim at that lie and on what the disc
+hit on the way - the same armed numbers came out 62.5 ft along in one run and 306.7 in another, and
+92.5 ft off the line in the mismatch run below against 22.7 here.
+
+A left-handed disc with nothing tilted fades on the **mirrored** side of the line from a
+right-handed one (20.5 ft right against 36.1 ft left) - the game mirrors a lefty disc's spin and its
+natural fade by itself, exactly as the side-arithmetic table says. But the tilt does not come along.
+A left-handed backhand disc handed the right-handed disc's `+10` faded **left**, the same side as
+that baseline rather than its mirror, and turned over to `-10` it faded **right** - so the game's
+tilt is the same world tilt in either hand and a left-handed throw's angle has to be turned over to
+fade on its own side. That last run ended `penalized=True`, so 67.5 ft says which side of the line
+the disc went, not a clean fairway flight. A left-handed forehand disc handed the forehand's `-10`
+faded left, which *is* the mirror of the right-handed forehand's 36.9 ft right, so that one needs no
+more than the negation it already had.
+
+**So `TechDiscThrowState.HyzerForDisc(angle, forehand, lefty)` negates when either flag says the
+throw is the mirror of a right-handed backhand one - `forehand || lefty` - and a disc that is both
+is negated once, not twice.** 0 stays 0. The two flags are the *disc's* own at the release
+(`Throw.forehand`, `Throw.lefty`), read in `Plugin.LaunchTuner` rather than from the Tech Disc
+record, because the disc flies with the hand it was built with: a left-handed throw arriving while
+the game throws right-handed is built as a right-handed disc, and it is the warning below that says
+the flight is not the throw's. `HyzerNegatedBecause` says which flag turned the number over, so the
+log reads `hyzer->-10.0 (left-hand disc, negated)` rather than naming the arm when it was the hand.
+The box needed no change: `RecordReleaseValue` already makes its arrow show both numbers.
+
+**What is assumed, not measured**, is that Tech Disc's `hyzerAngle` says the tilt as its thrower
+made it - which is what makes the mirrored side the thing to aim at. The schema calls the value
+"the *corrected* value for display" and says nothing about handedness
+([techdisc-api-v2.md](techdisc-api-v2.md)); no left-hand throw has ever arrived from the account to
+check it against, and there is no history endpoint to look for one in.
+
+**The warning, and no switch.** `TechDiscThrowState.HandMismatchLine` is the box's line and
+`HandMismatchLog` the log's sentence, both null when the two hands agree or either is unknown:
+
+```
+lefty throw  game right-handed  Lefty mode on
+righty throw  game left-handed  Lefty mode off
+
+launch: ... source=techdisc throw 1796066059
+techdisc throw 1796066059 was thrown left-hand and the game is in right-hand mode, so the disc
+will fly right-handed - Lefty mode is on the game's settings screen; nothing here changes it,
+because that setting is the player's own
+```
+
+The line sits under the link's line in the status font and in amber - `WarnY` between the status
+line and the body, `WarnH` 19 px, and `PanelH` 328 to 350 px for the new line, the same arithmetic
+the arrow keys' line used when it took the body rect from 205 to 228. `WarnMaxChars` is 48, the
+budget the key note under the numbers was measured at. It is drawn only while such a throw's
+numbers are on a disc (`WrittenToDisc`), including after that disc has flown - which is when the
+player is wondering why the flight looked wrong - and it goes the moment the game is in the throw's
+hand. Read off a screenshot of the mismatch run (`LHBH` from the stub while the game threw
+right-handed): the status line `listening 127.0.0.1:8099 - nothing ~  arm backhand  righty`, the
+amber `lefty throw  game right-handed  Lefty mode on` under it, the nine body lines and the key
+note still inside the box, and the game's bottom-left `Hold to Replay` prompt untouched.
+
+The arm switch of the section above still runs in the mismatch case - the arm is still the throw's
+arm and the game's own `F`-key switch is the game's own business - and the warning says the hand is
+what is left wrong. That run's disc said `forehand=False lefty=False`, `hyzer->10.0` (a right-handed
+disc, so no hand negation) and `drift: 92.5 ft left of the aim line`, which is the right-handed
+flight. There is no config key for the hand and nothing derived from a throw calls `SetLeftyMode`.
+
+**The two harness keys are how any of this was measurable.** `Debug.LeftyProbe` logs the table above
+on the frame loop's first frame and again once a player is in the scene (`RollerSide` asks about the
+player's own `PlayerThrow` asset, which only exists on a hole). `Debug.LeftyMode` is a string:
+empty (the default) leaves the setting alone and says so in the log; `true`/`false` calls
+`SetLeftyMode` once on that first frame and logs the value read back
+(`lefty mode: was right-handed, now left-handed (Debug.LeftyMode)`). **That is the only call to
+`SetLeftyMode` in the plugin**, and its own description text says it is not a gameplay feature.
+`ThrowStyle.Tick` reads the setting every frame for the box's word and nothing else. The settings
+screen's toggle is a Unity `Toggle` rather than a `Button`, so the UI driver's `F9`/`F10` cannot
+press it, which is a second reason the measurement went through the key.
+
+Because that key moves a setting the player owns, `tools\mod.cmd status` names a set
+`Debug.LeftyMode` and says where the setting really lives, `tools\mod.cmd play-normal` writes a
+config without it, and a measurement run ends with a launch that sets it back and a re-read of
+`HKCU\Software\Spinoff Games\Disc Golf Masters`'s `useLefty_h2392278340`. The runs above ended that
+way: `lefty mode: was left-handed, now right-handed`, and the entry back at `0`. The game's own
+throw stats record handedness too (`ThrowStatsRecord.IsLefty`), so a lefty run writes lefty stats -
+it is not an inert run.
+
+**The box says the hand on its status line** - `arm backhand  righty`, `arm forehand  lefty` - the
+word read from `SettingsManager.LeftyMode` in `ThrowStyle.Tick` beside the arm word, so it moves
+when the player changes the setting on the settings screen exactly as the arm word moves with `F`.
+`StatusMaxChars` (58) still holds the box's 410 px at the status font's 14 px with the hand's word
+on the end of it - seven or eight characters once the two spaces before it are counted, against the
+`StatusLine` check's longest pairing of the link's words, the arm and the hand - and the line's
+composition moved to `TechDiscThrowState.StatusLine` so
+`tools\panel-test.cmd` measures the line the box draws rather than a copy of it: the link's words
+give way first, which is what the screenshot above shows (`nothing ~` cut short, `arm backhand
+righty` intact).
+
+**`tools\techdisc-stub.py --lefty`** says the injected drive as `handedness "LEFT"` with
+`primaryType LHBH`, and `--lefty --forehand` as `LHFH`, same numbers as the measured drive; they are
+synthetic and say what the mod does with a left-hand record, never what a device sent.
+
+**Checked without the game:** `tools\panel-test.cmd` **253 passed, 0 failed** - the hand reading
+(including the two fields disagreeing, and a record naming neither), the tilt over the four arm x
+handedness combinations, the negation's reason words, the warning's text and width, the status
+line's width; `tools/techdisc-reader-test.sh` 32 passed, 0 failed; the control panel's `--selftest`
+117 passed, 0 failed; the plugin builds with 0 warnings and 0 errors. `ThrowStyle` stays out of the
+check, and the box's pixels are only ever checked by a screenshot.
 
 ## The launch angle on the aiming view: the 0-degree dash
 

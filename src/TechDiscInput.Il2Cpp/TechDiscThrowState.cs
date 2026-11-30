@@ -91,6 +91,15 @@ namespace TechDiscInput
         /// the game up for, and it is the throw's own arm, not the game's stance: the stance
         /// is ThrowStyle.ArmWord, which is where a switch shows up.
         internal static bool? Forehand;
+        /// <summary>
+        /// Which hand the throw this state holds was made with - true left-hand, false
+        /// right-hand, null when its record named neither. It is not a number the disc takes: the
+        /// game's throwing hand is the player's own setting, and this is what the box's warning
+        /// line and the log's warning line are read against (`HandMismatchLine`,
+        /// `HandMismatchLog`). The arm still switches for a throw whose hand the game is not in -
+        /// the arm is the throw's arm, and the warning says the hand is what is left wrong.
+        /// </summary>
+        internal static bool? Lefty;
         /// Whether the throw the Tech Disc reported is a putt. A putt swing takes a putt's
         /// numbers and refuses a drive's, and this is what tells the two apart at the release.
         internal static bool IsPutt;
@@ -126,6 +135,7 @@ namespace TechDiscInput
             Disc = disc;
             ThrowType = TypeOf(t);
             Forehand = t.Forehand;
+            Lefty = t.Lefty;
             IsPutt = string.Equals(t.PrimaryType, "putt", StringComparison.OrdinalIgnoreCase);
 
             Inputs.Add(new Input
@@ -228,21 +238,80 @@ namespace TechDiscInput
         }
 
         /// <summary>
-        /// The hyzer angle a disc actually takes: the mapped angle, negated when the throw is
-        /// a forehand. The game tilts `Throw.initialHyzerAngle` the same way whichever style is
-        /// throwing, and it flips a forehand's SPIN but not its tilt - so the angle that fades a
-        /// backhand disc left fades a forehand disc the wrong way. A forehand hyzer falls to the
-        /// right, which is what a positive angle has to produce there, and the one number change
-        /// that does it is negating the angle.
+        /// The hyzer angle a disc actually takes: the mapped angle, negated when the disc is a
+        /// forehand disc **or** a left-hand one. The game tilts `Throw.initialHyzerAngle` into the
+        /// disc's local Z (`transform.localEulerAngles.z += t.initialHyzerAngle` in
+        /// `DiscBehaviour.Throw`) and mirrors only a throw's SPIN with the arm and the hand - so
+        /// the angle that fades a right-handed backhand disc left has to be turned over to fade on
+        /// the mirrored side, and the two things that make a throw the mirror of that one are the
+        /// arm and the hand, each on its own. The right-handed forehand's flight below is from the
+        /// arm section of `plans\techdisc-implementation.md`; the rest of it is from that file's
+        /// section on the throwing hand.
         ///
-        /// `Throw.lefty` is not folded in: its tilt convention has not been measured, and a
-        /// lefty disc was fading as it always has, so this rule keys on the forehand alone.
+        /// <paramref name="forehand"/> and <paramref name="lefty"/> are the DISC's own flags at the
+        /// release - `Throw.forehand` and `Throw.lefty`, the second following
+        /// `SettingsManager.LeftyMode` - not what the Tech Disc record named. A left-handed throw
+        /// arriving while the game throws right-handed is built as a right-handed disc, which is
+        /// what its warning says it will fly as, so its tilt follows the hand the disc was built
+        /// with and the warning is what tells the player the flight is not their throw's.
+        ///
+        /// Measured on Canon Park 1's tee on 2026-11-30, one disc (the Explorer), the same armed
+        /// numbers every time (58.3 mph, 1120 rpm, hyzer +10, nose +4, launch +7, course tilt
+        /// dropped, `InvertNose` on, `InvertHyzer` and `InvertSpin` off), Lefty mode set from the
+        /// harness key. What is read off these runs is the **side**, not the size: the drift a run
+        /// reports moves with where the game had the aim at that lie and with what the disc hit on
+        /// the way - the same armed numbers came out 62.5 ft along the line in one run and 306.7 ft
+        /// along in another - and the side is what the rule is keyed on.
+        ///
+        /// <code>
+        ///   right-handed disc                                  left-handed disc
+        ///   backhand  hyzer->+10.0  drift 22.7 ft LEFT   backhand  hyzer->+10.0  drift 24.5 ft LEFT
+        ///                                          backhand  hyzer->-10.0  drift 67.5 ft RIGHT (after the rule below)
+        ///   forehand  hyzer->-10.0  drift 36.9 ft RIGHT  forehand  hyzer->-10.0  drift 11.5 ft LEFT
+        ///   game controls, hyzer 0.0, lefty=False: 36.1 ft LEFT   game controls, hyzer 0.0, lefty=True: 20.5 ft RIGHT
+        /// </code>
+        ///
+        /// The spin side is the game's, and it mirrors with both: the probe read
+        /// `ThrowAngles.SpinDirection(false,false)=1`, `(false,true)=-1`, `(true,false)=-1`,
+        /// `(true,true)=1` - the same XOR as `Throw.SpinDirection()` - and
+        /// `ThrowAngles.RollerSide(PlayerStandstillDriveSettings, false)=-1` against `(..., true)=1`.
+        /// The last line above is the same fact as a flight: a left-handed disc with nothing
+        /// tilted fades on the mirrored side of the line from a right-handed one, all by itself.
+        ///
+        /// The tilt does not do that. A left-handed backhand disc given the right-handed disc's
+        /// `+10` faded LEFT, not right, so the game's tilt is the same world tilt in either hand and
+        /// a left-handed throw's angle needs turning over to fade on its own side - and turned over
+        /// it measured 67.5 ft RIGHT, the mirror the rule aims at. A left-handed forehand disc given
+        /// the forehand's `-10` faded LEFT, which is the mirror of the right-handed forehand's
+        /// 36.9 ft RIGHT, so that one needs no more than the forehand negation it already had.
+        /// Handing each flag its own negation - one negation, not two, for a left-handed forehand -
+        /// puts all four flights on their mirrored sides.
+        ///
+        /// What is assumed rather than measured is that Tech Disc's `hyzerAngle` says the tilt as
+        /// its thrower made it, which is what makes the mirror the thing to aim at: the schema
+        /// calls the value "corrected for display" and says nothing about handedness
+        /// (`plans\techdisc-api-v2.md`), and no left-hand throw has arrived from a real device to
+        /// check that against - the left-hand records here are the stub's own.
         ///
         /// A 0-degree disc stays 0 rather than becoming -0, so neither the log line nor the box
         /// prints a minus sign for an angle that did not move.
         /// </summary>
-        internal static float HyzerForDisc(float angle, bool forehand) =>
-            forehand && angle != 0f ? -angle : angle;
+        internal static float HyzerForDisc(float angle, bool forehand, bool lefty) =>
+            (forehand || lefty) && angle != 0f ? -angle : angle;
+
+        /// <summary>
+        /// Why a disc took a negated hyzer, in the words the log prints next to the number: the
+        /// arm, the hand, or both - and null when nothing was turned over. One negation covers
+        /// `HyzerForDisc`'s two reasons, so a disc that is both says both rather than claiming two
+        /// negations it did not get.
+        /// </summary>
+        internal static string HyzerNegatedBecause(bool forehand, bool lefty)
+        {
+            if (forehand && lefty) return "forehand and left-hand disc";
+            if (forehand) return "forehand";
+            if (lefty) return "left-hand disc";
+            return null;
+        }
 
         /// <summary>
         /// Say what the disc really took for a value this throw reported, when the release
@@ -301,6 +370,7 @@ namespace TechDiscInput
             WhyNotWritten = null;
             ThrowType = null;
             Forehand = null;
+            Lefty = null;
             IsPutt = false;
             Disc = null;
             WobbleDeg = null;
@@ -328,6 +398,102 @@ namespace TechDiscInput
         internal static string ArmWord()
         {
             return Forehand.HasValue ? ArmStyleRule.ArmWord(Forehand.Value) : null;
+        }
+
+        /// <summary>
+        /// "lefty" or "righty" for the hand this names, null when it names none. One word, because
+        /// the status line is already as long as the box is wide and the hand is a state of the
+        /// game rather than a number to read.
+        /// </summary>
+        internal static string HandWord(bool? lefty) =>
+            lefty == null ? null : lefty.Value ? "lefty" : "righty";
+
+        /// <summary>
+        /// What the box's status line holds: ~58 characters, which is the box's 410 px at the
+        /// status font's 14 px (this build's font is about half an em wide per character, so 7 px
+        /// at 14 px and ~10 px at the body font's 20 px, where the same arithmetic gives the 41
+        /// characters the throw block is kept under). It is here rather than in StatusHud because
+        /// the line now carries the arm AND the hand, and `tools\panel-test.cmd` checks the width
+        /// of the line the box actually draws.
+        /// </summary>
+        internal const int StatusMaxChars = 58;
+
+        /// <summary>
+        /// The box's status line: what the link is doing, then the arm the game is lined up to
+        /// throw with, then the hand the game throws with. The two words at the end are the game's
+        /// own state - `InputHandler.CurrentInputStyle` and `SettingsManager.LeftyMode` - so the
+        /// hand word moves when the player changes the setting on the settings screen, exactly as
+        /// the arm word moves with the game's own F key.
+        ///
+        /// The link's words give way to the two when they together are wider than the box - `Text`
+        /// clips to its rect rather than growing - because the arm and the hand are what a throw
+        /// that flew wrong is looked for on the screen.
+        /// </summary>
+        internal static string StatusLine(string link, string armWord, string handWord)
+        {
+            var head = link ?? "";
+            var tail = "";
+            if (!string.IsNullOrEmpty(armWord)) tail += "  arm " + armWord;
+            if (!string.IsNullOrEmpty(handWord)) tail += "  " + handWord;
+            if (tail == "") return head;
+            // The two spaces before each word belong between words, so a line with nothing in
+            // front of them - no link words yet, or link words cut to nothing by the width -
+            // starts at its first word rather than at a gap.
+            if (head.Length == 0) return tail.TrimStart();
+            if (head.Length + tail.Length > StatusMaxChars)
+                head = Short(head, Math.Max(0, StatusMaxChars - tail.Length));
+            return head.Length == 0 ? tail.TrimStart() : head + tail;
+        }
+
+        /// <summary>Cut a line to what fits, the way the link cuts its own error words.</summary>
+        private static string Short(string s, int max)
+        {
+            if (string.IsNullOrEmpty(s) || s.Length <= max) return s;
+            return max <= 1 ? "" : s.Substring(0, max - 1) + "~";
+        }
+
+        /// <summary>
+        /// The hand warning on the box, at the status font: as many characters as the key note
+        /// under the numbers was measured at (48 characters, about 373 px of the rect's 410 px,
+        /// read off a screenshot with the whole line drawn). The warning is the box's second line
+        /// of small type and the only one of the two that is a problem rather than a reading, so
+        /// it keeps the same budget rather than pushing the numbers out of their rect.
+        /// </summary>
+        internal const int WarnMaxChars = 48;
+
+        /// <summary>
+        /// The one line that says a throw's hand and the game's hand are not the same hand, and
+        /// what to press: null when both hands are known and agree, or when either is unknown.
+        ///
+        /// It is a warning and not a switch. The mod never moves `SettingsManager.LeftyMode` on a
+        /// throw's behalf - what happens to the game when the player's own setting moves under
+        /// them is not known here, and it is a setting the settings screen offers - so the line
+        /// names the mismatch, says which way the disc will fly, and points at the setting. It
+        /// shows while such a throw is registered, including after its disc has flown, because
+        /// that is when the player is wondering why the flight looked wrong.
+        /// </summary>
+        internal static string HandMismatchLine(bool? throwLefty, bool? gameLefty)
+        {
+            if (!throwLefty.HasValue || !gameLefty.HasValue || throwLefty == gameLefty) return null;
+            return throwLefty.Value
+                ? "lefty throw  game right-handed  Lefty mode on"
+                : "righty throw  game left-handed  Lefty mode off";
+        }
+
+        /// <summary>
+        /// The same thing said once in the log, in the sentence a person reads rather than the
+        /// four words the box has room for: which throw, which hand it names, which hand the game
+        /// is in, what the disc will therefore do, and that nothing was changed. Null when there
+        /// is nothing to say.
+        /// </summary>
+        internal static string HandMismatchLog(string throwId, bool? throwLefty, bool? gameLefty)
+        {
+            if (!throwLefty.HasValue || !gameLefty.HasValue || throwLefty == gameLefty) return null;
+            return "techdisc throw " + (throwId ?? "?") + " was thrown " +
+                   (throwLefty.Value ? "left-hand" : "right-hand") + " and the game is in " +
+                   (gameLefty.Value ? "left-hand" : "right-hand") + " mode, so the disc will fly " +
+                   (gameLefty.Value ? "left-handed" : "right-handed") + " - Lefty mode is on the game's " +
+                   "settings screen; nothing here changes it, because that setting is the player's own";
         }
 
         /// <summary>

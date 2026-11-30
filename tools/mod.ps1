@@ -134,6 +134,24 @@ function Plugin-Config-Notes {
     if ($t -match '(?ms)\[Debug\].*?^\s*EnableUIDriver\s*=\s*(\w+)') {
         if ($Matches[1] -eq 'true') { $notes += "Debug.EnableUIDriver is ON (F12 drives the game's menus: a harness feature)" }
     }
+    # The lefty harness. LeftyProbe only ever logs; LeftyMode moves the player's own throwing
+    # hand, which is a settings-screen toggle kept in Unity's PlayerPrefs (HKCU\Software\Spinoff
+    # Games\Disc Golf Masters), not in this file - so a measurement run that set it leaves the
+    # person's game standing in the other hand even after this file is put back. Say so plainly.
+    # Read line by line rather than across the file: an empty LeftyMode value is the key's normal
+    # state and means "untouched", and a regex that can cross a newline reads the next line's
+    # text as that value.
+    foreach ($line in ($t -split "`r?`n")) {
+        if ($line -match '^\s*LeftyProbe\s*=\s*(\w+)') {
+            if ($Matches[1] -eq 'true') { $notes += 'Debug.LeftyProbe is ON (the launch logs this build''s own side arithmetic: a harness feature that changes no play)' }
+        }
+        if ($line -match '^\s*LeftyMode\s*=\s*(.*)$') {
+            $v = $Matches[1].Trim()
+            if ($v -ne '') {
+                $notes += "Debug.LeftyMode = $v is set: that launch calls SettingsManager.SetLeftyMode and moves the player's own throwing hand - the settings screen's toggle, kept in the registry rather than in this file. Nothing a throw asks about touches it, but a measurement run has to put it back: an empty value here, or the setting itself back on the game's settings screen"
+            }
+        }
+    }
     if ($t -match '(?ms)\[TechDisc\].*?^\s*BaseUrl\s*=\s*([^\r\n]+)') {
         if ($Matches[1].Trim() -ne 'https://api.techdisc.com') {
             $notes += "TechDisc.BaseUrl is $($Matches[1].Trim()) - not the real service (a stub a test run left?)"
@@ -215,7 +233,10 @@ switch ($Action) {
         Write-Host '  the launch override off, every Launch value unset, the menu driver and the'
         Write-Host '  other harness keys off, the API at its real address. Keys the plugin no longer'
         Write-Host '  reads - TechDisc.Enabled, Debug.LaunchOverrideInGameControls - go with the file,'
-        Write-Host '  which is replaced whole.'
+        Write-Host '  which is replaced whole, and so does a Debug.LeftyMode a lefty measurement left'
+        Write-Host "  set - but that key only stops the next launch from moving the hand: if this file"
+        Write-Host "  was written while it was on, the game's own LeftyMode setting is whatever that"
+        Write-Host '  launch set it to, on the settings screen.'
         Write-Host "  a swing the game is putting with takes only a putt's numbers, whatever those keys say."
         Write-Host "  $(if ((Enabled-State) -eq 'true') { 'The mod is installed, so a Tech Disc throw throws the disc and its box shows on the left edge: tools\mod.cmd uninstall takes the mod out altogether, and the game then starts exactly as shipped.' } else { 'The mod is not installed: the game starts exactly as shipped.' })"
         Write-Host "  The play token is untouched: it lives with the game's own data, not in this file."

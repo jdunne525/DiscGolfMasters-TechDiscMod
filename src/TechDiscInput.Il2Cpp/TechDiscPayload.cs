@@ -60,6 +60,23 @@ namespace TechDiscInput
         /// "Hyzer flip"), not the arm.
         /// </summary>
         public bool? Forehand;
+        /// <summary>
+        /// Which HAND the throw was made with: true left-hand, false right-hand, null when the
+        /// record names neither.
+        ///
+        /// Handedness is not part of the game's throwing style - its 17 `InputStyle` values are
+        /// stance x arm - so nothing in the mod switches it. It is a player setting
+        /// (`Dgm.SettingsManager.LeftyMode`), and a throw whose hand differs from that setting is
+        /// reported, never corrected: see `TechDiscThrowState.HandMismatchLog`. It is read here
+        /// because the flight a lefty disc takes is the game's business once the game is in the
+        /// hand the throw names, and the panel has to say when it is not.
+        ///
+        /// The spin's sign is not read for it, for the same reason it is not read for the arm
+        /// (`Forehand`): the API documents `spinRpm` as an absolute sense that mirrors between
+        /// left-hand and right-hand throws, and the account's own record disagrees with the
+        /// documentation's own example, so a sign decides nothing here.
+        /// </summary>
+        public bool? Lefty;
         public string Client;
         public string DeviceUid;
         public string DeviceSoftware;
@@ -95,6 +112,7 @@ namespace TechDiscInput
             t.SecondaryType = MiniJson.Text(o, "secondaryType");
             t.Handedness = MiniJson.Text(o, "handedness");
             t.Forehand = ArmOf(t.PrimaryType);
+            t.Lefty = HandOf(t.PrimaryType, t.Handedness);
             t.Client = MiniJson.Text(o, "client");
             t.DeviceUid = MiniJson.Text(o, "deviceUid");
             t.DeviceSoftware = MiniJson.Text(o, "deviceSoftware");
@@ -124,6 +142,49 @@ namespace TechDiscInput
             var s = primaryType.Trim().ToUpperInvariant();
             if (s.Contains("FOREHAND") || s.Contains("SIDEARM") || s.Contains("FH")) return true;
             if (s.Contains("BACKHAND") || s.Contains("BH")) return false;
+            return null;
+        }
+
+        /// <summary>
+        /// The throwing hand out of the record's two places for it: the `handedness` field
+        /// (`LEFT`/`RIGHT`, trimmed, case-insensitive) and the `L`/`R` prefix of `primaryType`
+        /// (`LHBH`, `LHFH`). When both name a hand they are taken to say the same throw, and when
+        /// they disagree `primaryType` wins: it is the record's own classification of the throw,
+        /// it is what the arm is read from, and a `handedness` that contradicts it is the field
+        /// nobody threw with. When neither names a hand the answer is null, which asks for
+        /// nothing and warns about nothing.
+        ///
+        /// `primaryType` is matched on its first letter, and on a spelled-out `LEFT`/`RIGHT`
+        /// inside it, so a `RIGHT-forehand`-style string reads the same way as `RHFH`; a `putt`
+        /// or a tomahawk names no hand.
+        /// </summary>
+        public static bool? HandOf(string primaryType, string handedness)
+        {
+            var field = HandOfField(handedness);
+            var type = HandOfType(primaryType);
+            if (field.HasValue && type.HasValue) return type;
+            if (field.HasValue) return field;
+            return type;
+        }
+
+        private static bool? HandOfField(string handedness)
+        {
+            if (string.IsNullOrEmpty(handedness)) return null;
+            var s = handedness.Trim().ToUpperInvariant();
+            if (s == "LEFT" || s == "L") return true;
+            if (s == "RIGHT" || s == "R") return false;
+            return null;
+        }
+
+        private static bool? HandOfType(string primaryType)
+        {
+            if (string.IsNullOrEmpty(primaryType)) return null;
+            var s = primaryType.Trim().ToUpperInvariant();
+            if (s.Length == 0) return null;
+            if (s[0] == 'L') return true;
+            if (s[0] == 'R') return false;
+            if (s.Contains("LEFT")) return true;
+            if (s.Contains("RIGHT")) return false;
             return null;
         }
 
@@ -193,6 +254,7 @@ namespace TechDiscInput
             sb.Append(" flightNumbers=").Append(Numbers(FlightNumbers, "/").TrimEnd('/'));
             if (!string.IsNullOrEmpty(PrimaryType)) sb.Append(" type=").Append(PrimaryType);
             if (Forehand.HasValue) sb.Append(" arm=").Append(Forehand.Value ? "forehand" : "backhand");
+            if (Lefty.HasValue) sb.Append(" hand=").Append(Lefty.Value ? "left" : "right");
             if (!string.IsNullOrEmpty(WarningStatus)) sb.Append(" warning=").Append(WarningStatus);
             if (!string.IsNullOrEmpty(Hidden) && Hidden != "false") sb.Append(" hidden=").Append(Hidden);
             if (Tags.Count > 0) sb.Append(" tags=").Append(string.Join(",", Tags));

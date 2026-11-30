@@ -25,7 +25,9 @@
     table stated as integers, which is what lets the forehand/backhand switch - the one thing
     in the mod that reaches into the game's own stance - be checked for its map of stances
     without the game running. ThrowStyle.cs, which calls the game, is not compiled here: it is
-    the part only a run can reach.
+    the part only a run can reach. The status line the box draws is composed in
+    TechDiscThrowState.StatusLine rather than in StatusHud for this same reason, so the line the
+    check measures is the line the panel prints, and the hand word that joined it is measured too.
 
     Build:  dotnet build -c Release src\TechDiscPanelCheck
     Run:    tools\panel-test.cmd      (== N passed, M failed ==, exit 1 on any failure)

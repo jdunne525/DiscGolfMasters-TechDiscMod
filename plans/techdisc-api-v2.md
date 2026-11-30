@@ -61,6 +61,55 @@ euler (`transform.localEulerAngles.x += t.initialNoseAngle` in `DiscBehaviour.Th
 Unity turns *downward* for a positive value. Writing the reported number therefore threw a
 nose-up disc nose-down; the measurement is in "What has been run" below.
 
+## Handedness, and what the schema does not say about it
+
+`handedness` is one of the metadata fields: the schema names it and states nothing further about
+it — no enumerated values, no note about which way a left-hand throw's angles read. What the
+account's own throws carry is `handedness: "RIGHT"` beside `primaryType: "RHBH"`, so the two
+fields agree there and `ThrowRecord.HandOf` reads both, taking `primaryType`'s `L`/`R` prefix when
+they disagree (it is the record's own classification of the throw and what the arm is read from).
+`primaryType` carries the hand in its first letter — `LHBH`, `LHFH` — so a hand is readable from
+the classification alone, which is how `plans\techdisc-lefty-throws.md` came to synthesize one.
+
+Two of the flight numbers have no left-hand statement at all:
+
+* **`spinRpm`** is documented as an absolute sense — "positive clockwise, negative
+  counterclockwise, looking from the disc-local +Z (flight-plate side) toward the centre,
+  inverted releases included" — so it mirrors between a left-hand and a right-hand throw without
+  anything being said about handedness. That is why no lefty spin rule is needed: the mod writes
+  the magnitude (`TechDiscThrowState` writes `Math.Abs`, with `TechDisc.InvertSpin` as the only
+  sign switch) and the disc's rotational sense is the game's own,
+  `ThrowAngles.SpinDirection(forehand, lefty)`. The account's `RHBH` throw `1795136250` came back
+  `+972.1` where the documentation's own RHBH example is `-1071.56`, which is a second reason not
+  to read a hand out of a sign.
+* **`hyzerAngle` and `noseAngle`** are documented only as "hyzer angle in degrees — the *corrected*
+  value for display" and "nose angle in degrees — likewise corrected". Nothing in that says whether
+  the correction is thrower-relative, so **the left-hand reading of these two is not documented.**
+
+The question put to Tech Disc support (or to their manual, if a copy reaches this machine — there
+is no browser here, so a fetched page has to be pasted in) is: *for a left-hand throw, is
+`hyzerAngle` the thrower-relative tilt, so a lefty hyzer is the mirror of a righty hyzer in world
+terms, and is `noseAngle` likewise?* **No answer has come back, and none is recorded here.** What
+is used meanwhile is written as an assumption, not as a fact: a left-hand hyzer fades to the
+opposite side of the line from a right-hand hyzer, the physical mirror.
+
+What that assumption is used *for* is the aim of the mod's tilt rule: a throw made with the other
+hand should fade on the mirrored side of the line, and `TechDiscThrowState.HyzerForDisc` turns the
+angle over to get there. What the shipped game does was measured, not assumed — it mirrors a lefty
+disc's spin and natural fade but applies the tilt the same way in world terms either way, so the
+negation goes to the arm **or** the hand, one negation for a disc that is both
+(`plans\techdisc-implementation.md`'s section on the throwing hand, and `tools\panel-test.cmd`).
+None of that says how Tech Disc numbers a left-hand throw: whether their `hyzerAngle` arrives
+thrower-relative or world-relative is still unknown, and a left-handed throw arriving while the game
+throws the other hand is reported rather than corrected.
+
+The left-handed records this repo can produce are synthetic. `tools\techdisc-stub.py --lefty`
+sends `handedness "LEFT"` with `primaryType "LHBH"`, and `--lefty --forehand` as `LHFH`, with the
+same numbers as the drive the shipped game was measured with (58.3 mph, −1120 rpm, hyzer +10,
+nose +4, launch +7, wobble 2.2). Nothing on this account is a left-hand throw, and there is no
+history endpoint to look for one in, so those records test what the **mod** does with a left-hand
+record — its hand reading, its warning, its tilt sign — and never what someone's device sent.
+
 ## Reading it
 
 `src/TechDiscReader` is the command-line client, and it shares its parsing, clock and

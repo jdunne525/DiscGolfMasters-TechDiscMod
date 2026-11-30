@@ -1,7 +1,9 @@
 # Left open — no on/off switch, an installer a player runs, a panel that scrolls
 
 Written 2026-11-28 for task `ZcQT6oC2hZGm`, updated 2026-11-29 after task `9gw0gdMGyfGR`
-closed most of it. The record of what was built and measured is
+closed most of it, and again 2026-11-30 after the left-handed throws of
+[techdisc-lefty-throws.md](techdisc-lefty-throws.md) were measured (item 6 below). The record
+of what was built and measured is
 [handoff-next-session.md](handoff-next-session.md), sections "Since this file was written:
 one build target, an installer, and a window that scrolls" and "…no on and no off, and the
 panel is what the installer is for".
@@ -86,10 +88,18 @@ panel is what the installer is for".
    built dll into `_sandbox\game-full\BepInEx\plugins`, while the real Steam install points at
    `_sandbox\deploy-il2cpp`; `_sandbox\game-full-doorstop-backup.ini` is the ini it had before the
    installer's own was written.
-6. **The forehand/backhand switch has only been played standing still.** `ArmStyleRule` gives the
-   runup (2/3) and knee (13/14) stances twins and `tools\panel-test.cmd` checks them, but no run has
-   thrown from either, and the "style has no other arm to switch to" line — a putt swing, a
-   sidestep — has been reached only in the check, never in the game. Both are one run away: a hole
-   where the game puts you in a runup, and a putt swing with a drive's numbers armed.
-   See [handoff-next-session.md](handoff-next-session.md), "a throw's arm moves the game's
-   forehand/backhand stance".
+6. **The arm switch, and the hand warning, have only been played standing still.** What has been
+   played: the standstill switch both ways (`RHBH`→`RHFH` and back), a stance already in the right
+   arm, no hole loaded, and — 2026-11-30 — the left-handed cases at the same tee, standing still:
+   `LHBH` and `LHFH` with Lefty mode on, and `LHBH` arriving while the game throws right-handed,
+   which is the mismatch the warning is written for. What has not: the runup (2/3) and knee (13/14)
+   stances, which `ArmStyleRule` gives twins and `tools\panel-test.cmd` checks but no run has thrown
+   from — in either hand — and the "style has no other arm to switch to" line (a putt swing, a
+   sidestep), reached only in the check. Lefty mode has not been moved *during* a hole either: every
+   lefty run set it on the frame loop's first frame, before the menu was walked, so what the game
+   does with a stance or an animation when the setting changes mid-round is still unknown, which is
+   why nothing derived from a throw touches it. All of it is one run away: a hole where the game
+   puts you in a runup, a putt swing with a drive's numbers armed, and the settings screen's Lefty
+   toggle pressed between two throws. See
+   [handoff-next-session.md](handoff-next-session.md), "a throw's arm moves the game's
+   forehand/backhand stance" and "a throw's hand is read, reported, never moved".

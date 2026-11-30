@@ -362,7 +362,20 @@ namespace TechDiscInput
             // numbers went onto the disc asks: numbers the game is not going to take must not
             // move where the player stands.
             if (TechDiscThrowState.WrittenToDisc)
+            {
+                // The throwing hand is the one thing a throw asks about that the mod will not
+                // move. The arm is the game's own stance and the game has its own switch for it
+                // (the F key's), so WantArm below still runs; handedness is a player setting on the
+                // settings screen, and what happens to the game when it moves under the player is
+                // not known here. So a throw made with the other hand says so in the log and on the
+                // box and is otherwise thrown as the game throws - which is why the arm switch still
+                // runs in this case: the arm is still the throw's arm, and the warning says the hand
+                // is what is left wrong.
+                var handWarn = TechDiscThrowState.HandMismatchLog(t.Id, TechDiscThrowState.Lefty,
+                    LeftyHarness.ReadGameLefty());
+                if (handWarn != null) Log.LogWarning(handWarn);
                 ThrowStyle.WantArm(TechDiscThrowState.Forehand, t.Id ?? "?", TechDiscThrowState.ThrowType);
+            }
             // The shipping path: a throw you made with your Tech Disc while playing releases
             // the disc in the game.
             if (AutoThrow != null && AutoThrow.Value)

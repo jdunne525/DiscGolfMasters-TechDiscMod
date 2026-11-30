@@ -15,6 +15,12 @@ exercise it -
                                  must sit between 30 days ago and server now, else 400;
                                  204 when nothing newer arrives within --wait-sec
 
+The injected throw is the drive the shipped game was measured with, and two flags change only
+what the record calls it: --forehand says it as a sidearm throw (RHFH) and --lefty as a
+left-hand one (handedness LEFT, LHBH, or LHFH with both). They exist so a game run can see an
+arm and a hand the account has never thrown - see plans/techdisc-lefty-throws.md, which says
+what those synthetic records prove and what they cannot.
+
 and it reproduces the three cases the documentation calls out: a 429 with Retry-After, a
 throw whose throwTime is ahead of the server's clock (device skew, which makes the cursor
 that is built from it a future cursor and earns a 400), and a low-speed attempt under
@@ -205,7 +211,7 @@ class State:
             self.injected.append(t)
         return t
 
-    def inject(self, skew_sec, low_speed=False, forehand=False):
+    def inject(self, skew_sec, low_speed=False, forehand=False, lefty=False):
         now_ms = self.server_now_ms()
         at_ms = now_ms + skew_sec * 1000
         if low_speed:
@@ -213,13 +219,21 @@ class State:
             t = throw(at_ms, speedMph=6.8, warningStatus="LOW_SPEED", primaryType="putt",
                       tags=["connection-check"], flightNumbers=None)
         else:
-            # --forehand says this same measured drive as a sidearm throw. The numbers are the
+            # --forehand says this same measured drive as a sidearm throw, and --lefty as a
+            # left-hand one (handedness LEFT with LHBH, or LHFH with both). The numbers are the
             # ones the shipped game was already measured with, so the only difference a run
-            # sees is the arm the record names - which is what the game's own forehand switch
-            # is being checked against.
+            # sees is the arm and the hand the record names - which is what the game's own
+            # forehand switch and the mod's hand reading are being checked against.
+            #
+            # They are synthetic. Nothing on this account is a left-hand throw and the API lists
+            # no history to look for one in, so a --lefty record says what the MOD does with a
+            # lefty throw, never what someone's device sent.
+            arm = ("LH" if lefty else "RH") + ("FH" if forehand else "BH")
             t = measured(at_ms=at_ms, speed=58.3, spin=-1120.0, hyzer=10.0,
                          nose=4.0, launch=7.0, wobble=2.2, discPresetId="stub-driver",
-                         **({"primaryType": "RHFH", "secondaryType": "Hyzer"} if forehand else {}))
+                         **{"primaryType": arm, "secondaryType": "Hyzer",
+                            "handedness": "LEFT" if lefty else "RIGHT"}
+                         if (forehand or lefty) else {})
         with self.lock:
             self.injected.append(t)
         return t
@@ -362,15 +376,19 @@ def injector(st):
     arrival, skew and dedupe paths all get exercised in one run."""
     if st.args.inject_after > 0:
         threading.Timer(st.args.inject_after,
-                         lambda: st.inject(0, forehand=st.args.forehand)).start()
+                         lambda: st.inject(0, forehand=st.args.forehand,
+                                           lefty=st.args.lefty)).start()
     if st.args.inject_low_speed_after > 0:
         threading.Timer(st.args.inject_low_speed_after, lambda: st.inject(0, low_speed=True)).start()
     if st.args.inject_skew_after > 0:
         threading.Timer(st.args.inject_skew_after, lambda: st.inject(st.args.skew_sec)).start()
     if st.args.inject_second_after > 0:
-        # The other arm, so one run shows the stance moving both ways.
+        # The other arm, so one run shows the stance moving both ways. The hand stays the
+        # --lefty one if --lefty was asked for: a run measuring the arm x handedness
+        # combinations wants both throws from the same hand.
         threading.Timer(st.args.inject_second_after,
-                        lambda: st.inject(0, forehand=not st.args.forehand)).start()
+                        lambda: st.inject(0, forehand=not st.args.forehand,
+                                          lefty=st.args.lefty)).start()
     if st.args.replay_after > 0 and st.replay is not None:
         threading.Timer(st.args.replay_after, lambda: st.inject_replay()).start()
 
@@ -389,6 +407,12 @@ def main():
                     help="say the injected throw as a forehand (primaryType RHFH) rather than "
                          "the default RHBH: the throw a game run is measuring a forehand "
                          "switch on, numbers and all")
+    ap.add_argument("--lefty", action="store_true",
+                    help="say the injected throw as a left-hand throw: handedness LEFT and "
+                         "primaryType LHBH, or LHFH with --forehand, same numbers as the "
+                         "measured drive. Synthetic - no throw on this account is left-handed "
+                         "and the API lists no history to find one in, so these records test "
+                         "what the mod does with a lefty throw")
     ap.add_argument("--inject-second-after", type=float, default=0,
                     help="seconds until a SECOND throw appears, with the other arm than the "
                          "first one's: two throws in a row is how a switch in both directions "

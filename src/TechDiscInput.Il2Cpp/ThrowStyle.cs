@@ -61,12 +61,26 @@ namespace TechDiscInput
         private static float _switchedAt = -1f;
 
         private static string _armWord;      // the panel's word for the stance, refreshed each frame
+        private static bool? _hand;          // the game's throwing hand, refreshed each frame
+        private static string _handWord;     // the panel's word for it
         private static PlayerBehaviour _player;      // the frame loop's player, from Tick
         private static bool _warned;         // one line about a failure to read the game's style
 
         /// <summary>The arm the game is lined up in right now - "forehand", "backhand", or
         /// null when the style names no arm (a putting style). For the panel's status line.</summary>
         internal static string ArmWord() => _armWord;
+
+        /// <summary>The hand the game throws with right now - "lefty" or "righty", null when this
+        /// build does not answer. Read from `SettingsManager.LeftyMode` on the frame loop, so the
+        /// word moves when the player changes the setting on the settings screen, which is the only
+        /// place it is set in a play session.
+        ///
+        /// Reading is all this does. The mod never moves that setting on a throw's behalf - see
+        /// `TechDiscThrowState.HandMismatchLine` and LeftyHarness.cs, which holds the plugin's only
+        /// call to `SetLeftyMode`, behind `Debug.LeftyMode`. The warning is not read from here: a
+        /// throw can arrive on the link's own thread, where the frame's value may be a frame old,
+        /// so `TechDiscLink` reads `LeftyHarness.ReadGameLefty()` directly.</summary>
+        internal static string HandWord() => _handWord;
 
         /// <summary>
         /// Ask for the arm a Tech Disc throw was made with, at the moment its numbers are
@@ -109,14 +123,16 @@ namespace TechDiscInput
         /// a later swing behind a switch that has already been paid for.</summary>
         internal static void StopSettling() => _switchedAt = -1f;
 
-        /// <summary>Once a frame: what stance the game is in, for the panel, and the ask if the
-        /// player has become able to throw since the throw arrived.</summary>
+        /// <summary>Once a frame: what stance the game is in and what hand it throws with, for the
+        /// panel, and the ask if the player has become able to throw since the throw arrived.</summary>
         internal static void Tick(PlayerBehaviour player)
         {
             _player = player;
             int current = Current();
             var arm = ArmStyleRule.ArmOf(current);
             _armWord = arm.HasValue ? ArmStyleRule.ArmWord(arm.Value) : null;
+            _hand = LeftyHarness.ReadGameLefty();
+            _handWord = TechDiscThrowState.HandWord(_hand);
             if (_want != null) SwitchNow();
         }
 

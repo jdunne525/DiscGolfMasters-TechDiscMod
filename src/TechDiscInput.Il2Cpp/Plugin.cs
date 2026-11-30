@@ -165,6 +165,8 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> _showHud;
         internal static ConfigEntry<bool> _showAngleLines;
         internal static ConfigEntry<bool> _uiDriver;
+        internal static ConfigEntry<bool> _leftyProbe;
+        internal static ConfigEntry<string> _leftyMode;
         internal static ConfigEntry<float> _scriptPower;
         internal static ConfigEntry<string> _scriptMethod;
         internal static ConfigEntry<bool> _skipLineVisuals;
@@ -237,6 +239,15 @@ namespace TechDiscInput
                 "Draw the 0-degree line across the aiming view, so the game's target crosshairs read as an offset from level, and a green line at the angle the disc would leave at while a launch angle is armed. Off draws nothing on the view; the status box is Debug.ShowStatusHud.");
             _uiDriver = Config.Bind("Debug", "EnableUIDriver", false,
                 "Allow F12 to drive the game's menus by pressing its own UI buttons. Off by default: it exists so the harness can reach a hole unattended, and a normal play session should not have it on.");
+            // The throwing hand. The mod never changes it on a throw's behalf - a throw whose
+            // hand differs from the game's is reported, not fixed - so these two keys are how
+            // the left-handed case can be measured at all: one reads the build's own side
+            // arithmetic, the other stands the player in the other hand for the measurement and
+            // for nothing else. LeftyHarness.cs is the only place SetLeftyMode is called.
+            _leftyProbe = Config.Bind("Debug", "LeftyProbe", false,
+                "Log the shipped build's own side arithmetic once, on the frame loop's first frame: ThrowAngles.SpinDirection for the four arm x handedness combinations, ThrowAngles.RollerSide for the player's active throw type in both hands, and the game's own throwing-hand setting and the player-pref key behind it. It reads and changes nothing; it is what the hyzer rule for a left-handed disc is keyed on, measured rather than reasoned out.");
+            _leftyMode = Config.Bind("Debug", "LeftyMode", "",
+                "Harness only, and the ONLY place this mod ever calls SettingsManager.SetLeftyMode. Empty (the default) = the game's throwing hand is untouched. \"true\" or \"false\" calls SetLeftyMode once, on the frame loop's first frame, and logs the value read back. LeftyMode is the player's own setting - the settings screen's toggle - so a measurement run sets it back to an empty value before it ends: tools\\mod.cmd play-normal writes the file without this key, and tools\\mod.cmd status names it while it is set. Nothing derived from a throw reads or writes it.");
             _scriptPower = Config.Bind("Launch", "ScriptedPower", 0.8f,
                 "Power (0..1) set on the player at the release, before the throw is fired.");
             _scriptMethod = Config.Bind("Launch", "ScriptedMethod", "Swing",
@@ -277,6 +288,8 @@ namespace TechDiscInput
             SideStep.MaxM = _sideStepMaxM;
             AimKeys.Enabled = _aimKeys;
             AimKeys.Strength = _aimKeyStrength;
+            LeftyHarness.Probe = _leftyProbe;
+            LeftyHarness.Mode = _leftyMode;
             // While the UI driver's test mode is on, one line says what the arrow keys have to
             // work with - the switch, the push, the keyboard, and whether the game's mouse-look
             // seam runs here at all. Whether a key reached the game is the first thing a person
@@ -390,6 +403,13 @@ namespace TechDiscInput
                         $"{(_aimKeys != null && _aimKeys.Value ? "on" : "off")} (Controls.AimKeys), " +
                         $"push {AimKeys.StrengthText()} (Controls.AimKeyStrength; the game reads a stick " +
                         $"under 0.20 as nothing, so that is the floor)");
+            // Whether this launch stands the player in the other throwing hand. Said at Awake,
+            // because a game that starts left-handed because a test run left this key set is a
+            // machine handed over wrong, not a measurement.
+            Log.LogInfo("lefty harness: " + LeftyHarness.DescribeMode() +
+                        (_leftyProbe != null && _leftyProbe.Value
+                            ? "; Debug.LeftyProbe is on, so the build's side arithmetic is logged on the first frame"
+                            : "; Debug.LeftyProbe is off"));
             Log.LogInfo("THROW SOURCE: " + ThrowSourceName() + " - it is always the Tech Disc, and it is shown on screen too (Debug.ShowStatusHud)");
             Log.LogInfo($"TechDisc link: listening from launch; play token {TechDiscTokenStore.Describe(TechDiscTokenStore.ReadToken(TechDiscTokenStore.TokenPath(_techTokenFile.Value), out _))} " +
                         $"in {TechDiscTokenStore.TokenPath(_techTokenFile.Value)} - tools\\techdisc-token.ps1 shows and changes it");
@@ -680,15 +700,21 @@ namespace TechDiscInput
                 }
                 if (hyzer != float.MinValue)
                 {
-                    // The angle the disc takes is the mapped angle negated when this disc is
-                    // thrown forehand: the game flips a forehand's spin but not its tilt, so the
-                    // same tilt fades a forehand disc the other way from what the throw reported.
-                    // The rule is TechDiscThrowState's, and the number it lands on is reported
-                    // back there, so the arrow on the box is the number on the disc.
-                    var discHyzer = TechDiscThrowState.HyzerForDisc(hyzer, t.forehand);
+                    // The angle the disc takes is the mapped angle turned over when this disc is a
+                    // forehand disc or a left-hand one: the game mirrors a throw's spin with the arm
+                    // and the hand but tilts the disc the same way in world terms either way, so a
+                    // throw that is the mirror of a right-handed backhand one has to have its angle
+                    // turned over to fade on its own side. Both flags are the disc's own, read here
+                    // rather than from the Tech Disc record, because the disc flies with the hand it
+                    // was built with and the hand warning says so when the two differ. The rule and
+                    // the four flights it comes from are TechDiscThrowState.HyzerForDisc; the number
+                    // it lands on is reported back there, so the arrow on the box is the number on
+                    // the disc.
+                    var discHyzer = TechDiscThrowState.HyzerForDisc(hyzer, t.forehand, t.lefty);
+                    var whyNegated = TechDiscThrowState.HyzerNegatedBecause(t.forehand, t.lefty);
                     t.initialHyzerAngle = discHyzer;
                     changed += $" hyzer->{discHyzer:0.0}" +
-                               (discHyzer == hyzer ? "" : " (forehand, negated)");
+                               (whyNegated == null ? "" : $" ({whyNegated}, negated)");
                     if (discHyzer != hyzer)
                         TechDiscThrowState.RecordReleaseValue("hyzerAngle", discHyzer);
                 }
@@ -980,6 +1006,10 @@ namespace TechDiscInput
                                 $"Keyboard.current={(kb == null ? "null" : "ready")}");
                 }
                 var player = UnityEngine.Object.FindAnyObjectByType<PlayerBehaviour>();
+                // Once, on this first frame: the build's side arithmetic, and the harness's own
+                // throwing hand if Debug.LeftyMode names one. Both are test features; with the
+                // keys off this does nothing at all.
+                LeftyHarness.Tick(player);
                 if (kb != null)
                 {
                     // Fraps on this machine emits a bare F9 of its own, so a tap of F9
