@@ -886,6 +886,44 @@ Written 2026-11-29 at the end of task `wiepqu1EKl1E`.
   `Launch.HyzerAngleDeg` and `TechDisc.InvertHyzer` decide the mapped number, and a forehand disc
   takes that number negated whatever they say.
 
+## Since this file was written: the arrow keys steer the aim, up and down and side to side
+
+Written 2026-11-29 at the end of task `7iD7w0gppMcx`.
+
+* **What was asked**: arrow keys that change the throw direction the way the mouse does - up and
+  down the launch angle, left and right the sideways direction.
+* **It is the game's aim, not a copy of it.** `AimKeys` raises
+  `InputHandler.onLeftStickInputChanged` - the event the mouse's own look raises - with the
+  arrows' direction, and the game does the rest: `PlayerInput.OnLeftStickInputChanged` puts it
+  on `lookInput`, `Update` turns `aimHolder` with `UpdatePlayerRotation`, and `ThrowDisc`
+  releases along that holder's forward. The game's ramp-up rate, its ±30 degree cap
+  (`aimHolder.forward.y = ±0.5`) and its tee-pad limit apply as they ship, and every reader of
+  the aim - the box's angle line, the `0°` dash, the drift line, the release record the launch
+  angle is added to - sees the steered direction with no change of its own. The holder is never
+  touched: the game owns it over the throw and for the next lie.
+* **`Controls.AimKeys` (default on) and `Controls.AimKeyStrength` (default 0.25, floor 0.2)**
+  are the two config entries. 0.2 is the game's own stick deadzone - below it
+  `OnLeftStickInputChanged` writes zero, so a weaker push is a key that does nothing; 1 is a
+  stick shoved all the way over. A release is answered with `Vector2.zero`, and again while the
+  aim is still going the released key's way, because `lookInput` keeps the vector it was given.
+* **Measured on Canon Park 1** (`_sandbox\game-full`; `_sandbox\ar-go.sh` walks splash → menu →
+  course → tee and leaves the game running): the aim's reading walked `+2.0 → +12.2 degrees up`
+  during an up-arrow hold, down through level to `-8.2` on a down hold, and `+21.2 degrees right`
+  then `-1.6 degrees left` on the sideways holds; the throw that followed read
+  `hook: PlayerBehaviour.ThrowDisc dir=(0.17, 0.19, -0.97) aim=+11.1` and
+  `launch: … elev=15.5 … aimkeys=+11.2 up, -8.9 left of the aim the game pointed`. That disc went
+  OUT OF BOUNDS, which is what a changed direction looks like. A throw with the arrows untouched
+  carries no `aimkeys=` and the box reads `aim keys  none  (the game's own aim)`.
+* **The game's own limit showed up as designed**: at that tee a right arrow swept 21 degrees
+  across the fairway while a left arrow at the same lie changed nothing, because
+  `maxTeepadSidewayRotation` holds the aim to the pad. The mod refuses no key; the game turns
+  what it allows.
+* **On the box** the turn is one line under the angle line, so the body's longest case went from
+  eight lines to nine: `BodyH` 205 → 228 and `PanelH` 305 → 328, and the note line now reads
+  `arrows aim  z left  x right  backspace = the lie`. `tools\panel-test.cmd` covers the turn
+  arithmetic (`AngleProjection.TurnDeg`, which wraps at ±180° and keeps an unread aim NaN):
+  152 checks, 0 failures.
+
 ## Prompt for the next session
 
 ```
@@ -991,11 +1029,26 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
 * `BepInEx.cfg` must leave `UnityBaseLibrariesSource` empty — the CDN 404s for Unity
   6000.x, so interop generates from the game's own metadata.
 * `harmony.PatchAll(type)` bound 1 of 4 patches with no error. Patches are applied per
-  method through `AccessTools.Method` and the patched count is logged; all seven bind:
+  method through `AccessTools.Method` and the patched count is logged; all eight bind:
   `InputHandler.OnPowerUp`, `InputHandler.OnDiscAngle`, `PlayerBehaviour.ThrowDisc`,
   `DiscBehaviour.Throw` (+ the Route C prefix), `Throw.ThrowComplete`, the
-  `InputLineVisuals` guard, and `PlayerInput.UpdatePlayerPositionOnTeepad` (the side
-  step's hold; its name is passed as a string because it is private).
+  `InputLineVisuals` guard, `PlayerInput.UpdatePlayerPositionOnTeepad` (the side
+  step's hold; its name is passed as a string because it is private) and
+  `InputHandler.MouseLook` (where the arrow keys' look input is added to the mouse's).
+* **A Harmony patch on a MonoBehaviour's own `Update` does not run on this build.** It applies
+  and logs (`patched PlayerInput.Update with LookPrefix`) and then never fires: Unity IL2CPP
+  calls `Update` through its own invoker, which keeps the method pointer Harmony did not
+  replace. Patch a method the game calls from its own code instead - an `InputAction` callback
+  such as `InputHandler.OnPowerUp` or `InputHandler.MouseLook` patches the way these others do.
+* **`InputHandler.MouseLook` never runs in the mouse-and-keyboard style here**: a postfix on it
+  counted 0 calls while a tee was being aimed at, mouse moves included. The aim is therefore
+  whatever `PlayerInput` last put on `lookInput`, and nothing clears it on the next frame -
+  raising `InputHandler.onLeftStickInputChanged` from the plugin's frame loop turns the aim
+  (measured: -0.1° to +14.1° in a 1.5 s hold) and the game releases along the turned aim.
+* **Injected arrow keys are extended keys.** `SendInput` without `KEYEVENTF_EXTENDEDKEY`
+  delivers an event Unity's keyboard never reads, so a keyboard feature looks dead while the
+  same harness's `Z`, `X` and F-keys land. The drive-game-from-screenshots skill's
+  `scripts\input.ps1` sets that flag.
 * **The game walks a player near the tee pad back to the pad, 1 m per second.**
   `PlayerInput.Update` calls `UpdatePlayerPositionOnTeepad()` while
   `PlayerBehaviour.IsPositionAtTheTeepad(position)` (2 m) holds, and that does

@@ -7,7 +7,7 @@
 // neither: it is one column of short words and numbers with its own dark backing, and it shows
 // only while a hole is loaded.
 //
-// Four things, all visible in the game rather than only in the log:
+// Five things, all visible in the game rather than only in the log:
 //
 //   * what the link is doing, in one line: listening to which address, a throw detected, an
 //     attempt too slow to be a throw, no play token, a request failing. This is the line that
@@ -19,9 +19,11 @@
 //     the game is holding is not on this box at all: the disc is the hole's, and the launch
 //     log line names it when it matters;
 //   * the side step: where you stand relative to the lie, on its own line above the numbers;
-//   * and at the bottom, in the smallest type on the box, the keys of that step:
-//     `z left  x right  backspace to the lie`. It is the one line here that offers an action
-//     rather than reporting a state - the others are readings.
+//   * the arrow keys: how far they have turned the aim from where the game pointed it - the
+//     launch angle and the azimuth the disc leaves along - on its own line under the angle;
+//   * and at the bottom, in the smallest type on the box, the keys of both:
+//     `arrows aim  z left  x right  backspace = the lie`. It is the one line here that offers an
+//     action rather than reporting a state - the others are readings.
 //
 // The launch-angle gauge this panel used to carry is gone. It was 240 px tall, it sat beside
 // the game's own gauge, and the three numbers on the angle line say the same thing in one line.
@@ -33,8 +35,8 @@
 //
 // The throw-stats lines themselves are written by TechDiscThrowState.PanelBlock, which is
 // where the API-value-to-game-value mapping lives and where tools\panel-test.cmd checks them.
-// The block and the two lines above it are eight lines at most, which is what the body rect
-// holds; a ninth line is drawn past the rect and cut off, and the line that used to be cut off
+// The block and the three lines above it are nine lines at most, which is what the body rect
+// holds; a tenth line is drawn past the rect and cut off, and the line that used to be cut off
 // was the launch angle.
 //
 // It is UGUI (Canvas + Text + RawImage) built from code, because the game has no HUD slot
@@ -44,7 +46,8 @@
 // font asset at all. Which path it took is logged, so a blank HUD is diagnosable.
 //
 // Everything it prints is read from the config entries, from LaunchState, from
-// TechDiscThrowState and from SideStep's current shift - it changes nothing. With Debug.ShowStatusHud = false the canvas is
+// TechDiscThrowState, from SideStep's current shift and from AimKeys' turn of the aim - it
+// changes nothing. With Debug.ShowStatusHud = false the canvas is
 // disabled and the mod draws nothing.
 
 using BepInEx.Configuration;
@@ -167,20 +170,20 @@ namespace TechDiscInput
         // bottom-left prompt and of its throw gauge at the middle of the screen. The throw's
         // numbers are the reason it is this size: they are the thing a person reads off the
         // screen mid-throw, so they are set at a size that reads at arm's length rather than at
-        // 12 px. The box is sized for the longest body it can hold - the angle line, the side
-        // step line and the throw's six lines, eight lines at the body font's 23 px pitch -
-        // because a Text clips to its rect rather than growing, and the key note below that
-        // block is its own line at the status font.
+        // 12 px. The box is sized for the longest body it can hold - the angle line, the aim
+        // keys' turn, the side step line and the throw's six lines, nine lines at the body
+        // font's 23 px pitch - because a Text clips to its rect rather than growing, and the key
+        // note below that block is its own line at the status font.
         private const float PanelX = 16f;                 // from the left edge of the screen
         private const float PanelW = 430f;
-        private const float PanelH = 305f;
+        private const float PanelH = 328f;
         private const float Pad = 10f;
         // ~41 characters at the body font (the build's font sets a digit at 0.556 em), which
         // is what tools\panel-test.cmd keeps the throw block under.
         private const float TextW = PanelW - 2 * Pad;     // 410 px
         private const float TitleH = 28f;
         private const float StatusH = 19f;
-        private const float BodyH = 205f;                 // eight lines at the body font
+        private const float BodyH = 228f;                 // nine lines at the body font
         private const float HintH = 20f;                  // the key note, one line
         // The body's font is the throw's numbers, and they are what the eye is looking for:
         // speed, spin, hyzer, nose, launch, and the angle line above them. The key note is at
@@ -192,10 +195,10 @@ namespace TechDiscInput
         private const float TitleY = Pad;
         private const float StatusY = TitleY + TitleH + 1f;
         private const float BodyY = StatusY + StatusH + 4f;
-        // 8 px under the body's rect: the longest body the box holds is eight lines - the angle
-        // line, the side step line and the throw's six - and this build's font puts a 20 px line
-        // on a 23 px pitch (measured on a screenshot: two body lines 23 rows apart), so eight
-        // lines end well inside the rect and the note begins clear of them.
+        // 8 px under the body's rect: the longest body the box holds is nine lines - the angle
+        // line, the aim keys' turn, the side step line and the throw's six - and this build's
+        // font puts a 20 px line on a 23 px pitch (measured on a screenshot: two body lines 23
+        // rows apart), so nine lines end well inside the rect and the note begins clear of them.
         private const float HintY = BodyY + BodyH + 8f;
         // The note is dimmer than the readings above it: it is a reminder of a key, not another
         // reading to take off the box.
@@ -287,12 +290,16 @@ namespace TechDiscInput
         private static string Status() => TechDiscLink.HudStatus();
 
         /// <summary>
-        /// The one line that offers an action rather than a reading: the side step's keys. The
-        /// step moves the lie you throw from and has no control of the game's own to point at -
-        /// the line above the numbers says where you ended up, this says what presses it. It is
-        /// the one line on this box with nothing else on screen for it.
+        /// The one line that offers an action rather than a reading: the keys of both controls
+        /// the box belongs to. The step moves the lie you throw from and the arrows turn the
+        /// direction you throw along, and neither has a control of the game's own to point at -
+        /// the lines above say where you ended up and what the aim is, this says what presses
+        /// it. It is the one line on this box with nothing else on screen for it, so it names
+        /// all five keys in the fewest words that stay inside the box's width at 14 px: 48
+        /// characters, about 373 px of the 410 px the rect holds - and it was read off the
+        /// screen at 1920x1080 with the whole line drawn, no word cut.
         /// </summary>
-        private static string SidestepHint() => "z left  x right  backspace to the lie";
+        private static string SidestepHint() => "arrows aim  z left  x right  backspace = the lie";
 
         private static bool AddMode() =>
             LaunchMode == null || !LaunchMode.Value.Trim().StartsWith("Replace", StringComparison.OrdinalIgnoreCase);
@@ -308,6 +315,9 @@ namespace TechDiscInput
         {
             var sb = new System.Text.StringBuilder();
             sb.Append(AngleLine());
+
+            var steer = AimKeys.HudLine;
+            if (!string.IsNullOrEmpty(steer)) sb.Append('\n').Append(steer);
 
             // Where the disc would leave from: the side step, said while a shot is being
             // lined up. It is the other half of "where is this throw going" - the angle line

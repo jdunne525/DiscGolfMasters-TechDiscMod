@@ -6,9 +6,9 @@
 // the panel is a box on the left edge and the game's
 // own UI keeps the rest of the screen - so a line gives its number, and when the number the
 // disc took differs from the number Tech Disc reported the arrow shows both. The block is
-// six lines at most, because the box's body rect holds eight and the angle line and the side
-// step line sit above it: a seventh line here pushed the launch angle out of that rect, and
-// the launch angle is the one number a person looks for.
+// six lines at most, because the box's body rect holds nine and the angle line, the arrow
+// keys' turn line and the side step line sit above it: a seventh line here pushed the launch
+// angle out of that rect, and the launch angle is the one number a person looks for.
 //
 // Why this exists as its own thing: a throw arrives as a ThrowRecord, its numbers are
 // written onto the launch override, and after that the only trace of them was a line in

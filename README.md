@@ -91,6 +91,32 @@ after it. The aim is untouched: a step goes sideways to the line being thrown. W
 moves you to a new lie, the step ends and the game's own lean-out takes the position back the
 moment you move it by hand.
 
+### Steering with the arrow keys
+
+The direction a throw leaves along is the aim you are holding, and the arrow keys change it the
+way the mouse does:
+
+| key | what holding it does |
+|---|---|
+| `Up` / `Down` | raise or lower the **launch angle** the disc leaves at |
+| `Left` / `Right` | turn the aim **sideways**, and with it the line the drift is measured against |
+
+They are the game's own aim, not a copy of it: an arrow moves the aim the game itself turns, so
+the game's turn rate, its ±30 degree cap and its tee-pad sideways limit apply as they ship —
+measured on Canon Park 1, a right arrow swept 21 degrees across the fairway while a left arrow
+at the same lie was held at the aim the hole gave. Hold a key to keep turning, let go to stop;
+the aim stays where you left it and the disc leaves along it. The box prints
+`aim keys ±N° up ±N° right/left` under the angle line, measured against the aim the game pointed
+you at, and the throw's log line carries the same numbers as `aimkeys=`.
+
+Two config entries belong to them: `Controls.AimKeys` (the switch, on by default) and
+`Controls.AimKeyStrength` (how fast an arrow turns the aim, 0.2 to 1 — the game reads a stick
+under 0.20 as nothing, so 0.2 is the floor; 1 is a gamepad stick shoved all the way over). With
+the switch off the arrows raise nothing and the aim is the mouse's and the stick's alone. The
+arrows are in neither the game's own gameplay keys nor any of its input callbacks, so they cost
+no game control; and like the mouse's aim they stand back while a menu, a transition screen or
+the action wheel has the screen.
+
 ## Take it out
 
 **Add and remove programs** → "Tech Disc mod for Disc Golf Masters" → Uninstall. It removes
@@ -104,6 +130,7 @@ installed it and online modes work again.
 |---|---|
 | no green `TECH DISC` box on the left | the mod is not loaded; the panel says "NOT INSTALLED" |
 | box says `not armed — …` | a throw arrived and was not put on a disc, with the reason |
+| arrow keys turn nothing | a menu, a transition screen or the action wheel has the screen, as they do the mouse's aim; or the aim already sits at the limit this tee pad allows |
 | game starts with the modification dialog | normal; press Enter |
 | panel shows a key with an expiry in the past | paste a new Play token |
 | the disc flies nothing like your throw | check the box's numbers; the nose angle's sign has its own checkbox |

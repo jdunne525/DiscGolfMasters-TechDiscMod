@@ -95,6 +95,7 @@ namespace TechDiscPanelCheck
             ArmedValueBeatsTheConfig();
             TheLaunchAngleVector();
             TheAimSignAddsRatherThanSubtracts();
+            TheArrowKeysTurnIsSaidInAngles();
 
             // --print: the block a complete throw produces, for reading against a
             // screenshot of the panel without running the game.
@@ -819,6 +820,53 @@ namespace TechDiscPanelCheck
             Check("a level aim and a 0-degree throw leave level",
                   Near(AngleProjection.ElevationDeg(thrownLevel[0], thrownLevel[1], thrownLevel[2]), 0.0));
         }
+
+        /// <summary>
+        /// The arrow keys' turn of the aim, which is what the panel's `aim keys` line and the
+        /// launch line's `aimkeys=` say. The game turns the aim about the world's up -
+        /// `aimHolder.Rotate(Vector3.up, x)` for a mouse or stick delta to the right - which
+        /// moves a north aim toward +x, and AzimuthDeg is atan2(x, z), so a turn right is a
+        /// positive turn: the sign every angle in this mod is read with. And the turn is
+        /// wrapped, so an aim pushed through north says 2 degrees and not -358.
+        /// </summary>
+        private static void TheArrowKeysTurnIsSaidInAngles()
+        {
+            var north = new[] { 0.0, 0.0, 1.0 };
+
+            Check("an aim the arrows turned to the right is a positive turn",
+                  Near(AngleProjection.TurnDeg(Azimuth(north), Azimuth(TurnedAboutUp(north, 10.0))), 10.0));
+            Check("and one turned to the left is a negative turn",
+                  Near(AngleProjection.TurnDeg(Azimuth(north), Azimuth(TurnedAboutUp(north, -10.0))), -10.0));
+            Check("an aim nobody steered is no turn", Near(AngleProjection.TurnDeg(Azimuth(north), Azimuth(north)), 0.0));
+            Check("a turn across north is said the short way round",
+                  Near(AngleProjection.TurnDeg(179.0, -179.0), 2.0));
+            Check("and the other way round the other way", Near(AngleProjection.TurnDeg(-179.0, 179.0), -2.0));
+            Check("a full circle round is no turn", Near(AngleProjection.TurnDeg(0.0, 360.0), 0.0));
+            Check("an aim the game could not read is not reported as no turn",
+                  double.IsNaN(AngleProjection.TurnDeg(double.NaN, 10.0)));
+
+            // The two numbers on the line come from one direction: turned 20 degrees right
+            // from an aim held 10 degrees up. That is what the disc is released along, so a
+            // line saying `+10.0° up  +20.0° right` has to carry both.
+            var upRight = TurnedAboutUp(Tilted(north[0], north[1], north[2], 10.0), 20.0);
+            Check("steering up and right leaves an aim 10 degrees up and 20 degrees right",
+                  Near(AngleProjection.ElevationDeg(upRight[0], upRight[1], upRight[2]), 10.0) &&
+                  Near(AngleProjection.TurnDeg(Azimuth(north), Azimuth(upRight)), 20.0));
+            Check("and still that same elevation after the turn, so the panel's two numbers agree",
+                  Near(AngleProjection.AzimuthDeg(upRight[0], upRight[1], upRight[2]), 20.0));
+        }
+
+        /// <summary>An aim turned about the world's up, which is how the game turns it: a
+        /// positive turn is toward +x, the aim's right.</summary>
+        private static double[] TurnedAboutUp(double[] aim, double deg)
+        {
+            var r = deg * Math.PI / 180.0;
+            var c = Math.Cos(r);
+            var s = Math.Sin(r);
+            return new[] { aim[0] * c + aim[2] * s, aim[1], -aim[0] * s + aim[2] * c };
+        }
+
+        private static double Azimuth(double[] v) => AngleProjection.AzimuthDeg(v[0], v[1], v[2]);
 
         /// <summary>The aim tilted to an elevation, as three doubles.</summary>
         private static double[] Tilted(double x, double y, double z, double deg)

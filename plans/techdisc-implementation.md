@@ -21,7 +21,7 @@ hold are still written down in one place.
 |---|---|
 | `plans/techdisc-input-feasibility.md` | The findings: Steam/store evidence, engine + scripting backend, the throw input pipeline, three mod routes, risks, staged plan |
 | `plans/techdisc-api-v2.md` | The TechDisc V2 API as it is published: the four release numbers, the server-time cursor rules that say a throw is new, low-speed attempts, rate limits, and where the play token is kept |
-| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the box on the left edge that says what the link is doing, lists that throw's numbers at 20 px — the launch angle with the aim it is added to — and puts `z left  x right  backspace to the lie` under them, and `AngleLines`, the dash at the crosshairs that marks 0 degrees and the dash at the angle the disc leaves at, both only while a shot is being lined up, and `SideStep`, the tap-based side step: `Z`/`X` walk you one step left or right of the aim and leave you there to throw from |
+| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the box on the left edge that says what the link is doing, lists that throw's numbers at 20 px — the launch angle with the aim it is added to — and puts `arrows aim  z left  x right  backspace = the lie` under them, and `AngleLines`, the dash at the crosshairs that marks 0 degrees and the dash at the angle the disc leaves at, both only while a shot is being lined up, and `SideStep`, the tap-based side step: `Z`/`X` walk you one step left or right of the aim and leave you there to throw from, and `AimKeys`, the arrow keys that steer that aim the way the mouse does - `Up`/`Down` raise or lower the launch angle, `Left`/`Right` turn it sideways, all of it through the game's own `InputHandler.onLeftStickInputChanged` so the game's rate, its +-30 degree cap and its tee-pad limit are the ones that apply |
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id, and the documented new-throw wait loop. It compiles the plugin's `MiniJson.cs`, `ServerClock.cs`, `TechDiscTokenStore.cs` and `TechDiscPayload.cs`, so what it tests is what the game runs |
 | `tools/mod.ps1`, `tools/mod.cmd` | Put the mod in and say what is where: `install`, `uninstall`, `play-normal`, `status`. There is no on and no off, so `enable` and `disable` are accepted only to say so - `enable` installs, `disable` points at `uninstall` and `play-normal`. There is no throw-source action either: the Tech Disc throws whenever the plugin loads. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
 | `src/TechDiscModGui/`, `tools/mod-gui.cmd` | The same things in a window instead of a prompt: one `Install` button, `Uninstall`, `Rebuild plugin`, `Refresh`, starting the game, what the mod does in game, the API key, the log. The readme calls it "The control panel". It runs the repo's `tools\*.ps1` rather than re-implementing them, and it reads and writes the play token through `TechDiscTokenStore` - the plugin's own file, compiled in here as `src/TechDiscReader` compiles it |
@@ -117,13 +117,14 @@ land after the prompt came back.
 
 **The Tech Disc's side of the throw is said on screen**, in a box against the left edge of
 the screen, centred vertically, that appears while a hole is loaded: `TECH DISC` in green,
-the link's state on one line under it, the release angle under that, where the side step left
-you, and under those the Tech Disc throw the mod has registered - a label and a number per
-input, big enough to read at a glance (`Debug.ShowStatusHud = false` hides the box; the log
-always says what wrote a throw). It is 430 px wide and 305 tall - a 22 px title, a 14 px
-status line, a 20 px body and a 14 px note under it - and it is placed clear of the game's own
-UI: the bottom-left corner, where the "Hold to Replay" prompt appears after a disc has flown,
-is left to the game, and so is the game's own launch-angle dial at the middle of the screen.
+the link's state on one line under it, the release angle under that, what the arrow keys have
+turned that aim, where the side step left you, and under those the Tech Disc throw the mod has
+registered - a label and a number per input, big enough to read at a glance
+(`Debug.ShowStatusHud = false` hides the box; the log always says what wrote a throw). It is
+430 px wide and 328 tall - a 22 px title, a 14 px status line, a 20 px body of nine lines and a
+14 px note under it - and it is placed clear of the game's own UI: the bottom-left corner, where
+the "Hold to Replay" prompt appears after a disc has flown, is left to the game, and so is the
+game's own launch-angle dial at the middle of the screen.
 Every throw's log line names what wrote it too:
 
 ```
@@ -137,20 +138,26 @@ plugin is loaded. Measured from Canon Park 1's tee with nothing armed, after a t
 config file had been cleared with `tools\mod.cmd play-normal`: `mph=53.1 rpm=1079.3
 hyzer=0.0 nose=0.0 elev=4.8`, 275.0 ft, 38.6 ft left of the aim line — the game's own throw.
 
-**The note under the block is the side step's keys**: `z left  x right  backspace to the
-lie`, in the smallest type on the box. It is the one line on the box that offers an action
-rather than reporting a reading, and the side step has no control of the game's own to point
-at - the line above the numbers says where the last step left you, this says what presses it.
-It replaced the note that named `Ctrl+F12`, which went with the throw-source switch; the
-measurement of that note is kept below because it is what sized the box.
+**The note under the block is the keys that move you and the aim**: `arrows aim  z left  x
+right  backspace = the lie`, in the smallest type on the box. It is the one line on the box that
+offers an action rather than reporting a reading, and neither the arrow keys nor the side step
+has a control of the game's own to point at - the two lines above the numbers say where the aim
+and the last step left you, this says what presses them. It replaced the note that named
+`Ctrl+F12`, which went with the throw-source switch; the measurement of that note is kept below
+because it is what sized the box.
 
 Measured at 1920x1080 with `_sandbox/run-off.sh`, which drives to Canon Park 1 and shoots:
 the darkened backing spans rows 387..691 - the box is centred, so the 25 px it gained went 12
 rows up and 12 down, and the course sign below it is still the game's - with the note's glyphs
 on rows 666..674, eight rows under where the longest body line lands. That gap is the whole of
-why the body is eight lines: this build's font puts its 20 px lines on a 23 px pitch, the body
-rect is 205 px (eight lines, 184 px) and a `Text` clips to its rect rather than growing, so a
-ninth line fell outside it and was not drawn at all.
+why the body is sized by its longest body: this build's font puts its 20 px lines on a 23 px
+pitch, and a `Text` clips to its rect rather than growing, so a line past the rect is not drawn
+at all. The longest body was eight lines (the angle line, the side step line and the throw's six)
+at 205 px; the arrow keys' turn line makes it nine, so the body rect is 228 px and the box 328.
+The box is centred vertically, and that centring is what the rows above follow: 305 tall put its
+top at (1080 - 305) / 2 = 387, which is exactly the row the measured backing starts on, so 328
+tall puts it at 376 and its bottom at 704 - 13 rows higher and 13 lower, and the note's glyphs land
+on rows 679..687 by the same arithmetic, still above the game's own bottom-left corner.
 
 **The box needs the loader, and that is the whole of "the pane is gone".** It is drawn by the
 plugin, so with BepInEx not loading nothing is drawn — no box, no dashes, no `TechDiscInput`
@@ -302,6 +309,94 @@ they are read from `Keyboard.current` in the plugin's frame loop, and each press
 `wasPressedThisFrame` rather than `isPressed`: a key injected and released inside one frame is
 invisible to `isPressed` on both frames, and a bare injected Backspace was measured producing
 nothing while only `isPressed` was read.
+
+## The arrow keys: steering the aim, and the seam the mouse aims through
+
+**The aim is the direction the disc leaves along**, so a key that changes the aim changes the
+throw: `Up`/`Down` raise or lower the launch angle, `Left`/`Right` turn it sideways. The mod
+feeds the game's own aiming seam rather than moving the aim transform, because the game owns
+that transform - over the throw, through the flight, and again when it points it at the basket
+for the next lie (`PlayerBehaviour.MoveToLie`, which is why an aim read outside a lined-up shot
+is about -8.5 degrees, not an aim).
+
+The seam, read off the decompiled build:
+
+```text
+InputHandler.MouseLook(context)   -> onLeftStickInputChanged.Invoke(mouse delta)
+PlayerInput.OnLeftStickInputChanged(v) -> lookInput = |v| < 0.2 ? zero : v   (ReadyToThrow / RunupOngoing only)
+PlayerInput.Update                 -> if (lookInput != zero) UpdatePlayerRotation(lookInput)
+PlayerInput.UpdatePlayerRotation   -> yaw about world up, pitch about the holder's right,
+                                      scaled by (aimSpeed + rotationSpeedUp) * dt * 50,
+                                      clamped to aimHolder.forward.y = +-0.5 (~+-30 degrees),
+                                      with maxTeepadSidewayRotation around the tee pad
+PlayerBehaviour.ThrowDisc(GetAimHolder().forward)   <- what the disc is released with
+```
+
+`AimKeys` raises `InputHandler.onLeftStickInputChanged` - the event the mouse's own look
+raises - with a vector made of the four arrow keys, scaled by `Controls.AimKeyStrength` (default
+0.25, floored at 0.2 because `OnLeftStickInputChanged` reads a stick under 0.2 magnitude as
+nothing), every frame one is held, and with `Vector2.zero` on the frame the last one comes up.
+The zero matters: `lookInput` keeps the vector it was last given, so a key that came up without
+an answer leaves an aim turning by itself. Because the plugin's frame loop may run after
+`PlayerInput.Update` rather than before it, a second zero is said while the aim is still moving
+the way the released key pointed - bounded, and stopped the moment the aim settles or moves
+somebody else's way.
+
+Two things about patching this build came out of putting the raise somewhere, and both are worth
+not re-deriving:
+
+* **A Harmony prefix on a MonoBehaviour's `Update` never runs here.** Unity IL2CPP calls it
+  through its own invoker, which keeps the method pointer Harmony did not replace; the patch was
+  applied and logged (`patched PlayerInput.Update with LookPrefix`) and its log line never
+  appeared. A method the game calls from its own code patches normally - that is how
+  `InputHandler.OnPowerUp`, `PlayerBehaviour.ThrowDisc` and `DiscBehaviour.Throw` are hooked -
+  so the raise also sits in a postfix on `InputHandler.MouseLook`, for input styles where the
+  mouse does aim and would otherwise clear the arrow's vector on the next frame;
+* **`InputHandler.MouseLook` itself never runs** in the mouse-and-keyboard style on this build:
+  a postfix on it counted 0 calls while a tee was being aimed at, mouse moves included. The aim
+  is whatever `PlayerInput` holds, and here the plugin's frame loop is the only thing raising
+  that event. The UI driver's test mode says it once per launch
+  (`aim keys: ... the game's mouse look has raised 0 times`), because "did my key reach the game
+  at all" is the question a test run asks first.
+
+Measured on Canon Park 1 of `_sandbox\game-full`, from the tee with the game's own aim at
+-0.1 degrees above level:
+
+```text
+aim keys: first arrow press - raising the game's own look input with (0.00, 1.00) at push 0.25; the game's gate reads transition clear, course introduction clear, action wheel clear, input disabled clear
+aim keys: the aim is +2.0 degrees up and 0.0 degrees right of where the game pointed it - 1.9 degrees above level at azimuth 178.6, and that is the direction the disc leaves along
+aim keys: the aim is +12.2 degrees up and 0.0 degrees right of where the game pointed it - 10.1 ... (up held 1.5 s)
+aim keys: the aim is -8.2 degrees up ...                                        (down, through level)
+aim keys: the aim is +11.0 degrees up and -8.9 degrees left of where the game pointed it - 10.9 degrees above level at azimuth 169.7
+hook: PlayerBehaviour.ThrowDisc dir=(0.17, 0.19, -0.97) aim=+11.1 ...
+launch: mph=53.1 rpm=1079.3 ... elev=15.5 ... sidestep=-0.99 m (3.2 ft) left of the lie aimkeys=+11.2 up, -8.9 left of the aim the game pointed
+```
+
+That disc went OUT OF BOUNDS, which is the point: the arrows moved the direction enough to leave
+the fairway. A throw with the arrows untouched carries no `aimkeys=` at all, and its angle line
+reads `aim keys  none  (the game's own aim)` - the turn is measured against the aim the game
+pointed you at, and the anchor is retaken whenever the game owns the aim again (a new lie, a
+re-throw, a restarted hole), so a steered aim that the game keeps for the next shot is reported
+as that shot's own aim rather than as a turn. The turn also showed the game's own limit doing its
+work: a right arrow swept 21 degrees across the fairway while a left arrow at the same lie
+changed nothing, because `maxTeepadSidewayRotation` holds the aim to where this pad allows it. A
+step of the rate is worth saying: the game's turn rate ramps while a key is held, so a short tap
+moves the aim about a degree and a long hold sweeps tens of degrees - the game's feel, not a
+per-press amount.
+
+The arrows are in neither this build's gameplay `InputActions` bindings nor any
+`Dgm.InputHandler` callback, so they cost no game control, and they stand back on the game's own
+mouse-look gate (`TransitionScreen`, `CourseIntroduction`, `ActionWheelUI`, the result and pause
+menus, `InputHandler.InputDisabled`), which is read only while a key is held. `Controls.AimKeys`
+switches them off, and with the switch off the last vector is answered with a zero rather than
+left on `lookInput`.
+
+One thing about driving it from a script, which cost a session to find: **arrow keys are
+extended keys**. `SendInput` without `KEYEVENTF_EXTENDEDKEY` delivers an event Unity's keyboard
+never reads, so the mod looked inert while the same harness's `Z`, `X` and F-keys worked.
+`skills\drive-game-from-screenshots\scripts\input.ps1` sets that flag now, and
+`_sandbox\ar-go.sh` is the scratch driver that walks this build from the splash screen to a tee
+and leaves the game running for steering tests.
 
 ## Build and run against the shipped game (IL2CPP)
 

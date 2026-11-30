@@ -1,5 +1,6 @@
 // The direction arithmetic behind the launch angle: what elevation a vector carries, the
-// same aim tilted to a given elevation, and the level (0 degrees) direction of that aim.
+// same aim tilted to a given elevation, the level (0 degrees) direction of that aim, and how
+// far one azimuth is turned from another.
 //
 // It is doubles only, with no Unity types, for two reasons. The shipped build is IL2CPP and
 // its Il2CppInterop proxies are thin, so the trigonometry goes through System.Math rather than
@@ -92,11 +93,28 @@ namespace TechDiscInput
         }
 
         /// <summary>The azimuth of a direction, in degrees, so a check can say the aim did not
-        /// turn when its elevation was replaced. NaN when the direction has no horizontal part.</summary>
+        /// turn when its elevation was replaced. NaN when the direction has no horizontal part.
+        /// It grows toward the right - the aim's right, the way `Rotate(up, +deg)` turns it -
+        /// which is what makes a positive turn a turn right wherever a turn is reported.</summary>
         internal static double AzimuthDeg(double x, double y, double z)
         {
             if (Math.Sqrt(x * x + z * z) < FlatEpsilon) return double.NaN;
             return Math.Atan2(x, z) * Rad2Deg;
+        }
+
+        /// <summary>
+        /// How far one azimuth is turned from another, in degrees, wrapped to +-180 so a turn
+        /// through north says 2 degrees rather than -358. Positive is a turn right, whatever
+        /// way round the compass the hole happens to face. NaN when either azimuth is unknown,
+        /// which is what keeps an unread aim from being reported as a turn of 0.
+        /// </summary>
+        internal static double TurnDeg(double fromAzimuth, double toAzimuth)
+        {
+            if (double.IsNaN(fromAzimuth) || double.IsNaN(toAzimuth)) return double.NaN;
+            var d = toAzimuth - fromAzimuth;
+            while (d > 180.0) d -= 360.0;
+            while (d < -180.0) d += 360.0;
+            return d;
         }
     }
 }

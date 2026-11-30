@@ -181,6 +181,13 @@ namespace TechDiscInput
         internal static ConfigEntry<float> _sideStepSecs;
         internal static ConfigEntry<float> _sideStepMaxM;
 
+        // The arrow keys: they steer the aim the way the mouse does, up and down raising or
+        // lowering the launch angle and left and right turning the direction sideways. Their
+        // behaviour is in AimKeys.cs, and the one place they touch the game is the game's own
+        // look event, raised after the mouse's own raise in InputHandler.MouseLook.
+        internal static ConfigEntry<bool> _aimKeys;
+        internal static ConfigEntry<float> _aimKeyStrength;
+
         // A Tech Disc throw's numbers go onto LaunchOverride (memory, for the one disc that
         // flies with them), not onto the Launch.* config entries: BepInEx saves those, so a
         // throw written there outlived the session and threw every later disc - including
@@ -245,11 +252,22 @@ namespace TechDiscInput
                 "How long a step takes. It is the difference between walking a step and appearing at the end of it.");
             _sideStepMaxM = Config.Bind("Controls", "SideStepMaxM", 1f,
                 "How far from the lie the mod will hold the player, either side. 1 m by default, which is the reach of the control: one press of Z or X is about a metre, and a press past this says so rather than walking further. It is there so a run of presses cannot move the player away from the shot they are lining up. What the panel and the log report is where the player actually stands.");
+            _aimKeys = Config.Bind("Controls", "AimKeys", true,
+                "Let the arrow keys steer the aim, as the mouse does: up and down raise or lower the launch angle, left and right turn the direction sideways. They go through the game's own aiming seam - the same event its mouse look raises - so the turn is the game's own rate, its own +-30 degree cap and its own tee-pad limit, and the disc leaves along the aim you steered to. Off makes the arrows raise nothing, and the aim is the mouse's and the stick's alone.");
+            _aimKeyStrength = Config.Bind("Controls", "AimKeyStrength", 0.25f,
+                "How hard an arrow key pushes that seam, 0.2 to 1. 0.2 is the game's own stick deadzone - below it it reads a key as nothing - and 1 is a stick shoved all the way over, which is a mouse flick rather than a keyboard aim. 0.25 turns the aim at roughly 25-30 degrees a second.");
 
             SideStep.Enabled = _sideStep;
             SideStep.StepM = _sideStepM;
             SideStep.Seconds = _sideStepSecs;
             SideStep.MaxM = _sideStepMaxM;
+            AimKeys.Enabled = _aimKeys;
+            AimKeys.Strength = _aimKeyStrength;
+            // While the UI driver's test mode is on, one line says what the arrow keys have to
+            // work with - the switch, the push, the keyboard, and whether the game's mouse-look
+            // seam runs here at all. Whether a key reached the game is the first thing a person
+            // wants to know when an arrow does nothing.
+            AimKeys.UiModeOn = () => ScriptedThrow.Current != null && ScriptedThrow.Current.UiModeOn;
 
             _techRecentWindowSec = Config.Bind("TechDisc", "RecentWindowSec", 120f,
                 "How old a throw may be, in seconds counted against TechDisc's server time, to count as recent. The PC's own clock is never used for this.");
@@ -306,6 +324,16 @@ namespace TechDiscInput
             // sidestep that faded back to the lie. The prefix skips it while the mod holds a
             // stepped position and lets it run every other frame.
             Patch(harmony, typeof(Dgm.PlayerInput), "UpdatePlayerPositionOnTeepad", null, null, typeof(SideStep), nameof(SideStep.TeepadPrefix));
+            // The arrow keys' seam: the game's own mouse-look callback, so the keyboard's look
+            // input is raised where the mouse's is and `lookInput` holds the arrow on the frame
+            // the game turns the aim. It raises the game's own onLeftStickInputChanged event -
+            // what its mouse look raises - and on a frame where no arrow is held it raises
+            // nothing at all. A prefix on PlayerInput.Update was measured first and never ran:
+            // Unity IL2CPP calls a MonoBehaviour's Update through its own invoker, which keeps
+            // the method pointer Harmony did not replace; a method the game calls from its own
+            // code, which is how MouseLook is called, patches the way these others do.
+            Patch(harmony, typeof(Dgm.InputHandler), nameof(Dgm.InputHandler.MouseLook),
+                  typeof(AimKeys), nameof(AimKeys.MouseLookPostfix), null, null);
             Log.LogInfo($"Harmony patches applied: {harmony.GetPatchedMethods().Count()}");
 
             _powerListener = (UnityAction<Vector2>)OnPowerInputChanged;
@@ -331,6 +359,15 @@ namespace TechDiscInput
                         $"the game's own walk-back to the lie or the tee pad no longer takes it away - so the throw (yours, or a Tech Disc throw " +
                         $"releasing itself) leaves from that position. Nothing is held while the game's own lean-out is moving you. " +
                         $"{(_sideStep != null && _sideStep.Value ? "on" : "off")} (Controls.SideStep)");
+            Log.LogInfo($"aim keys: the arrow keys steer the aim as the mouse does - up and down " +
+                        $"raise or lower the launch angle, left and right turn the direction sideways. " +
+                        $"They raise the game's own look input, so the turn is the game's own rate, its " +
+                        $"own +-30 degree cap and its own tee-pad limit, and the disc leaves along the aim " +
+                        $"you steered to - which is the aim the box's angle line, the dash on the view and " +
+                        $"the drift line all read. " +
+                        $"{(_aimKeys != null && _aimKeys.Value ? "on" : "off")} (Controls.AimKeys), " +
+                        $"push {AimKeys.StrengthText()} (Controls.AimKeyStrength; the game reads a stick " +
+                        $"under 0.20 as nothing, so that is the floor)");
             Log.LogInfo("THROW SOURCE: " + ThrowSourceName() + " - it is always the Tech Disc, and it is shown on screen too (Debug.ShowStatusHud)");
             Log.LogInfo($"TechDisc link: listening from launch; play token {TechDiscTokenStore.Describe(TechDiscTokenStore.ReadToken(TechDiscTokenStore.TokenPath(_techTokenFile.Value), out _))} " +
                         $"in {TechDiscTokenStore.TokenPath(_techTokenFile.Value)} - tools\\techdisc-token.ps1 shows and changes it");
@@ -437,6 +474,10 @@ namespace TechDiscInput
                 // DiscBehaviour.Throw: this is the moment the game decided where the disc goes,
                 // and the only moment that a throw's aim can be read from the game's own vector.
                 LaunchState.RecordReleaseAim(throwingDirection);
+                // How much of this disc's direction the arrow keys turned, measured against the aim
+                // the game held before they touched it and off the vector the game itself handed
+                // over, so the throw's launch line says what the keyboard put on the disc.
+                AimKeys.NoteRelease(throwingDirection);
                 Log.LogInfo($"hook: PlayerBehaviour.ThrowDisc dir={throwingDirection} " +
                             $"aim={StatusHud.Deg((float)AngleProjection.ElevationDeg(throwingDirection.x, throwingDirection.y, throwingDirection.z))} " +
                             $"nose={noseAngle:0.00} hyzer={hyzerAngle:0.00} " +
@@ -455,13 +496,15 @@ namespace TechDiscInput
                 // and so cannot see a start that moved.
                 var sp = t.startPosition;
                 var step = SideStep.ReleaseText();
+                var steer = AimKeys.ReleaseText();
                 Log.LogInfo($"launch: mph={t.launchSpeed:0.0} rpm={t.launchRPM:0.0} " +
                             $"hyzer={t.initialHyzerAngle:0.0} nose={t.initialNoseAngle:0.0} " +
                             $"oatTorque={t.throwPenalties.offAxisTorque:0.00} elev={ElevationDeg(t):0.0} " +
                             $"putt={t.isPutt} forehand={t.forehand} lefty={t.lefty} disc={DiscName(t)} " +
                             $"source={LaunchState.Source} " +
                             $"start=({sp.x:0.0}, {sp.y:0.0}, {sp.z:0.0})" +
-                            (step == null ? "" : $" sidestep={step}"));
+                            (step == null ? "" : $" sidestep={step}") +
+                            (steer == null ? "" : $" aimkeys={steer}"));
             }
 
             /// <summary>
@@ -817,6 +860,9 @@ namespace TechDiscInput
             private float _held9 = -1f, _held10 = -1f, _held12 = -1f;
 
             private bool _uiMode;
+            /// <summary>Whether the UI driver's test mode is on - the mode that reads the arrow
+            /// keys' state to the log too, so a test run says whether a key arrived at all.</summary>
+            internal bool UiModeOn => _uiMode;
             // The side step's keys, edge-detected: Z left, X right, Backspace back to the lie.
             private bool _zWasDown, _xWasDown, _backWasDown;
             private string _uiScene = "";
@@ -928,6 +974,10 @@ namespace TechDiscInput
                 }
 
                 SideStep.Tick(player, Time.deltaTime);
+                // The arrow keys' stream and reading: what they have raised, what the aim turned
+                // to, for the box and the log. They are read on the game's own mouse-look frame
+                // too, in AimKeys.MouseLookPostfix.
+                AimKeys.Tick(player, Time.deltaTime);
 
                 if (_phase != Phase.Idle) Step();
             }
