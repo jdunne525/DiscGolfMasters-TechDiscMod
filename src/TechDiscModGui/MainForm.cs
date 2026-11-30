@@ -473,7 +473,8 @@ namespace TechDiscModGui
             Span(t, flow);
 
             var note = Note(
-                "Install puts the mod in the game folder and it is then working: from the next launch your " +
+                "Install gives the game folder the two files that load the mod, and it is then working: " +
+                "from the next launch your " +
                 "Tech Disc throws the disc. There is no switch to turn it on, and none to turn it off - " +
                 "Uninstall takes the two files out and the game starts exactly as shipped. An install made " +
                 "by TechDiscMod-Setup.exe is removed completely by that setup program's own Uninstall, which " +
@@ -808,7 +809,8 @@ namespace TechDiscModGui
         {
             var answer = MessageBox.Show(this,
                 "Uninstall removes exactly the two files this mod added to the game folder - winhttp.dll and " +
-                "doorstop_config.ini - and nothing else. BepInEx and the plugin stay where they are.\n\n" +
+                "doorstop_config.ini - and nothing else. BepInEx and the plugin stay where they are, in the " +
+                "mod's own folder.\n\n" +
                 "If TechDiscMod-Setup.exe installed this mod, its own Uninstall takes out every file it added.\n\n" +
                 "Close the game first, or the files may be held by it.",
                 "Uninstall", MessageBoxButtons.YesNo, MessageBoxIcon.Question);

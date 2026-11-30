@@ -2,10 +2,11 @@
 # install-mod.ps1 added (and only if they are ours).
 #
 # An install made by TechDiscMod-Setup.exe holds more than those two files - BepInEx, the
-# plugin, the .NET coreclr the loader starts, and the panel - and this script deliberately
-# still removes only the two switch files, so a half-removed mod cannot leave a game folder
-# with a shim pointing at a deleted loader. Taking the installer's files out is that
-# installer's own uninstaller, which knows every file it put down.
+# plugin, the .NET coreclr the loader starts, and the panel, all of them in the mod's own
+# folder - and this script deliberately still removes only the two switch files, so a
+# half-removed mod cannot leave a game folder with a shim pointing at a deleted loader.
+# Taking the installer's files out is that installer's own uninstaller, which knows every
+# file it put down.
 #
 #   powershell -File tools\uninstall-mod.ps1 -GameDir "G:\Games\steam_joe\steamapps\common\Disc Golf Masters"
 #   powershell -File tools\uninstall-mod.ps1 -DryRun     # say what would be deleted

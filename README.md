@@ -14,15 +14,19 @@ turn on, and taking it out puts the game back exactly as Steam installed it.
 
 1. Close Disc Golf Masters.
 2. Run **`TechDiscMod-Setup-1.0.0.exe`** — the setup file this mod is shared as, built from
-   this repository by `tools\build-installer.cmd`. It finds the game through Steam and shows the
-   folder it is going to write to, so you can confirm it or pick another. A folder that
-   is not this game is refused with the reason, not written into.
+   this repository by `tools\build-installer.cmd` (it lands in this repo's `installer\` folder).
+   It finds the game through Steam and puts the mod's files in **`C:\Games\DiscGolfMasters_TechDiscMod`**
+   unless you choose another folder; the game folder is shown on the page after it, so you can
+   confirm which install is meant or pick another. A game folder that is not this game is refused
+   with the reason, not written into.
 3. Leave the box on the last page ticked — **"Open the Tech Disc control panel"** — and the
    panel opens as soon as the install finishes.
 
-You get: the mod inside the game folder, a **Tech Disc control panel** shortcut on your
-Desktop (and in the Start menu), and the same panel from the Start menu's "Tech Disc mod"
-folder. Nothing else about your game is touched, and you need no other program to run it.
+You get: the mod in its own folder, with two files in the game folder that load it —
+`winhttp.dll` and a `doorstop_config.ini` pointing at the mod's folder — a **Tech Disc control
+panel** shortcut on your Desktop (and in the Start menu), and the same panel from the Start
+menu's "Tech Disc mod" folder. Nothing else about your game is touched, and you need no other
+program to run it.
 
 ![The Tech Disc control panel: what the mod is, the buttons that put it in and take it
 out, what it does in game, and the box for your Tech Disc key](img/CfgtoolScreenshot1.png)
@@ -136,8 +140,8 @@ the action wheel has the screen.
 ## Take it out
 
 **Add and remove programs** → "Tech Disc mod for Disc Golf Masters" → Uninstall. It removes
-exactly what the setup program added: the loader, the plugin, the config it wrote, the panel
-and the shortcuts. The game's own files are never modified, so afterwards the game is as Steam
+exactly what the setup program added: the mod's folder, and the loader and the config it wrote
+into the game folder. The game's own files are never modified, so afterwards the game is as Steam
 installed it and online modes work again.
 
 ## If something looks wrong
@@ -162,7 +166,7 @@ script. One build target: the shipped IL2CPP build.
 
 ```bat
 tools\build-installer.cmd      :: stages the plugin, BepInEx and the panel, compiles the setup
-                                 :: program into _sandbox\installer-out\TechDiscMod-Setup-1.0.0.exe
+                                 :: program into installer\TechDiscMod-Setup-1.0.0.exe
 tools\build-deploy-il2cpp.ps1  :: just the plugin and its deploy folder
 tools\mod-gui.cmd              :: the panel from a repo checkout
 tools\mod.cmd status           :: what is where, and what the next launch does

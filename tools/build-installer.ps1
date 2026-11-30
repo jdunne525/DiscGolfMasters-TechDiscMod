@@ -12,9 +12,12 @@
       panel\                    the control panel
       tools\                    mod.cmd / techdisc-token.cmd and the scripts they run
 
-    Nothing is written into the repo's tracked files; the payload and the .exe both go to
-    _sandbox. The installer itself finds the game folder at install time (see
-    installer\techdisc-mod.iss) - this script does not bake a path into it.
+    Nothing of the mod's own is written into the repo's tracked files; the payload goes to
+    _sandbox and the compiled setup program is written into this repo's installer folder,
+    next to the .iss it was compiled from. The installer itself finds the game folder at
+    install time (see installer\techdisc-mod.iss) and installs the mod's files into
+    C:\Games\DiscGolfMasters_TechDiscMod by default, two files in the game folder pointing at
+    them - this script does not bake a path into either.
 
     Needs Inno Setup 6. It looks for ISCC next to this repo's own tools first, then the usual
     install locations. If none is found it prints how to get one and stops.
@@ -66,7 +69,9 @@ if (-not $Version) {
 $GameDir = Find-DgmInstallDir -Chosen $GameDir
 $DeployDir = Resolve-DgmDeployDir -GameDir $GameDir -RepoDir $RepoDir
 $PayloadDir = DgmPath $RepoDir '_sandbox\installer-payload'
-$OutDir = DgmPath $RepoDir '_sandbox\installer-out'
+# The compiled setup program goes in the installer folder, next to the .iss. (The .iss names
+# the same folder as its own OutputDir, so a plain ISCC run lands there too.)
+$OutDir = DgmPath $RepoDir 'installer'
 
 Write-Host "staging from: $DeployDir"
 
@@ -88,48 +93,51 @@ if ($Missing) {
 
 Write-Host 'staging payload...'
 if (Test-Path $PayloadDir) { Remove-Item $PayloadDir -Recurse -Force }
-New-Item -ItemType Directory -Force -Path (DgmPath $PayloadDir 'game\BepInEx'),
-    (DgmPath $PayloadDir 'game\BepInEx\core'),
-    (DgmPath $PayloadDir 'game\dotnet'), (DgmPath $PayloadDir 'tools'), (DgmPath $PayloadDir 'panel') | Out-Null
+# 'mod' because these files go into the mod's own folder, not into the game: the game is given
+# winhttp.dll and a doorstop_config.ini that points here.
+New-Item -ItemType Directory -Force -Path (DgmPath $PayloadDir 'mod\BepInEx'),
+    (DgmPath $PayloadDir 'mod\BepInEx\core'),
+    (DgmPath $PayloadDir 'mod\dotnet'), (DgmPath $PayloadDir 'tools'), (DgmPath $PayloadDir 'panel') | Out-Null
 
-Copy-Item (DgmPath $DeployDir 'winhttp.dll') (DgmPath $PayloadDir 'game\winhttp.dll') -Force
+Copy-Item (DgmPath $DeployDir 'winhttp.dll') (DgmPath $PayloadDir 'mod\winhttp.dll') -Force
 # The contents into the folders staged above, not the folders themselves: Copy-Item drops a
 # source folder *inside* an existing destination, which would put coreclr.dll at
 # dotnet\dotnet\coreclr.dll and leave the loader looking for a file that is not there - the
 # game then starts with no mod at all and no message saying so.
-Copy-Item (DgmPath $DeployDir 'BepInEx\core\*') (DgmPath $PayloadDir 'game\BepInEx\core') -Recurse -Force
-Copy-Item (DgmPath $DeployDir 'dotnet\*') (DgmPath $PayloadDir 'game\dotnet') -Recurse -Force
-New-Item -ItemType Directory -Force -Path (DgmPath $PayloadDir 'game\BepInEx\plugins'),
-    (DgmPath $PayloadDir 'game\BepInEx\config') | Out-Null
+Copy-Item (DgmPath $DeployDir 'BepInEx\core\*') (DgmPath $PayloadDir 'mod\BepInEx\core') -Recurse -Force
+Copy-Item (DgmPath $DeployDir 'dotnet\*') (DgmPath $PayloadDir 'mod\dotnet') -Recurse -Force
+New-Item -ItemType Directory -Force -Path (DgmPath $PayloadDir 'mod\BepInEx\plugins'),
+    (DgmPath $PayloadDir 'mod\BepInEx\config') | Out-Null
 Copy-Item (DgmPath $DeployDir 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll') `
-    (DgmPath $PayloadDir 'game\BepInEx\plugins\TechDiscInput.Il2Cpp.dll') -Force
+    (DgmPath $PayloadDir 'mod\BepInEx\plugins\TechDiscInput.Il2Cpp.dll') -Force
 
 # The loader's own config must not reach out to the internet for its unity libs: the payload
 # carries no interop assemblies, so BepInEx generates its proxies in the game process, which
 # is what the deploy folder's build marker says it did.
 $BepInExCfg = DgmPath $DeployDir 'BepInEx\config\BepInEx.cfg'
-if (Test-Path $BepInExCfg) { Copy-Item $BepInExCfg (DgmPath $PayloadDir 'game\BepInEx\config\BepInEx.cfg') -Force }
+if (Test-Path $BepInExCfg) { Copy-Item $BepInExCfg (DgmPath $PayloadDir 'mod\BepInEx\config\BepInEx.cfg') -Force }
 
 # The plugin's config: what the mod does at the next launch. Shipped with the launch override
 # off, so a swing throws with the game's own values until a Tech Disc throw arrives - the mod
 # itself loads, because an installed mod loads.
 $ModCfg = DgmPath $DeployDir 'BepInEx\config\com.techdisc.input.cfg'
 if (-not (Test-Path $ModCfg)) { $ModCfg = DgmPath $RepoDir 'tools\normal-play.cfg' }
-Copy-Item $ModCfg (DgmPath $PayloadDir 'game\BepInEx\config\com.techdisc.input.cfg') -Force
-$Shipped = Get-Content (DgmPath $PayloadDir 'game\BepInEx\config\com.techdisc.input.cfg') -Raw
+Copy-Item $ModCfg (DgmPath $PayloadDir 'mod\BepInEx\config\com.techdisc.input.cfg') -Force
+$Shipped = Get-Content (DgmPath $PayloadDir 'mod\BepInEx\config\com.techdisc.input.cfg') -Raw
 if ($Shipped -notmatch '(?m)^Enabled\s*=\s*false\s*$') {
     throw "the config the installer would ship does not have the launch override off: $ModCfg"
 }
 
 # What the setup program hands the loader, checked in the payload rather than in the deploy
-# folder: the ini written at install time points at these exact paths, so a file that landed
-# somewhere else here is a game that starts with no mod and no word about it.
+# folder: the ini written at install time points at these exact paths inside the mod's folder,
+# so a file that landed somewhere else here is a game that starts with no mod and no word
+# about it.
 $InPayload = @(
-    (DgmPath $PayloadDir 'game\winhttp.dll'),
-    (DgmPath $PayloadDir 'game\BepInEx\core\BepInEx.Unity.IL2CPP.dll'),
-    (DgmPath $PayloadDir 'game\dotnet\coreclr.dll'),
-    (DgmPath $PayloadDir 'game\BepInEx\plugins\TechDiscInput.Il2Cpp.dll'),
-    (DgmPath $PayloadDir 'game\BepInEx\config\com.techdisc.input.cfg')
+    (DgmPath $PayloadDir 'mod\winhttp.dll'),
+    (DgmPath $PayloadDir 'mod\BepInEx\core\BepInEx.Unity.IL2CPP.dll'),
+    (DgmPath $PayloadDir 'mod\dotnet\coreclr.dll'),
+    (DgmPath $PayloadDir 'mod\BepInEx\plugins\TechDiscInput.Il2Cpp.dll'),
+    (DgmPath $PayloadDir 'mod\BepInEx\config\com.techdisc.input.cfg')
 )
 $Absent = $InPayload | Where-Object { -not (Test-Path $_) }
 if ($Absent) { throw "the staged payload is missing $($Absent -join ', ') - the loader would look at those paths and find nothing" }
@@ -188,7 +196,8 @@ if (-not (Test-Path $Setup)) { throw "ISCC reported success but no $Setup" }
 $Mb = [math]::Round((Get-Item $Setup).Length / 1MB, 1)
 Write-Host ''
 Write-Host "installer: $Setup  ($Mb MB)"
-Write-Host 'Hand that file to whoever plays: it finds the game through Steam, asks for the'
-Write-Host 'folder when it cannot, installs the mod switched on (installed means it loads),'
-Write-Host 'leaves a shortcut to the control panel, opens that panel when it finishes, and its'
+Write-Host 'Hand that file to whoever plays: it finds the game through Steam, puts the mod in'
+Write-Host 'C:\Games\DiscGolfMasters_TechDiscMod by default (or wherever is chosen), gives the'
+Write-Host 'game folder the two files that load it - installed means it loads - leaves a'
+Write-Host 'shortcut to the control panel, opens that panel when it finishes, and its'
 Write-Host 'Uninstall removes exactly what it added.'

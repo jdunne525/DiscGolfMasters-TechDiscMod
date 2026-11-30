@@ -29,8 +29,9 @@
 # (which says where BepInEx lives). Everything else - BepInEx, the plugin dll, its config,
 # its logs - stays in the deploy folder, so the game folder is only ever two files bigger
 # and uninstall removes exactly those. For an install made by TechDiscMod-Setup.exe the
-# deploy folder is the game folder itself, and that is read out of the ini rather than
-# assumed, which is what makes these commands work on either layout.
+# deploy folder is the mod's own folder, C:\Games\DiscGolfMasters_TechDiscMod unless another
+# was chosen, and that is read out of the ini rather than assumed, which is what makes these
+# commands work on either layout.
 #
 # The mod is built for the shipped IL2CPP build (Steam app 2819400); an install without
 # GameAssembly.dll is not that build and is refused.

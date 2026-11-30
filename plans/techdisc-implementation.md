@@ -29,7 +29,7 @@ hold are still written down in one place.
 | `tools/build-deploy-il2cpp.ps1` | Fetch + stage the BepInEx 6 Unity.IL2CPP deploy folder, build and stage the IL2CPP plugin |
 | `tools/dgm-paths.ps1` | Where the game install is and where the mod's files are, dot-sourced by the scripts below so they all answer the same way: Steam's registry entry, its library folders, the app manifest for app 2819400, then the usual library roots; and the deploy folder read out of the game's own `doorstop_config.ini` |
 | `tools/install-mod.ps1`, `tools/uninstall-mod.ps1` | Put the mod's two files in a game folder and take them out again; `install-mod.ps1` writes its own marker in the ini and refuses a folder with no `GameAssembly.dll` |
-| `installer/techdisc-mod.iss`, `installer/install-notes.txt`, `installer/README-installed.txt` | The setup program: Inno Setup script that finds the game the same way and installs BepInEx, the plugin, the panel and the tools into the game folder, writing the ini from its own paths; what it says before installing, and the readme it leaves behind |
+| `installer/techdisc-mod.iss`, `installer/install-notes.txt`, `installer/README-installed.txt` | The setup program: Inno Setup script that finds the game the same way and puts BepInEx, the plugin, the panel and the tools in the mod's own folder - `C:\Games\DiscGolfMasters_TechDiscMod` unless another is chosen - gives the game the two files that load them, and writes the ini from its own paths; what it says before installing, and the readme it leaves behind |
 | `tools/build-installer.ps1`, `tools/build-installer.cmd` | Stage the payload (loader, BepInEx, dotnet, plugin, config with the launch override off, panel publish, tools), refuse to compile when a staged file is missing, read the version from the plugin project and compile the setup program with ISCC |
 | `tools/techdisc-token.ps1`, `tools/techdisc-token.cmd` | Where the play token lives, when it expires, and how to change it (the token is never printed) |
 | `tools/reader.cmd` | The command-line reader without needing to type the `dotnet run` line |
@@ -447,22 +447,33 @@ is the walk that gets both right:
 
 ## The setup program a player runs
 
-`tools\build-installer.cmd` → `_sandbox\installer-out\TechDiscMod-Setup-<version>.exe`. The
+`tools\build-installer.cmd` → `installer\TechDiscMod-Setup-<version>.exe`, the same folder as the
+`.iss` it was compiled from (the `.iss` names its own folder as `OutputDir`, so a plain `ISCC` run
+lands there too). The
 version is read from `<Version>` in `src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj` — one
 place, so the setup program, the dll it carries and the marker line it writes into the ini cannot
 disagree; `installer\techdisc-mod.iss` refuses to compile without it.
 
+The mod's files are in the mod's own folder and the game folder is given only `winhttp.dll` and
+`doorstop_config.ini`, which points at that folder — the same shape `tools\install-mod.ps1` has
+always made with a repo deploy folder. Changing where the mod lives therefore changes one written
+line and the two files the game is handed, and every tool still reads the answer out of the ini
+rather than assuming it.
+
 What it does, and how each part was checked against `_sandbox\game-full` (a copy of the real
-install, so the real exe and the real `GameAssembly.dll`) rather than a dummy folder:
+install, so the real exe and the real `GameAssembly.dll`) rather than a dummy folder — re-run
+2026-11-30 with the mod in `C:\Games\DiscGolfMasters_TechDiscMod`:
 
 | part | measured |
 |---|---|
-| finding the game | Steam's registry, `libraryfolders.vdf`, `appmanifest_2819400.acf`, then the usual library roots; the folder found is shown on the folder page, and `NextClick` refuses a folder with no `Disc Golf Masters.exe` or no `GameAssembly.dll` with the reason. A `/DIR` run has no wizard to ask in, so `InitializeSetup` refuses a folder that is not the game there |
-| staging | the payload's contents are copied *into* the staged folders (`dotnet\*` → `game\dotnet`), not the folders themselves: `Copy-Item` puts a source folder inside an existing destination, which put `coreclr.dll` at `dotnet\dotnet\coreclr.dll` — the loader then looked at `dotnet\coreclr.dll`, found nothing and the game started with no mod and no message. The build now refuses to compile when `winhttp.dll`, `BepInEx\core\BepInEx.Unity.IL2CPP.dll`, `dotnet\coreclr.dll`, the plugin dll or its config is missing from the payload |
-| installed = loaded | `ssPostInstall` writes the whole `doorstop_config.ini` from the paths it installed to, with `enabled = true` and absolute `target_assembly` / `coreclr_path` / `corlib_dir`. Verified after a silent install: the file carries the marker line and both paths inside `_sandbox\game-full`, and launching that game logged `Loading [TechDiscInput 0.0.1]`, `Harmony patches applied: 7`, the status HUD and `TechDisc link: listening from launch` |
+| where the mod goes | `DefaultDirName` is `C:\Games\DiscGolfMasters_TechDiscMod`, and `UsePreviousAppDir=no` so a machine that installed this AppId somewhere else is not handed that folder back as the default. The folder page's own messages say "Where the mod's files go". `ModHomeProblem` refuses a name with no drive letter and a bare drive root, with the reason on the page |
+| finding the game | Steam's registry, `libraryfolders.vdf`, `appmanifest_2819400.acf`, then the usual library roots; what was found is shown on the info page and on the game's own page (`CreateInputDirPage` after `wpSelectDir`), and `NextClick` refuses a folder with no `Disc Golf Masters.exe` or no `GameAssembly.dll` with the reason. `PrepareToInstall` is the same check a silent run cannot skip, and says what to do when nothing was found. `/GameDir=<folder>` names the game for a silent run — `InitializeSetup` validates it there, and a silent run without it gets what Steam recorded |
+| the game's two files | `winhttp.dll` is copied to the game folder by a `[Files]` entry whose `DestDir` is `{code:GameFolder}` — with `Check: GameFolderIsNotModFolder`, so an install whose mod folder was chosen inside the game does not copy it twice. `ssPostInstall` writes the whole `doorstop_config.ini` into the game folder, with `enabled = true` and absolute `target_assembly` / `coreclr_path` / `corlib_dir` naming the mod's folder. Verified after a silent install into `C:\Games\DiscGolfMasters_TechDiscMod` with `/GameDir` at `_sandbox\game-full`: that game folder held exactly those two files and nothing else of the mod, and launching it logged `Loading [TechDiscInput 0.0.1]`, `Harmony patches applied: 8`, the status HUD and `TechDisc link: listening from launch` — all of it read from the mod's folder |
+| the record of the game | `<mod folder>\TechDiscMod\game-folder.txt`, the game folder on its first line, written at install. `ModPaths.RecordedGameDir` and `Get-DgmRecordedGameDir` read it and believe it only when that folder really holds the shipped build, so the installed panel and `mod.cmd` answer the right game on a machine whose Steam registry says nothing — measured on the installed panel's `--status` and the installed `mod.cmd status` |
+| staging | the payload's contents are copied *into* the staged folders (`dotnet\*` → `mod\dotnet`), not the folders themselves: `Copy-Item` puts a source folder inside an existing destination, which put `coreclr.dll` at `dotnet\dotnet\coreclr.dll` — the loader then looked at `dotnet\coreclr.dll`, found nothing and the game started with no mod and no message. The staged folder is named `mod` because those files go to the mod's folder, not the game's. The build now refuses to compile when `winhttp.dll`, `BepInEx\core\BepInEx.Unity.IL2CPP.dll`, `dotnet\coreclr.dll`, the plugin dll or its config is missing from the payload |
 | the panel, always | the panel is installed without being asked (it is what the install is for), gets a Start-menu shortcut always and a Desktop shortcut under a task ticked by default — "Create a shortcut on the Desktop for the Tech Disc control panel", seen ticked on the wizard's Extras page |
 | opening it at the end | the finish page's `postinstall` entry "Open the Tech Disc control panel (paste your Play token there)" is ticked by default (Inno ticks a postinstall box unless `unchecked` is given, and it is the only entry there) — seen ticked, and pressing Finish started `TechDiscModGui.exe` reading the folder it had just installed into |
-| taking it out | `unins000.exe /VERYSILENT` removed `winhttp.dll`, `BepInEx`, `dotnet`, `doorstop_config.ini`, `TechDiscMod` and the Desktop shortcut, leaving the game's own files |
+| taking it out | `unins000.exe /VERYSILENT` removed the mod's folder whole — including the interop assemblies, the type cache and the past-launch logs a launched game writes into `BepInEx`, which the install log never saw — and removed the game folder's `winhttp.dll` and its `doorstop_config.ini`, the ini by `CurUninstallStepChanged` reading the marker line first so a config someone else wrote stays, and the Desktop shortcut. The game's own files were left. Measured twice: with the mod folder outside the game, and with the mod folder chosen inside a throwaway game folder, where the whole-folder delete is pointed at a folder that does not exist so the game folder survives |
 
 The wizard was driven from screenshots (`_sandbox\shots\wiz-tasks.png`, `wiz-finish.png`), which is
 also how the finish page's ticked box was confirmed: the Inno wizard exposes no UIA control types or

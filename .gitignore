@@ -99,5 +99,9 @@ Desktop.ini
 # local scratch: the deploy folders, installer payload and output, logs (multi-GB)
 _sandbox/
 
+# the compiled setup program tools\build-installer.cmd writes next to the .iss (~70 MB). It is
+# built from this repo and handed out as a file; the .iss and the payload scripts are the source.
+installer/TechDiscMod-Setup-*.exe
+
 # alternate deploy folder used by build-deploy-il2cpp.ps1 -DeployDir
 _deploy/

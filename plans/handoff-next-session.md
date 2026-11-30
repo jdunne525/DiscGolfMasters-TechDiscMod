@@ -987,6 +987,78 @@ Written 2026-11-29 at the end of task `gJ9kPq7a067U`.
 * **Checked without the game as well**: `tools\techdisc-reader-test.sh` 32 passed, 0 failed; the
   control panel's `--selftest` 109 passed, 0 failed; the plugin builds with 0 warnings, 0 errors.
 
+## Since this file was written: the mod has a folder of its own, and the setup program is built into `installer\`
+
+Written 2026-11-30 at the end of task `U9jEDmSIKS92`.
+
+* **The default install folder is `C:\Games\DiscGolfMasters_TechDiscMod`.** `DefaultDirName` is
+  that folder and `UsePreviousAppDir=no`, so a machine where an earlier build installed this AppId
+  into the game folder is not handed that folder back. The folder page's messages say "Where the
+  mod's files go", and `ModHomeProblem` refuses a name with no drive letter or a bare drive root,
+  with the reason. Everything the mod owns is there: `BepInEx`, `dotnet`, `TechDiscMod\` (panel,
+  `mod.cmd`, the token script, the readme, `game-folder.txt`) and the uninstaller.
+* **The game folder is chosen on its own page and gets two files.** `CreateInputDirPage` after
+  `wpSelectDir` shows what Steam found and takes another folder; `NextClick` refuses a folder that
+  is not the shipped build and `PrepareToInstall` is the same check a silent run cannot skip. The
+  game is given `winhttp.dll` (a `[Files]` entry with `DestDir: {code:GameFolder}`, skipped when
+  the mod folder was chosen inside the game so it is not copied twice) and `doorstop_config.ini`
+  written after the install, whose `target_assembly` / `coreclr_path` / `corlib_dir` name the mod's
+  folder. `/GameDir=<folder>` names the game for a silent run — this repo's test runs use it
+  against `_sandbox\game-full`, so the real install is not rewired.
+* **`game-folder.txt` is how an install says which game it wired.** The mod's files are no longer
+  inside the game, so walking up from `TechDiscMod\tools\` cannot answer it. `ModPaths.RecordedGameDir`
+  and `Get-DgmRecordedGameDir` read the file and believe it only when the folder it names really
+  holds `Disc Golf Masters.exe` and `GameAssembly.dll`; `ModPaths.ModHomeDir` and
+  `Find-DgmModHomeDir` answer the mod's own folder when a tool runs from inside one. Both are used
+  after "installed inside the game" and before Steam's records, so the layout where the mod folder
+  *was* the game folder still reads correctly.
+* **A deploy folder that is not there is no longer an answer.** `Resolve-DgmDeployDir` and
+  `ModState` take the ini's folder only when the loader it names exists: an ini an uninstall left
+  behind used to send `install-mod.ps1` at a deleted folder, with "Missing winhttp.dll" as the only
+  clue.
+* **Uninstall takes the mod's folder out whole.** `[UninstallDelete]` removes
+  `{app}\BepInEx`, `{app}\dotnet`, `{app}\TechDiscMod` as `filesandordirs` — a launched game writes
+  interop assemblies, a type cache and past-launch logs into `BepInEx` that the install log never
+  saw, and Inno leaves a folder that is not empty — plus `{code:ModFolderToDelete}`, which is the
+  mod folder when that is a folder of its own and a folder nothing ever writes to when the mod
+  folder was chosen inside the game, so a game folder is never deleted by folder. The game's own
+  `doorstop_config.ini` is not in the install log, so `CurUninstallStepChanged` removes it, and only
+  when its first lines carry this mod's marker.
+* **`tools\build-installer.cmd` writes `installer\TechDiscMod-Setup-<version>.exe`**, next to the
+  `.iss` it is compiled from — the `.iss` names `OutputDir={#OutDir}` with `OutDir`
+  = `AddBackslash(SourcePath)`, so a plain `ISCC` run lands there too. The staged payload folder is
+  `mod\` rather than `game\`, because those files go to the mod's folder. The compiled `.exe` is
+  gitignored: the repo tracks no binaries and it is ~70 MB; it is built from this repo, which is
+  what README says.
+* **Measured, against `_sandbox\game-full` and a throwaway folder.** Silent install into
+  `C:\Games\DiscGolfMasters_TechDiscMod` with `/GameDir` at `_sandbox\game-full`: the game folder
+  held exactly `winhttp.dll` and the ini, `game-folder.txt` named `_sandbox\game-full`, and
+  launching that game logged `Loading [TechDiscInput 0.0.1]`, `Harmony patches applied: 8`, the
+  status HUD and the link listening, with `BepInEx\interop` regenerated in the *mod's* folder. The
+  installed panel's `--status` and the installed `mod.cmd status` both answered about
+  `_sandbox\game-full` through the record file. The uninstall left `C:\Games` empty — including
+  planted interop/cache/log files and a stray file in the mod folder — and left the game's files.
+  An install whose mod folder was chosen inside a throwaway game folder installed, wired and
+  uninstalled with the folder's own two files surviving. `--selftest` is 117 passed, 0 failed
+  (the eight new checks are the record file and the mod folder); `tools\mod.cmd status` and the
+  repo build are unchanged on this machine.
+* **Machine state after this task**: the real Steam install was rewired to the mod folder by the
+  first test run, before `/GameDir` was honoured, and was put back with `tools\install-mod.ps1` —
+  its ini again points at `_sandbox\deploy-il2cpp` and its `winhttp.dll` is the deploy folder's.
+  `_sandbox\game-full` was returned to an install standing inside itself, so the scratch run above
+  still loads and logs there.
+* **Compile facts measured with Inno Setup 6.7.4, added to the list above**: `OverridePreviousInstallDir`
+  does not exist (it is `UsePreviousAppDir=no`), `CreateInputDirPage` takes six arguments
+  (`before, title, description, subcaption, validateEntries, defaultDir`), `LogError` and `BoolToStr`
+  do not exist (use `Log`), `WizardSilent` answers a **Boolean** — there is no `vsNone`/`vsReduced`
+  enum — and a `MsgBox` raised while Setup is silent is waited on exactly as in an interactive run,
+  which is why a refused `/GameDir=` now goes to the log and returns False instead of opening a
+  window a scripted run sits in forever. `{code:…}` in `[UninstallDelete]` is evaluated **while
+  installing** — an uninstall-time answer has to come from `InitializeUninstall` and
+  `CurUninstallStepChanged`, and there is no `{code|…}` form — and ISPP `#define` constants are only
+  text, so inside `[Code]` they are written `'{#Name}'`. Also: MSYS bash rewrites `/VERYSILENT` into
+  a path, so a silent setup run is started through `powershell Start-Process`.
+
 ## Prompt for the next session
 
 ```
@@ -1005,8 +1077,8 @@ what has not" before claiming anything about the TechDisc side.
 |---|---|
 | Repo | `G:\work\git\DiscGolfMasters_TechDiscMod` |
 | Standing brief | `G:\work\git\pithagoras\data\task-briefs\U6kwEJAlN8Kz\task-brief.md` — attempt 4 of up to 5, work alone, finish with the literal completion marker in a fenced code block, commit neither the brief nor `_sandbox/` |
-| Steam install | `G:\Games\steam_joe\steamapps\common\Disc Golf Masters` — two files added by `tools\install-mod.ps1` (`winhttp.dll`, `doorstop_config.ini`) and nothing else; `tools\mod.cmd disable` removes their effect and `uninstall` removes them. Its BepInEx, plugin, config and log live in `_sandbox\deploy-il2cpp`. An install made by `TechDiscMod-Setup.exe` instead has BepInEx, `dotnet` and `TechDiscMod\` inside the game folder, and its ini points there — which is what every tool here reads rather than assuming |
-| Installer | `installer\techdisc-mod.iss` + `tools\build-installer.cmd` → `_sandbox\installer-out\TechDiscMod-Setup-<version>.exe`; payload staged at `_sandbox\installer-payload`; Inno Setup 6.7.4 at `_sandbox\innosetup\` |
+| Steam install | `G:\Games\steam_joe\steamapps\common\Disc Golf Masters` — two files added by `tools\install-mod.ps1` (`winhttp.dll`, `doorstop_config.ini`) and nothing else; `tools\mod.cmd uninstall` removes them. Its BepInEx, plugin, config and log live in `_sandbox\deploy-il2cpp`. An install made by `TechDiscMod-Setup.exe` keeps BepInEx, `dotnet` and `TechDiscMod\` in the mod's own folder — `C:\Games\DiscGolfMasters_TechDiscMod` unless another was chosen — and its ini points there, which is what every tool here reads rather than assuming; a mod folder chosen inside the game is still read correctly |
+| Installer | `installer\techdisc-mod.iss` + `tools\build-installer.cmd` → `installer\TechDiscMod-Setup-<version>.exe` (gitignored, built from this repo); payload staged at `_sandbox\installer-payload` with the mod's files under `mod\`; Inno Setup 6.7.4 at `_sandbox\innosetup\` |
 | Game copy used for testing | `_sandbox\game-full` |
 | Deploy folder | `_sandbox\deploy-il2cpp` (BepInEx 6 Unity.IL2CPP `6.0.0-be.793`); plugin at `BepInEx\plugins\TechDiscInput.Il2Cpp.dll` |
 | Mod runtime log | `_sandbox\deploy-il2cpp\BepInEx\LogOutput.log` |

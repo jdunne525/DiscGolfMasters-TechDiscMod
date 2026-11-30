@@ -15,6 +15,13 @@
 # (GameAssembly.dll) is separate, because a folder with the exe and no GameAssembly.dll is a
 # build this mod cannot load into, and saying so beats installing into it.
 #
+# The mod's own files do not sit in the game folder. TechDiscMod-Setup.exe installs them into a
+# folder of the mod's own - C:\Games\DiscGolfMasters_TechDiscMod by default - and gives the game
+# winhttp.dll plus a doorstop_config.ini that points at that folder; tools\install-mod.ps1 has
+# always done the same with a deploy folder. So the game is looked for in Steam's records, and -
+# when these scripts run from inside an installed mod folder - in the game-folder.txt the setup
+# program left there, which names the game it wired.
+#
 # Paths are put together by hand rather than with Join-Path: Join-Path throws
 # DriveNotFoundOnPath when a drive letter has no drive behind it, and a Steam library folder
 # that was on a drive someone removed is exactly that - which must read as "not there", not as
@@ -28,6 +35,12 @@ $DgmFolderNames = @('Disc Golf Masters')
 # installer write their own tail after it, so ownership is decided on the prefix: an ini
 # without it is somebody else's mod framework and this repo leaves it alone.
 $DgmDoorstopMarker = '# TechDiscInput doorstop config'
+
+# The file TechDiscMod-Setup.exe writes into <mod folder>\TechDiscMod\ naming the game it
+# wired. The mod's files are not inside the game folder, so walking up from the tools folder
+# cannot find the game, and on a machine whose Steam registry says nothing this file is the
+# answer.
+$DgmGameRecordName = 'game-folder.txt'
 
 function DgmPath([string]$Base, [string]$Tail) {
     if ([string]::IsNullOrEmpty($Base)) { return $null }
@@ -114,6 +127,9 @@ function Find-DgmInstallDir {
     }
     $inside = Find-DgmInstalledGameDir
     if ($inside) { return $inside }
+    # a mod folder install: the setup program wrote down which game it wired
+    $recorded = Get-DgmRecordedGameDir
+    if ($recorded) { return $recorded }
     $libs = Get-DgmSteamLibraryPaths (Get-DgmSteamInstallPaths)
     $found = Get-DgmInstallDirs $libs
     if ($found.Count -gt 0) { return $found[0] }
@@ -124,28 +140,76 @@ function Test-DgmIl2Cpp([string]$GameDir) {
     (-not [string]::IsNullOrEmpty($GameDir)) -and (Test-Path (DgmPath $GameDir 'GameAssembly.dll'))
 }
 
+function Test-DgmGameDir([string]$Dir) {
+    (-not [string]::IsNullOrEmpty($Dir)) -and (Test-Path (DgmPath $Dir $DgmExeName)) -and
+        (Test-Path (DgmPath $Dir 'GameAssembly.dll'))
+}
+
+# The game folder a record file names: its first non-empty line, when that line is a full path.
+# Pure, so it can be checked without anyone's Steam or anyone's install.
+function Get-DgmRecordedGameDirText([string]$Text) {
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $null }
+    $line = ($Text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }) |
+        Select-Object -First 1
+    if (-not $line) { return $null }
+    if (-not [System.IO.Path]::IsPathRooted($line)) { return $null }
+    try { return [System.IO.Path]::GetFullPath($line.TrimEnd('\', '/')) } catch { return $null }
+}
+
+function Get-DgmRecordedGameDir {
+    # <mod folder>\TechDiscMod\game-folder.txt, next to the installed panel and these tools.
+    # Believed only when the folder it names really is the game: a record left by an install
+    # whose game folder is gone is worse than asking Steam.
+    $file = DgmPath (Split-Path -Parent $PSScriptRoot) $DgmGameRecordName
+    if (-not (Test-Path $file)) { return $null }
+    $dir = Get-DgmRecordedGameDirText (Get-Content $file -Raw -ErrorAction SilentlyContinue)
+    if (Test-DgmGameDir $dir) { return $dir }
+    return $null
+}
+
+function Find-DgmModHomeDir {
+    # The mod's own folder when this script runs from inside one: tools\ sits in
+    # <mod folder>\TechDiscMod\, and the mod folder above it is the one holding BepInEx and
+    # dotnet. A repo checkout has no folder of that name, so it answers $null there.
+    $modFolder = Split-Path -Parent $PSScriptRoot
+    if ((Split-Path -Leaf $modFolder) -ne 'TechDiscMod') { return $null }
+    $modHome = Split-Path -Parent $modFolder
+    if ($modHome -and (Test-Path (DgmPath $modHome 'BepInEx\core\BepInEx.Unity.IL2CPP.dll'))) {
+        return $modHome
+    }
+    return $null
+}
+
 # ---- the deploy folder: where BepInEx, the plugin dll, its config and its log live -------
 
 function Resolve-DgmDeployDir {
     param([string]$GameDir, [string]$RepoDir)
 
-    # 1. what the game folder's own ini points at. An install made by the installer has
-    #    BepInEx inside the game folder, and this is the only way to see that from outside.
+    # 1. what the game folder's own ini points at. This is the only true answer, and it covers
+    #    both layouts: a setup-program install points at the mod's own folder, an install-mod.ps1
+    #    run points at a deploy folder of its own.
     if ($GameDir) {
         $ini = DgmPath $GameDir 'doorstop_config.ini'
         if (Test-Path $ini) {
             $text = Get-Content $ini -Raw -ErrorAction SilentlyContinue
             if ($text -and $text.Contains($DgmDoorstopMarker)) {
                 if ($text -match '(?m)^\s*target_assembly\s*=\s*(.+?)\s*$') {
-                    $core = Split-Path -Parent $Matches[1]          # <deploy>\BepInEx\core
-                    $bep = if ($core) { Split-Path -Parent $core } else { $null }
-                    $deploy = if ($bep) { Split-Path -Parent $bep } else { $null }
-                    if ($deploy) { return $deploy }
+                    # The loader the ini names has to be there. An ini an uninstall left behind
+                    # names a loader that has gone, and answering it would aim every command at
+                    # a folder that does not exist.
+                    if (Test-Path -LiteralPath $Matches[1] -PathType Leaf) {
+                        $core = Split-Path -Parent $Matches[1]          # <deploy>\BepInEx\core
+                        $bep = if ($core) { Split-Path -Parent $core } else { $null }
+                        $deploy = if ($bep) { Split-Path -Parent $bep } else { $null }
+                        if ($deploy) { return $deploy }
+                    }
                 }
                 if ($text -match '(?m)^\s*coreclr_path\s*=\s*(.+?)\s*$') {
-                    $dotnet = Split-Path -Parent $Matches[1]        # <deploy>\dotnet
-                    $deploy = if ($dotnet) { Split-Path -Parent $dotnet } else { $null }
-                    if ($deploy) { return $deploy }
+                    if (Test-Path -LiteralPath $Matches[1] -PathType Leaf) {
+                        $dotnet = Split-Path -Parent $Matches[1]        # <deploy>\dotnet
+                        $deploy = if ($dotnet) { Split-Path -Parent $dotnet } else { $null }
+                        if ($deploy) { return $deploy }
+                    }
                 }
             }
         }
@@ -153,7 +217,12 @@ function Resolve-DgmDeployDir {
         if (Test-Path (DgmPath $GameDir 'BepInEx\core\BepInEx.Unity.IL2CPP.dll')) { return $GameDir }
     }
 
-    # 3. a repo build: the sandbox deploy folder tools\build-deploy-il2cpp.ps1 fills
+    # 3. a mod folder install whose ini was removed: the loader is in the mod's own folder,
+    #    the one holding the TechDiscMod folder these scripts run from
+    $modHome = Find-DgmModHomeDir
+    if ($modHome) { return $modHome }
+
+    # 4. a repo build: the sandbox deploy folder tools\build-deploy-il2cpp.ps1 fills
     if ($RepoDir) { return (DgmPath $RepoDir '_sandbox\deploy-il2cpp') }
     return $null
 }

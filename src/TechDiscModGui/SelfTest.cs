@@ -5,9 +5,10 @@
 // in would silently do the wrong thing to a game install: reading a key out of the right
 // section (the plugin has "Enabled" in two sections), writing a key back inside its own
 // section, finding the game folder Steam records and the deploy folder the doorstop ini
-// actually points at - for a repo build and for an install made by TechDiscMod-Setup.exe,
-// where BepInEx sits inside the game folder - and never letting the play token into a string
-// the person might paste into a bug report.
+// actually points at - for a repo build, for an install whose BepInEx sits inside the game
+// folder, and for the install TechDiscMod-Setup.exe makes, whose files sit in a folder of the
+// mod's own and which records there which game it wired - and never letting the play token
+// into a string the person might paste into a bug report.
 //
 // Same shape as tools\techdisc-reader-test.sh: "== N passed, M failed", exit code 1 on any
 // failure.
@@ -40,6 +41,7 @@ namespace TechDiscModGui
                 IniKeepsCrlfAndOrder();
                 IniMissingFile();
                 DeployDirFromIni();
+                ModFolderInstall(scratch);
                 SteamUri();
                 SteamRecords();
                 TokenRoundTrip(scratch);
@@ -229,15 +231,16 @@ namespace TechDiscModGui
 
         // ---- paths ---------------------------------------------------------------------
 
-        // Two layouts the same panel has to read correctly: a repo build, where doorstop points
-        // at a deploy folder outside the game, and an install made by the setup program, where
-        // BepInEx is inside the game folder and "deploy" is the game folder itself.
+        // Two layouts the same panel has to read correctly: one whose doorstop points at a
+        // deploy folder outside the game - the setup program's default and every install-mod.ps1
+        // run - and one where the mod folder was chosen inside the game, so "deploy" is the
+        // game folder itself.
         private static void DeployDirFromIni()
         {
             var repo = ModPaths.DoorstopMarker + "\n[General]\nenabled = true\ntarget_assembly=G:\\Game\\deploy\\BepInEx\\core\\BepInEx.Unity.IL2CPP.dll\n\n[Il2Cpp]\ncoreclr_path=G:\\Game\\deploy\\dotnet\\coreclr.dll\n";
             Check("deploy folder from target_assembly", ModPaths.DeployDirFromIni(repo) == @"G:\Game\deploy");
             var installed = ModPaths.DoorstopMarker + " (written by TechDiscMod-Setup 1.0)\n[General]\nenabled = true\ntarget_assembly=D:\\SteamLibrary\\steamapps\\common\\Disc Golf Masters\\BepInEx\\core\\BepInEx.Unity.IL2CPP.dll\n\n[Il2Cpp]\ncoreclr_path=D:\\SteamLibrary\\steamapps\\common\\Disc Golf Masters\\dotnet\\coreclr.dll\n";
-            Check("an installer install: BepInEx in the game folder is the deploy folder",
+            Check("a mod folder chosen inside the game: the game folder is the deploy folder",
                 ModPaths.DeployDirFromIni(installed) == @"D:\SteamLibrary\steamapps\common\Disc Golf Masters");
             var other = "[General]\nenabled = true\ntarget_assembly=G:\\Other\\BepInEx\\core\\BepInEx.dll\n";
             Check("another mod framework's ini is not read as ours", ModPaths.DeployDirFromIni(other) == null);
@@ -245,6 +248,51 @@ namespace TechDiscModGui
             Check("an ini that points nowhere gives no folder", ModPaths.DeployDirFromIni(blank) == null);
             Check("coreclr_path alone is a second witness",
                 ModPaths.DeployDirFromIni(ModPaths.DoorstopMarker + "\n[General]\nenabled = true\n\n[Il2Cpp]\ncoreclr_path=X:\\d\\dotnet\\coreclr.dll\n") == @"X:\d");
+        }
+
+        // ---- the mod's own folder, and the game it wired -----------------------------------
+
+        // TechDiscMod-Setup.exe installs its files into a folder of the mod's own -
+        // C:\Games\DiscGolfMasters_TechDiscMod by default - gives the game two files that point
+        // there, and writes game-folder.txt in the mod folder naming the game it wired. Both
+        // answers are checked against a scratch folder shaped like a real install.
+        private static void ModFolderInstall(string scratch)
+        {
+            Check("the record names the game folder it wrote",
+                ModPaths.GameDirFromRecord("D:\\SteamLibrary\\steamapps\\common\\Disc Golf Masters\\\r\n") ==
+                @"D:\SteamLibrary\steamapps\common\Disc Golf Masters");
+            Check("an empty record names nothing", ModPaths.GameDirFromRecord("  \r\n") == null);
+            Check("a record that is not a full path names nothing",
+                ModPaths.GameDirFromRecord("Disc Golf Masters") == null);
+
+            var game = Path.Combine(scratch, "game");
+            Directory.CreateDirectory(game);
+            File.WriteAllText(Path.Combine(game, ModPaths.ExeName), "");
+            File.WriteAllText(Path.Combine(game, "GameAssembly.dll"), "");
+
+            var modHome = Path.Combine(scratch, "DiscGolfMasters_TechDiscMod");
+            var modFolder = Path.Combine(modHome, "TechDiscMod");
+            Directory.CreateDirectory(Path.Combine(modHome, "BepInEx", "core"));
+            Directory.CreateDirectory(modFolder);
+            File.WriteAllText(Path.Combine(modHome, "BepInEx", "core", "BepInEx.Unity.IL2CPP.dll"), "");
+            File.WriteAllText(Path.Combine(modFolder, ModPaths.GameRecordName), game + "\r\n");
+
+            var sep = Path.DirectorySeparatorChar;
+            Check("the mod folder holding the loader is the mod's own folder",
+                ModPaths.ModHomeDir(modFolder + sep) == modHome);
+            Check("a repo build's folder is nobody's mod folder",
+                ModPaths.ModHomeDir(Path.Combine(scratch, "bin", "Release") + sep) == null);
+            Check("the record beside the panel says which game this install wired",
+                ModPaths.RecordedGameDir(modFolder + sep) == game);
+
+            // a game folder deleted afterwards: the record is stale, and Steam answers better
+            var stale = Path.Combine(scratch, "stale");
+            Directory.CreateDirectory(stale);
+            File.WriteAllText(Path.Combine(stale, ModPaths.GameRecordName),
+                Path.Combine(scratch, "not-the-game") + "\r\n");
+            Check("a record naming a folder that is not the game is not believed",
+                ModPaths.RecordedGameDir(stale + sep) == null);
+            Check("no record file is no recorded game", ModPaths.RecordedGameDir(scratch + sep) == null);
         }
 
         private static void SteamUri()

@@ -12,10 +12,13 @@
 #
 # Where BepInEx and the plugin live - the deploy folder - is decided in this order, which is
 # the order tools\dgm-paths.ps1 documents and the control panel uses too:
-#   1. the game folder's own doorstop_config.ini, when it is ours (an install made by the
-#      installer keeps BepInEx inside the game folder, so this is the only true answer)
-#   2. a BepInEx already in the game folder
-#   3. the repo's _sandbox\deploy-il2cpp, which tools\build-deploy-il2cpp.ps1 fills
+#   1. the game folder's own doorstop_config.ini, when it is ours (the only true answer: it
+#      names wherever the loader is, whether that is the mod's own folder -
+#      C:\Games\DiscGolfMasters_TechDiscMod, where TechDiscMod-Setup.exe puts it by default -
+#      or a deploy folder of this repo)
+#   2. a BepInEx already in the game folder, for a mod folder chosen inside the game
+#   3. the mod's own folder, when these scripts run from inside one
+#   4. the repo's _sandbox\deploy-il2cpp, which tools\build-deploy-il2cpp.ps1 fills
 #
 #   powershell -File tools\install-mod.ps1 -GameDir "G:\Games\steam_joe\steamapps\common\Disc Golf Masters"
 #   powershell -File tools\install-mod.ps1                       # finds the install itself

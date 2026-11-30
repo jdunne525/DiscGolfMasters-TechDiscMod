@@ -2,14 +2,14 @@ Tech Disc mod - installed alongside Disc Golf Masters
 =====================================================
 
 Installed means working. There is no switch to turn the mod on and none to turn it off: the
-mod is in the game folder, so from the next launch a throw on your Tech Disc throws the disc
-in the game. To play the game exactly as shipped again, uninstall it.
+mod is installed, so from the next launch a throw on your Tech Disc throws the disc in the
+game. To play the game exactly as shipped again, uninstall it.
 
 Opening the panel
 -----------------
 "Tech Disc control panel" - a shortcut on the Desktop and in the Start menu, or this file:
 
-  <game folder>\TechDiscMod\TechDiscModGui.exe
+  <mod folder>\TechDiscMod\TechDiscModGui.exe
 
 The panel opens by itself at the end of the install. It shows what is installed, holds your
 Tech Disc Play token, and starts the game.
@@ -18,7 +18,12 @@ Where things are
 ----------------
 <game folder>\              Disc Golf Masters, installed by Steam
   winhttp.dll               the loader the game process picks up
-  doorstop_config.ini       which loader to load (this mod's, switched on)
+  doorstop_config.ini       which loader to load (this mod's, switched on, pointing at the
+                            mod folder below)
+
+<mod folder>\               the mod's own folder - C:\Games\DiscGolfMasters_TechDiscMod unless
+                            another was chosen at install
+  winhttp.dll               the same loader, kept here so mod.cmd can put it back in the game
   BepInEx\                  BepInEx 6, the plugin, and its config
     core\                   the loader itself
     plugins\TechDiscInput.Il2Cpp.dll     the plugin
@@ -27,15 +32,17 @@ Where things are
     LogOutput.log           what the plugin printed at the last launch
     logs\                  past launches
   dotnet\                   .NET 6 coreclr the loader starts the game's domain with
-  TechDiscMod\              this folder: the control panel and the command-line switches
+  TechDiscMod\              the control panel and the command-line switches
     TechDiscModGui.exe      the panel: the same thing in a window
+    game-folder.txt         which game this install loads into
     tools\mod.cmd           the same thing in a command prompt
     tools\techdisc-token.cmd  shows whether a Play token is on file (never prints it)
 
 The command line, if you want it
 --------------------------------
   TechDiscMod\tools\mod.cmd status       what is installed, and what the next launch does
-  TechDiscMod\tools\mod.cmd install      put the mod's files back in (e.g. after a game update)
+  TechDiscMod\tools\mod.cmd install      put the game folder's two files back in (e.g. after a
+                                         game update)
   TechDiscMod\tools\mod.cmd uninstall    take them out: the game starts exactly as shipped
   TechDiscMod\tools\mod.cmd play-normal  what a swing throws with when no Tech Disc throw arrives
 
@@ -67,5 +74,6 @@ BepInEx\config.
 Taking it out
 -------------
 Uninstall "Tech Disc mod for Disc Golf Masters" in Add and remove programs. It removes the
-loader, the config it wrote, BepInEx, the plugin, the panel and the shortcuts. The game's own
-files are never modified, so the game is as Steam installed it.
+mod's folder and the two files the game folder was given: the loader, the config it wrote,
+BepInEx, the plugin, the panel and the shortcuts. The game's own files are never modified, so
+the game is as Steam installed it.

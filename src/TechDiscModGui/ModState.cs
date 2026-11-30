@@ -39,8 +39,10 @@ namespace TechDiscModGui
 
         public bool HasRepo;
         public bool HasBuildScript;
-        /// True when this panel was installed into the game folder by TechDiscMod-Setup.exe,
-        /// which is why it can work on a machine with nothing in Steam's records.
+        /// True when this panel was installed inside the game folder - which is what happens
+        /// when the person points TechDiscMod-Setup.exe at the game itself. That install knows
+        /// where it is without asking Steam. An install in a folder of the mod's own is
+        /// recognised by the game-folder.txt it writes instead.
         public bool InstalledInGame;
         public bool HasGame;
         public bool IsIl2Cpp;
@@ -96,11 +98,13 @@ namespace TechDiscModGui
                 s.IsIl2Cpp = ModPaths.IsIl2Cpp(s.GameDir);
             }
 
-            // what to fall back on when nothing says where BepInEx is: an installer install has
-            // no repo sandbox to point at, so its game folder is the answer
-            var fallbackDeploy = s.InstalledInGame && s.HasGame
-                ? s.GameDir
-                : ModPaths.DefaultDeployDir(s.RepoDir);
+            // what to fall back on when nothing says where BepInEx is: a mod folder install has
+            // its loader in the mod's own folder, an install standing inside the game folder has
+            // it there, and a repo build has it in the sandbox folder a build script fills
+            var fallbackDeploy = ModPaths.ModHomeDir()
+                                 ?? (s.InstalledInGame && s.HasGame
+                                       ? s.GameDir
+                                       : ModPaths.DefaultDeployDir(s.RepoDir));
 
             if (s.HasGame)
             {
@@ -118,10 +122,15 @@ namespace TechDiscModGui
                 s.Installed = s.IniIsOurs && s.ShimPresent;
                 s.DoorstopEnabled = iniText == null ? null : IniFile.Read(iniText, "General", "enabled");
 
-                s.DeployDir = ModPaths.DeployDirFromIni(iniText)
-                              ?? (s.IsIl2Cpp && Directory.Exists(Path.Combine(s.GameDir, "BepInEx", "core"))
-                                    ? s.GameDir                     // an installer install: BepInEx lives in the game folder
-                                    : fallbackDeploy);
+                // The ini's answer only when that folder is really there: an ini an uninstall
+                // left behind names a loader that has gone, and every action would then be
+                // aimed at a folder that does not exist.
+                var fromIni = ModPaths.DeployDirFromIni(iniText);
+                s.DeployDir = (fromIni != null && Directory.Exists(fromIni))
+                    ? fromIni
+                    : (s.IsIl2Cpp && Directory.Exists(Path.Combine(s.GameDir, "BepInEx", "core"))
+                        ? s.GameDir                     // a mod folder chosen inside the game
+                        : fallbackDeploy);
             }
             else
             {
@@ -228,7 +237,7 @@ namespace TechDiscModGui
         {
             if (!HasGame) return "No Disc Golf Masters install found. Pick the game folder.";
             if (!IsIl2Cpp) return "NOT THE SHIPPED BUILD - " + GameDir + " holds no GameAssembly.dll, and this mod loads the shipped IL2CPP build only.";
-            if (!Installed) return "NOT INSTALLED - press Install below: the mod goes into the game folder and loads from the next launch.";
+            if (!Installed) return "NOT INSTALLED - press Install below: the game folder is given the two files that load the mod, and it loads from the next launch.";
             if (LoadsAtNextLaunch)
                 return "INSTALLED - the mod loads at the next launch, and the throw source is TECH DISC: " +
                        "a throw on your Tech Disc releases the disc in the game.";

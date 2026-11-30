@@ -3,11 +3,12 @@ Tech Disc mod for Disc Golf Masters
 
 What this does
 --------------
-It puts the mod into the Disc Golf Masters folder: BepInEx 6 (Unity.IL2CPP), the plugin that
-throws your Tech Disc throw in the game, and the control panel that holds your Tech Disc Play
-token and the mod's few choices. The game folder gets two extra files that make the game load
-them - winhttp.dll and doorstop_config.ini - and nothing else of the game's own files is
-changed.
+It puts the mod in its own folder - C:\Games\DiscGolfMasters_TechDiscMod unless you choose
+another: BepInEx 6 (Unity.IL2CPP), the plugin that throws your Tech Disc throw in the game,
+the .NET runtime it loads with, and the control panel that holds your Tech Disc Play token and
+the mod's few choices. The game folder is given two files that make the game load them -
+winhttp.dll and doorstop_config.ini, which points at the mod's folder - and nothing else of the
+game's own files is changed.
 
 Installed means working. There is no switch to turn the mod on and none to turn it off: once
 this setup program has finished, your Tech Disc throws the disc from the next launch. To play
@@ -18,9 +19,16 @@ Before you start
 Close the game if it is running, and close Steam's "verify integrity" if it is working. The
 loader files cannot be replaced while the game holds them.
 
-The folder on the next page is the game's folder. It was found through Steam; change it if
-Steam has this game in more than one place. The installer needs the folder holding
-"Disc Golf Masters.exe" and "GameAssembly.dll" - the shipped build.
+Two folders are chosen, one on each page:
+
+  The mod's folder - where its files go. It is C:\Games\DiscGolfMasters_TechDiscMod, and
+  Setup creates it. If Windows will not let this folder be created there (a drive root that
+  standard users cannot write into), pick another folder or run Setup as administrator.
+
+  The game's folder - the install the mod loads into. It was found through Steam; change it if
+  Steam has this game in more than one place. Setup needs the folder holding
+  "Disc Golf Masters.exe" and "GameAssembly.dll" - the shipped build - and refuses any folder
+  that is not it.
 
 When it finishes
 ----------------
@@ -43,6 +51,6 @@ offline games are unaffected.
 
 Uninstall
 ---------
-"Add and remove programs" entry "Tech Disc mod for Disc Golf Masters" - it removes the loader,
-BepInEx, the plugin, the config it wrote, the panel and the shortcuts. The game's own files are
-never modified, so afterwards the game is as Steam installed it.
+"Add and remove programs" entry "Tech Disc mod for Disc Golf Masters" - it removes the mod's
+folder and the two files it put in the game folder, including the doorstop_config.ini it wrote.
+The game's own files are never modified, so afterwards the game is as Steam installed it.

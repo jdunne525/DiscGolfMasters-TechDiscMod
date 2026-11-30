@@ -36,6 +36,11 @@ namespace TechDiscModGui
         public const string ProcessName = "Disc Golf Masters";
         public const string GameFolderName = "Disc Golf Masters";
 
+        /// <summary>The file TechDiscMod-Setup.exe writes next to this panel, naming the game it
+        /// wired. The mod's files live in a folder of their own, so this - or Steam's records -
+        /// is how the panel knows which game it is controlling.</summary>
+        public const string GameRecordName = "game-folder.txt";
+
         /// <summary>
         /// The repo root: the folder holding tools\mod.ps1. The exe sits several levels
         /// under it (bin\Release\net8.0-windows), so walk up until the script is found.
@@ -55,11 +60,12 @@ namespace TechDiscModGui
         }
 
         /// <summary>
-        /// The game folder this code was installed inside, if any. TechDiscMod-Setup.exe puts
-        /// the panel at &lt;game&gt;\TechDiscMod\ and the command-line switches next to it, so
-        /// walking up from here reaches the game. That is checked before Steam's records: an
-        /// install standing in the game folder knows where it is, and a machine whose Steam
-        /// registry says nothing still gets the right game.
+        /// The game folder this code was installed inside, if any. A mod folder chosen inside
+        /// the game - the setup program lets the person pick any folder, the game folder
+        /// included - puts the panel at &lt;game&gt;\TechDiscMod\ and the command-line switches
+        /// next to it, so walking up from here reaches the game. That install knows where it
+        /// is without asking Steam. An install in a folder of the mod's own is answered by
+        /// RecordedGameDir instead.
         /// </summary>
         public static string InstalledGameDir()
         {
@@ -77,9 +83,10 @@ namespace TechDiscModGui
 
         /// <summary>
         /// The game install to control. A folder the user chose wins; then the folder this
-        /// panel was installed in; then Steam's own records - the registry says where Steam is,
-        /// Steam's library folders say where each library is, and a library's appmanifest for
-        /// this app names the folder. Only the shipped build is looked for.
+        /// panel was installed in; then the game the setup program recorded when it wired this
+        /// mod folder; then Steam's own records - the registry says where Steam is, Steam's
+        /// library folders say where each library is, and a library's appmanifest for this app
+        /// names the folder. Only the shipped build is looked for.
         /// </summary>
         public static string FindGameDir(string chosen)
         {
@@ -89,10 +96,71 @@ namespace TechDiscModGui
             var inside = InstalledGameDir();
             if (inside != null) return inside;
 
+            var recorded = RecordedGameDir();
+            if (recorded != null) return recorded;
+
             foreach (var candidate in InstallCandidates())
                 if (File.Exists(Path.Combine(candidate, ExeName))) return candidate;
             return null;
         }
+
+        /// <summary>
+        /// The game folder an install's record file names: its first non-empty line, when that
+        /// line is a full path. Pure, so the selftest can check it without anyone's install.
+        /// A relative line is nobody's game folder - it would be read against whatever folder
+        /// the panel happens to run from.
+        /// </summary>
+        public static string GameDirFromRecord(string recordText)
+        {
+            if (string.IsNullOrWhiteSpace(recordText)) return null;
+            var line = recordText
+                .Split('\n')
+                .Select(s => s.Trim())
+                .FirstOrDefault(s => s.Length > 0);
+            if (string.IsNullOrEmpty(line) || !Path.IsPathRooted(line)) return null;
+            return SafeFullPath(line);
+        }
+
+        /// <summary>
+        /// The game TechDiscMod-Setup.exe wired to this mod folder, read from the
+        /// game-folder.txt it writes next to this exe. Believed only when the folder it names
+        /// really holds the shipped build: an install whose game folder was deleted should fall
+        /// back on Steam rather than be told about a folder that is gone.
+        /// </summary>
+        public static string RecordedGameDir(string baseDir)
+        {
+            if (string.IsNullOrEmpty(baseDir)) return null;
+            var file = Path.Combine(baseDir, GameRecordName);
+            if (!File.Exists(file)) return null;
+            var dir = GameDirFromRecord(SafeReadAllText(file));
+            if (string.IsNullOrEmpty(dir)) return null;
+            return File.Exists(Path.Combine(dir, ExeName)) && File.Exists(Path.Combine(dir, "GameAssembly.dll"))
+                ? dir
+                : null;
+        }
+
+        public static string RecordedGameDir() => RecordedGameDir(AppContext.BaseDirectory);
+
+        /// <summary>
+        /// The mod's own folder when this exe runs from inside one. TechDiscMod-Setup.exe puts
+        /// its files in a folder of the mod's own (C:\Games\DiscGolfMasters_TechDiscMod by
+        /// default) - the panel in its TechDiscMod subfolder, BepInEx and dotnet beside that -
+        /// so the mod folder is the parent of the folder this exe sits in, and it is only the
+        /// answer when it really holds the loader. A repo checkout has no folder of that name.
+        /// </summary>
+        public static string ModHomeDir(string baseDir)
+        {
+            if (string.IsNullOrEmpty(baseDir)) return null;
+            var exeFolder = new DirectoryInfo(baseDir);          // the folder holding this exe
+            if (exeFolder.Name != "TechDiscMod") return null;
+            var modHome = exeFolder.Parent;                      // <mod folder>
+            if (modHome == null) return null;
+            return File.Exists(Path.Combine(modHome.FullName, "BepInEx", "core", "BepInEx.Unity.IL2CPP.dll"))
+                ? modHome.FullName
+                : null;
+        }
+
+        public static string ModHomeDir() => ModHomeDir(AppContext.BaseDirectory);
 
         /// <summary>A path made absolute, or null when the text is not a path. A folder name
         /// typed into the panel's box can be anything, and "which game is this" is not a
@@ -214,8 +282,8 @@ namespace TechDiscModGui
 
         /// <summary>The deploy folder the mod loads from, when nothing says otherwise: the
         /// repo's sandbox folder tools\build-deploy-il2cpp.ps1 fills. An install made by the
-        /// installer has BepInEx inside the game folder, and that is what DeployDirFromIni
-        /// reports.</summary>
+        /// setup program points at the mod's own folder from the game's doorstop_config.ini,
+        /// and DeployDirFromIni reports that.</summary>
         public static string DefaultDeployDir(string repoDir) =>
             string.IsNullOrEmpty(repoDir) ? null : Path.Combine(repoDir, "_sandbox", "deploy-il2cpp");
 
@@ -223,8 +291,9 @@ namespace TechDiscModGui
         /// Where doorstop will hand the process to BepInEx, read out of the game folder's
         /// doorstop_config.ini. target_assembly points into <deploy>\BepInEx\core, so the
         /// deploy folder is two levels up from it; coreclr_path is a second witness for the
-        /// same folder. An installer install points at the game folder itself, so this is the
-        /// answer that makes the panel agree with it. Null when the ini says nothing usable.
+        /// same folder. A setup-program install points at the mod's own folder, and an
+        /// install-mod.ps1 run at a deploy folder of its own - both are read here rather than
+        /// assumed. Null when the ini says nothing usable.
         /// </summary>
         public static string DeployDirFromIni(string iniText)
         {

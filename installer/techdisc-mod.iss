@@ -1,25 +1,36 @@
 ; Tech Disc mod for Disc Golf Masters - the installer.
 ;
-; One file you run: it finds where Disc Golf Masters is installed, puts the mod in that
-; folder (BepInEx 6 + the plugin), writes the two files that make the game load it, and puts
-; the control panel next to them with a shortcut to open it. Installed means working: the
-; loader is switched on, so from the next launch your Tech Disc throws the disc. There is no
-; "turn it on" box to tick and none to untick. Nothing else in the game folder is touched,
-; and the setup program's own Uninstall takes out exactly what it added.
+; One file you run: it finds where Disc Golf Masters is installed, puts the mod's own files in
+; the mod's folder (C:\Games\DiscGolfMasters_TechDiscMod unless another folder is chosen) -
+; BepInEx 6 + the plugin + the .NET 6 coreclr it starts the game's domain with - and gives the
+; game folder the two files that make the game load them: winhttp.dll, the loader the game
+; process picks up, and doorstop_config.ini, which names that loader and switches it on. The
+; control panel goes into the mod folder next to them, with a shortcut to open it. Installed
+; means working: the loader is switched on, so from the next launch your Tech Disc throws the
+; disc. Nothing else in the game folder is touched, and the setup program's own Uninstall takes
+; out exactly what it added - the game folder's two files included.
+;
+; Why the mod's files sit outside the game folder: the game only loads the shim from its own
+; folder, and everything else is read from wherever doorstop_config.ini points - which is how
+; tools\install-mod.ps1 has always staged a repo build, from _sandbox\deploy-il2cpp. The game
+; folder stays two files bigger, a game update cannot quietly drop the mod's files, and the
+; mod is one folder that can be replaced whole.
 ;
 ; Finding the game: Steam's own records, in the order a person would guess - the registry says
 ; where Steam is, Steam's libraryfolders.vdf says which libraries exist, and that library's
 ; appmanifest_2819400.acf names the install folder. If none of it turns up a shipped (IL2CPP)
-; install, the folder page says so and asks for the folder. The same rules are in
+; install, the game page says so and asks for the folder. The same rules are in
 ; tools\dgm-paths.ps1 and src\TechDiscModGui\ModPaths.cs, so the installer, the command line
-; and the panel cannot disagree about which game is meant.
+; and the panel cannot disagree about which game is meant. The folder chosen is written to
+; <mod folder>\TechDiscMod\game-folder.txt, so the panel and mod.cmd know which game this
+; install wired even on a machine whose Steam registry says nothing.
 ;
 ; Built by tools\build-installer.ps1, which stages the payload folder this reads and then runs
 ; Inno Setup's compiler (ISCC, from Inno Setup 6 - https://jrsoftware.org/). The version comes
 ; from that script, which reads it from the plugin project - one place, not two.
 ;
 ;   tools\build-installer.cmd
-;   -> _sandbox\installer-out\TechDiscMod-Setup-<version>.exe
+;   -> installer\TechDiscMod-Setup-<version>.exe  (this folder)
 
 #define AppName "Tech Disc mod for Disc Golf Masters"
 ; The version comes from tools\build-installer.ps1, which reads it from the plugin project -
@@ -27,8 +38,14 @@
 #ifndef AppVersion
   #error AppVersion must be defined: build this with tools\build-installer.ps1
 #endif
+; Where the mod's own files go when the person does not pick another folder. Named for the mod,
+; not for the game: the game folder is given only winhttp.dll and doorstop_config.ini, which
+; point back here.
+#define ModHomeDefault "C:\Games\DiscGolfMasters_TechDiscMod"
 #define PayloadDir "..\_sandbox\installer-payload"
-#define OutDir "..\_sandbox\installer-out"
+; The compiled setup program is written next to this script, in the repo's installer folder.
+; SourcePath is the folder holding this .iss, with its trailing backslash.
+#define OutDir AddBackslash(SourcePath)
 
 [Setup]
 ; A stable AppId: running the installer again upgrades the same entry instead of stacking a
@@ -37,19 +54,23 @@ AppId={{B2B7A9E4-5C1D-4F0A-8E6A-7D3C9B1E5A44}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=Tech Disc mod
-; What to install into: the game's own folder. DetectGameDir below looks the game up through
-; Steam's records; when it finds nothing the fallback is a placeholder the user has to replace
-; with the game folder - NextClick refuses any folder that is not the game, so a wrong guess
-; cannot install anything.
-DefaultDirName={code:DetectGameDir|{localappdata}\Programs\Disc Golf Masters}
+; What to install into: the mod's own folder. The game is found separately (DetectGameDir in
+; [Code] below) and gets two files that point here; the game page shows what was found and
+; NextClick refuses a folder that is not the game, so a wrong guess cannot install anything.
+DefaultDirName={#ModHomeDefault}
+; Always offer that folder, even on a machine where an earlier build installed this AppId into
+; the game folder. Inno's UsePreviousAppDir would otherwise hand back the previously installed
+; path as the default, and the default this setup promises is the mod's own folder.
+UsePreviousAppDir=no
 DefaultGroupName=Tech Disc mod
 DisableProgramGroupPage=yes
-; The folder page always shows, with what was found already in it: the user confirms it or
-; picks another folder. NextClick below refuses a folder that is not the game.
+; The folder page always shows, with the default already in it: the user confirms it or picks
+; another folder. The game folder is confirmed on the page after it.
 DisableDirPage=no
 InfoBeforeFile=install-notes.txt
 ; The game usually lives in a user-owned Steam library, so no elevation is asked for. A library
-; under Program Files is the exception: run this setup "as administrator" and it writes there.
+; under Program Files - or a C:\ root that will not hand out a folder - is the exception: run
+; this setup "as administrator" and it writes there.
 PrivilegesRequired=lowest
 ; The game is a 64-bit build and its BepInEx payload is 64-bit, so the install runs in 64-bit
 ; mode: that is also what makes Steam's own 64-bit registry view readable below.
@@ -66,18 +87,28 @@ DisableWelcomePage=no
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[Messages]
+; The built-in folder page picks the mod's folder, not the game's, so its words say so.
+SelectDirDesc=Where the mod's files go
+SelectDirLabel3=Setup will put the mod's files - the loader, the plugin and the control panel - in the following folder.
+SelectDirBrowseLabel=To continue, click Next. To choose a different folder, click Browse. The game itself is picked on the next page; it is given two files that point at this folder.
+
 [Tasks]
 ; The panel and the shortcut always come with the mod, so the only extra left to choose is the
 ; Desktop shortcut - and it is ticked by default, because it is how the panel is opened again.
 Name: "desktopicon"; Description: "Create a shortcut on the Desktop for the Tech Disc control panel"; GroupDescription: "Extras:"
 
 [Files]
-; The loader: a shim the game process loads, plus BepInEx 6 Unity.IL2CPP and the .NET 6
-; coreclr it starts the game's IL2CPP domain with. doorstop_config.ini is written after these
-; land, because its paths are only known once the folder is chosen.
-Source: "{#PayloadDir}\game\winhttp.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#PayloadDir}\game\BepInEx\*"; DestDir: "{app}\BepInEx"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#PayloadDir}\game\dotnet\*"; DestDir: "{app}\dotnet"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The mod's own folder holds everything: the loader shim (a copy of it goes to the game below),
+; BepInEx 6 Unity.IL2CPP, and the .NET 6 coreclr it starts the game's IL2CPP domain with.
+; doorstop_config.ini is written after these land, because its paths are only known once both
+; folders are chosen.
+Source: "{#PayloadDir}\mod\winhttp.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PayloadDir}\mod\BepInEx\*"; DestDir: "{app}\BepInEx"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PayloadDir}\mod\dotnet\*"; DestDir: "{app}\dotnet"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The shim the game process actually loads: the game's own folder, which is not the folder
+; above. Skipped when both are the same folder - an install standing inside the game.
+Source: "{#PayloadDir}\mod\winhttp.dll"; DestDir: "{code:GameFolder}"; Flags: ignoreversion; Check: GameFolderIsNotModFolder
 ; The switches, always: mod.cmd and the token script need no runtime.
 Source: "{#PayloadDir}\tools\*"; DestDir: "{app}\TechDiscMod\tools"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\README-installed.txt"; DestDir: "{app}\TechDiscMod"; Flags: ignoreversion
@@ -100,8 +131,21 @@ Name: "{group}\Tech Disc mod - status"; Filename: "{app}\TechDiscMod\tools\mod.c
 Filename: "{app}\TechDiscMod\TechDiscModGui.exe"; Description: "Open the Tech Disc control panel (paste your Play token there)"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; Written by [Code] below, so the uninstaller has to be told about it.
+; The loader writes its switch file inside BepInEx\config, and a launched game writes interop
+; assemblies, a type cache and past-launch logs into BepInEx - none of it in the install log,
+; so Inno would leave a half-empty mod folder behind. The three folders this setup creates are
+; taken out whole, along with the ini it writes into {app} when the mod folder was chosen inside
+; the game. Nothing else is deleted by folder: the game's own files are only ever removed by the
+; install log, which knows exactly the two it put down.
 Type: files; Name: "{app}\doorstop_config.ini"
+Type: filesandordirs; Name: "{app}\BepInEx"
+Type: filesandordirs; Name: "{app}\dotnet"
+Type: filesandordirs; Name: "{app}\TechDiscMod"
+; The mod's own folder whole, once its files are out of it - a launched game writes into BepInEx
+; things the install log never saw, and Inno leaves a folder that is not empty. When the mod
+; folder was chosen inside the game this names a folder that does not exist instead, so a game
+; folder is never deleted by folder: its own two files go by the install log, file by file.
+Type: filesandordirs; Name: "{code:ModFolderToDelete}"
 
 [Code]
 const
@@ -109,9 +153,13 @@ const
   Il2CppDllName = 'GameAssembly.dll';
   SteamAppId = '2819400';
   DoorstopMarker = '# TechDiscInput doorstop config';
+  GameRecordName = 'game-folder.txt';
 
 var
   DetectedDir: string;
+  GameDirValue: string;
+  RecordedGame: string;
+  GamePage: TInputDirWizardPage;
 
 function ValueAfterKey(const Line: string; const Key: string): string;
 var
@@ -243,9 +291,33 @@ begin
   end;
 end;
 
-function DetectGameDir(Param: string): string;
+// The game this install wires, for {code:...} in [Files] and [UninstallDelete].
+function GameFolder(Param: string): string;
 begin
-  Result := DetectedDir;
+  Result := GameDirValue;
+end;
+
+function GameFolderIsNotModFolder: Boolean;
+begin
+  Result := CompareText(GameDirValue, RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) <> 0;
+end;
+
+// Named in [UninstallDelete]. Evaluated while installing, when the game folder is already known,
+// and its answer is remembered as a plain path: the mod's folder when that is a folder of its
+// own, and a folder nothing ever writes to when the mod folder was chosen inside the game.
+function ModFolderToDelete(Param: string): string;
+begin
+  if GameFolderIsNotModFolder then
+    Result := ExpandConstant('{app}')
+  else
+    Result := ExpandConstant('{app}\TechDiscMod\nothing-the-setup-creates');
+end;
+
+// The game this install wired, read back from the record file the install wrote. Only the
+// uninstall needs it: at that point the wizard is long gone and GameDirValue is empty.
+function UninstallGameFolder: string;
+begin
+  Result := RecordedGame;
 end;
 
 function GameDirProblem(const Dir: string): string;
@@ -267,39 +339,101 @@ begin
   end;
 end;
 
+function ModHomeProblem(const Dir: string): string;
+var
+  Folder: string;
+begin
+  Result := '';
+  if Dir = '' then begin
+    Result := 'No folder was chosen.';
+    Exit;
+  end;
+  if Pos(':', Dir) = 0 then begin
+    Result := Dir + #13#10#10 + 'is not a folder on a drive. Give a full folder name, e.g.' +
+      ' ' + '{#ModHomeDefault}' + ', or click Browse and pick one.';
+    Exit;
+  end;
+  Folder := RemoveBackslashUnlessRoot(Dir);
+  if (Length(Folder) = 2) and (Folder[2] = ':') then begin
+    Result := Folder + #13#10#10 + 'is a whole drive. The mod goes in a folder of its own, e.g.' +
+      ' ' + '{#ModHomeDefault}' + '.';
+    Exit;
+  end;
+end;
+
+function CommandLineValue(const Name: string): string;
+var
+  I: Integer;
+  Param: string;
+begin
+  Result := '';
+  for I := 1 to ParamCount() do begin
+    Param := ParamStr(I);
+    if CompareText(Copy(Param, 1, Length(Name) + 1), Name + '=') = 0 then begin
+      Result := Copy(Param, Length(Name) + 2, Length(Param));
+      Break;
+    end;
+  end;
+end;
+
 function InitializeSetup: Boolean;
 var
   Problem: string;
+  Chosen: string;
 begin
   DetectedDir := DetectedGameDir;
+  GameDirValue := DetectedDir;
+  RecordedGame := '';
   Result := True;
-  // The wizard asks for the folder when it has to (see NextClick). A run with /DIR has no
-  // wizard to ask in, so a folder that is not the game is refused there instead of installed
-  // into.
-  if ParamCount() > 0 then begin
-    Problem := '';
-    try
-      Problem := GameDirProblem(ExpandConstant('{app}'));
-    except
-      Problem := '';   // {app} not settled yet - the wizard's own check still runs
-    end;
+
+  // /GameDir=<folder> names the game to wire. A silent run has no page to ask on, and this
+  // repo's own test runs use it against a copy of the install rather than the real one.
+  Chosen := CommandLineValue('/GameDir');
+  if Chosen <> '' then begin
+    Problem := GameDirProblem(Chosen);
     if Problem <> '' then begin
       Log(Problem);
-      MsgBox(Problem, mbError, MB_OK);
+      // A silent run waits on a MsgBox the way an interactive one does, so the words go to
+      // the log and Setup stops without opening a window nobody is watching.
+      if not WizardSilent() then MsgBox(Problem, mbError, MB_OK);
       Result := False;
+      Exit;
     end;
+    GameDirValue := Chosen;
+  end else if WizardSilent() and (GameDirValue = '') then begin
+    // Nothing found and nobody to ask: say so in the log and stop, rather than reaching
+    // PrepareToInstall, whose error message a silent run would sit and wait on.
+    Log('No Disc Golf Masters install was found through Steam on this machine, and no'
+      + ' /GameDir=<folder> was given. ' + GameExeName + ' and ' + Il2CppDllName +
+      ' must be in the folder named, or start the game once so Steam records it.');
+    Result := False;
+    Exit;
   end;
 end;
 
 procedure InitializeWizard;
 begin
+  GamePage := CreateInputDirPage(wpSelectDir,
+    'Which Disc Golf Masters does this mod load into?',
+    'The mod''s files go in the folder chosen on the previous page; the game is given two files' +
+    ' that point at them, and this page says which game gets them.',
+    'Choose the install to load into - the folder holding ' + GameExeName + ' and ' +
+    Il2CppDllName + '.',
+    False, '');
+  GamePage.Add('Disc Golf Masters install folder');
+  // what InitializeSetup settled: what Steam recorded, or the /GameDir= a scripted run gave
+  GamePage.Values[0] := GameDirValue;
+
   if DetectedDir <> '' then begin
     WizardForm.InfoBeforeMemo.Lines.Add('');
     WizardForm.InfoBeforeMemo.Lines.Add('Found the game at: ' + DetectedDir);
+    WizardForm.InfoBeforeMemo.Lines.Add('The mod''s files go to: ' + '{#ModHomeDefault}' +
+      ' - the next page lets you change it, and the page after that confirms the game.');
   end else begin
     WizardForm.InfoBeforeMemo.Lines.Add('');
     WizardForm.InfoBeforeMemo.Lines.Add('No Disc Golf Masters install was found through Steam on' +
-      ' this machine. Choose the folder on the next page - the one holding ' + GameExeName + '.');
+      ' this machine. Choose its folder on the page after the mod''s folder - the one holding' +
+      ' ' + GameExeName + '.');
   end;
 end;
 
@@ -309,24 +443,74 @@ var
 begin
   Result := True;
   if CurPageID = wpSelectDir then begin
-    Problem := GameDirProblem(WizardDirValue);
+    Problem := ModHomeProblem(WizardDirValue);
     if Problem <> '' then begin
       MsgBox(Problem, mbError, MB_OK);
       Result := False;
+      Exit;
     end;
   end;
+  if CurPageID = GamePage.ID then begin
+    Problem := GameDirProblem(RemoveBackslashUnlessRoot(GamePage.Values[0]));
+    if Problem <> '' then begin
+      MsgBox(Problem, mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+    GameDirValue := RemoveBackslashUnlessRoot(GamePage.Values[0]);
+  end;
+end;
+
+// The wizard checks each page as it is left; this is the check a silent run cannot skip.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  if GameDirValue = '' then
+    Result := 'No Disc Golf Masters install was found through Steam on this machine, and no' +
+      ' game folder was given. Run this setup again and choose the folder holding' +
+      ' ' + GameExeName + ' and ' + Il2CppDllName + ', or start the game once so Steam' +
+      ' records it, or pass /GameDir=<folder>.'
+  else
+    Result := GameDirProblem(RemoveBackslashUnlessRoot(GameDirValue));
+end;
+
+function ReadRecordedGameDir: string;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+  Line: string;
+begin
+  Result := '';
+  if LoadStringsFromFile(AddBackslash(ExpandConstant('{app}')) + 'TechDiscMod\' + GameRecordName,
+      Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do begin
+      Line := Trim(Lines[I]);
+      if Line <> '' then begin
+        Result := Line;
+        Break;
+      end;
+    end;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  RecordedGame := ReadRecordedGameDir;
+  Result := True;
 end;
 
 procedure WriteDoorstopIni;
 var
-  App, LineEnding, Text: string;
+  ModHome, Game, LineEnding, Text: string;
 begin
-  App := AddBackslash(ExpandConstant('{app}'));
+  ModHome := AddBackslash(ExpandConstant('{app}'));
+  Game := AddBackslash(GameDirValue);
   LineEnding := #13#10;
+  // The loader is picked up from the game folder; these two paths are how it finds the rest of
+  // the mod, which lives in the mod's own folder. Resolve-DgmDeployDir in tools\dgm-paths.ps1
+  // reads this same line back to say where BepInEx and the plugin are.
   Text := DoorstopMarker + ' (written by TechDiscMod-Setup {#AppVersion})' + LineEnding +
     '[General]' + LineEnding +
     'enabled = true' + LineEnding +
-    'target_assembly=' + App + 'BepInEx\core\BepInEx.Unity.IL2CPP.dll' + LineEnding +
+    'target_assembly=' + ModHome + 'BepInEx\core\BepInEx.Unity.IL2CPP.dll' + LineEnding +
     'redirect_output_log = false' + LineEnding +
     'boot_config_override =' + LineEnding +
     'ignore_disable_switch = false' + LineEnding +
@@ -338,11 +522,16 @@ begin
     'debug_suspend = false' + LineEnding +
     LineEnding +
     '[Il2Cpp]' + LineEnding +
-    'coreclr_path=' + App + 'dotnet\coreclr.dll' + LineEnding +
-    'corlib_dir=' + App + 'dotnet' + LineEnding;
-  if not SaveStringToFile(ExpandConstant('{app}\doorstop_config.ini'), Text, False) then
-    MsgBox('Could not write ' + ExpandConstant('{app}\doorstop_config.ini') +
+    'coreclr_path=' + ModHome + 'dotnet\coreclr.dll' + LineEnding +
+    'corlib_dir=' + ModHome + 'dotnet' + LineEnding;
+  if not SaveStringToFile(Game + 'doorstop_config.ini', Text, False) then
+    MsgBox('Could not write ' + Game + 'doorstop_config.ini' +
       '. The mod will not load until that file is there.', mbError, MB_OK);
+
+  // Which game this install wired, so the panel and mod.cmd can answer it without Steam's
+  // records. A missing record costs only that fallback, so it is logged rather than raised.
+  if not SaveStringToFile(ModHome + 'TechDiscMod\' + GameRecordName, GameDirValue + LineEnding, False) then
+    Log('Could not write the record of the game folder in ' + ModHome + 'TechDiscMod');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -352,3 +541,29 @@ begin
     WriteDoorstopIni;
 end;
 
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Lines: TArrayOfString;
+  I: Integer;
+  Game, Ini: string;
+begin
+  if CurUninstallStep <> usUninstall then Exit;
+
+  // The game folder's doorstop_config.ini was written by this setup rather than copied, so it
+  // is not in the install log and Inno would leave it behind: a game folder pointing at a
+  // loader that is being taken out. Remove it, but only when it is this mod's - known by the
+  // line every writer of this file puts first - so a config someone else wrote stays exactly
+  // as it is. The mod's folder is {app}, which Inno removes file by file anyway.
+  Game := UninstallGameFolder;
+  if Game = '' then Exit;
+  Ini := AddBackslash(Game) + 'doorstop_config.ini';
+  if LoadStringsFromFile(Ini, Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do
+      if Pos('TechDiscInput doorstop config', Lines[I]) > 0 then
+      begin
+        if not DeleteFile(Ini) then
+          Log('Could not remove ' + Ini + ' - delete it yourself: it names a loader this'
+            + ' uninstall is taking out.');
+        Break;
+      end;
+end;

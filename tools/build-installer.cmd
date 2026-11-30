@@ -1,5 +1,5 @@
 @echo off
-rem Build the installer you hand to somebody: _sandbox\installer-out\TechDiscMod-Setup-<version>.exe
+rem Build the installer you hand to somebody: installer\TechDiscMod-Setup-<version>.exe
 rem See tools\build-installer.ps1 for what it stages and what it needs.
 setlocal
 set "HERE=%~dp0"

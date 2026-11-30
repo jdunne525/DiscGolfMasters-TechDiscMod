@@ -12,27 +12,38 @@ panel is what the installer is for".
   `4196270` gone from the tree, docs corrected; a folder with no `GameAssembly.dll` is refused.
 * `tools\dgm-paths.ps1` — one Steam lookup for the scripts; `ModPaths.cs` and the installer's
   Pascal follow the same rules.
-* `tools\build-installer.cmd` → `_sandbox\installer-out\TechDiscMod-Setup-1.0.0.exe` (~70 MB),
+* `tools\build-installer.cmd` → `installer\TechDiscMod-Setup-1.0.0.exe` (~70 MB, in the repo's
+  installer folder next to the `.iss`, and gitignored — it is built from this repo, not committed),
   compiled with Inno Setup 6.7.4 at `_sandbox\innosetup\`. Re-run `cmd /c tools\build-installer.cmd`
   after any change to `tools\` or `src\TechDiscModGui\` — the payload is staged from the working tree.
 * **The payload is flat and checked.** `dotnet\*` and `BepInEx\core\*` are copied into the staged
-  folders (a folder copied into an existing folder nests one level and hides `coreclr.dll` from the
-  path the ini names), and the build refuses to compile unless `winhttp.dll`,
+  `mod\` folders (a folder copied into an existing folder nests one level and hides `coreclr.dll`
+  from the path the ini names), and the build refuses to compile unless `winhttp.dll`,
   `BepInEx\core\BepInEx.Unity.IL2CPP.dll`, `dotnet\coreclr.dll`, the plugin dll and its config are
   where the written ini points.
+* **The mod has a folder of its own.** `C:\Games\DiscGolfMasters_TechDiscMod` is the default
+  (`UsePreviousAppDir=no`, so an older install's folder is not handed back), the game folder is
+  chosen on its own page and gets only `winhttp.dll` and the ini that points at the mod's folder,
+  and `<mod folder>\TechDiscMod\game-folder.txt` records which game was wired — which is what
+  `ModPaths.RecordedGameDir` and `Get-DgmRecordedGameDir` answer from when Steam's records say
+  nothing. A mod folder chosen inside the game still works: the shim is not copied twice and the
+  whole-folder delete is pointed away so the game folder survives.
 * **Installed means loaded.** Every writer of `doorstop_config.ini` writes `enabled = true`; there is
   no enable/disable verb left in the panel or the installer, and `mod.cmd enable|disable` only point
   at `install`, `uninstall` and `play-normal`.
 * **The installer a player runs, verified against `_sandbox\game-full`** (a copy of the real install):
-  silent install, the ini pointing inside that folder, the game launching to `frame loop running` with
-  `Harmony patches applied: 7` and the link listening, the uninstall taking it all back out including
-  the Desktop shortcut. Driven through the wizard too: the Desktop-shortcut task ticked by default and
-  the finish page's "Open the Tech Disc control panel" ticked by default, with Finish starting the
-  panel on that folder.
+  silent install into `C:\Games\DiscGolfMasters_TechDiscMod` with `/GameDir` naming that game, the
+  game folder left with exactly the two files and an ini pointing at the mod's folder, the game
+  launching to `frame loop running` with `Harmony patches applied: 8` and the link listening, the
+  installed panel and installed `mod.cmd status` answering about that game through the record file,
+  and the uninstall taking it all back out — the mod's folder whole, including what a launched game
+  wrote into `BepInEx`, and the game's two files. Driven through the wizard too: the
+  Desktop-shortcut task ticked by default and the finish page's "Open the Tech Disc control panel"
+  ticked by default, with Finish starting the panel on that folder.
 * **The panel scrolls, and every way of scrolling is measured**: wheel (clamped both ends), wheel
   inside the log vs over a label, `PageUp`/`PageDown`/`Home`/`End`, the scrollbar thumb dragged, and
   arrow keys left to the focused control. `_sandbox\scroll-measure.ps1` does it, and `--selftest` is
-  109 checks including the wheel and key arithmetic.
+  117 checks including the wheel and key arithmetic and the mod-folder install's record file.
 * `tools\install-mod.ps1` / `tools\uninstall-mod.ps1` have `[CmdletBinding()]` and `-DryRun`; a fresh
   install writes `enabled = true`, and a `doorstop_config.ini` without this mod's marker is refused
   unless `-Force`.
@@ -46,9 +57,13 @@ panel is what the installer is for".
 1. **Install into a real Steam library once.** Everything above was done against
    `_sandbox\game-full`, a copy that holds the real exe and `GameAssembly.dll`. Nobody has run the
    setup program against `G:\Games\steam_joe\steamapps\common\Disc Golf Masters`, where BepInEx is
-   currently in `_sandbox\deploy-il2cpp` and the game folder's ini points there: doing it would move
-   BepInEx and `dotnet` into the game folder and rewrite that ini. Decide that with the person who
-   plays there, and note that the setup program writes an existing ini only after asking.
+   currently in `_sandbox\deploy-il2cpp` and the game folder's ini points there: doing it would
+   create `C:\Games\DiscGolfMasters_TechDiscMod`, rewrite that ini to point there, and leave
+   `_sandbox\deploy-il2cpp` unpointed at (its files stay, and `tools\mod.cmd` would keep reading
+   them only if the ini were put back). Decide that with the person who plays there, and note that
+   the setup program writes its own ini over whatever is in the game folder — that is how running it
+   again after a game update puts the loader back — while its uninstall only removes an ini carrying
+   this mod's marker line.
 2. **The marker's tail.** Ownership of `doorstop_config.ini` is decided on the prefix
    `# TechDiscInput doorstop config`, which all three writers share, so a hand-written ini carrying
    that prefix counts as ours. Kept deliberately — it means a file this toolchain wrote is never
