@@ -10,10 +10,14 @@ Please note this mod requires a Tech Disc API Key, available via a Play subscrip
 It loads into the shipped Steam build. Installed means it works — there is nothing to
 turn on, and taking it out puts the game back exactly as Steam installed it.
 
+## Download
+
+https://github.com/jdunne525/DiscGolfMasters-TechDiscMod/releases
+
 ## Install
 
 1. Close Disc Golf Masters.
-2. Run **`TechDiscMod-Setup-1.0.0.exe`** — the setup file this mod is shared as, built from
+2. Run **`TechDiscMod-Setup-x.x.x.exe`** — the setup file this mod is shared as, built from
    this repository by `tools\build-installer.cmd` (it lands in this repo's `installer\` folder).
    It finds the game through Steam and puts the mod's files in **`C:\Games\DiscGolfMasters_TechDiscMod`**
    unless you choose another folder; the game folder is shown on the page after it, so you can
