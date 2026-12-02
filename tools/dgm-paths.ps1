@@ -26,10 +26,22 @@
 # DriveNotFoundOnPath when a drive letter has no drive behind it, and a Steam library folder
 # that was on a drive someone removed is exactly that - which must read as "not there", not as
 # an error. Test-Path on such a path answers False, so everything here goes through DgmPath.
+#
+# The file also answers "whose are the two files in the game folder", because uninstall and
+# status have to say so and say it the same way: an ini carrying the marker below owns the
+# winhttp.dll beside it, and a winhttp.dll with no ini beside it - the state an uninstall that
+# could not delete the loader left behind - is claimed only on two witnesses, that the file is a
+# doorstop loader and that this mod's files are here for this game. Get-DgmGameFolderState reads
+# the folder in one place so the command line and the panel cannot describe it differently.
 
 $DgmSteamAppId = '2819400'
 $DgmExeName = 'Disc Golf Masters.exe'
 $DgmFolderNames = @('Disc Golf Masters')
+$DgmShimName = 'winhttp.dll'
+$DgmPluginName = 'TechDiscInput.Il2Cpp.dll'
+# The game's process name without the extension: a running game maps the shim it loaded, and
+# that is what makes winhttp.dll undeletable.
+$DgmProcessName = 'Disc Golf Masters'
 
 # The line every doorstop_config.ini this mod writes starts with. install-mod.ps1 and the
 # installer write their own tail after it, so ownership is decided on the prefix: an ini
@@ -134,6 +146,143 @@ function Find-DgmInstallDir {
     $found = Get-DgmInstallDirs $libs
     if ($found.Count -gt 0) { return $found[0] }
     return $null
+}
+
+# ---- whose winhttp.dll is this, and is the game folder half-uninstalled ------------------
+
+# The loader shim is a copy of doorstop's own winhttp.dll, so it carries doorstop's strings and
+# no marker of ours: ownership of the two game-folder files is decided on the ini's marker line
+# (the marker above), and winhttp.dll is only ever ours because the ini next to it is ours.
+#
+# An uninstall that could not delete the shim - a running game holds a dll it has loaded - is
+# the one way a game folder ends up with winhttp.dll and no doorstop_config.ini, and the ini is
+# what said the shim was ours. Refusing to touch that leftover is what made it permanent: the
+# mod reads as fully uninstalled while the game folder still holds a loader. So the leftover is
+# claimed on two witnesses instead of the marker:
+#   1. the file is a doorstop loader, not the Windows winhttp library the game could ship,
+#      told by doorstop's own strings in the file's bytes;
+#   2. this mod's files are here for this game (Test-DgmModFilesForGame).
+# Both, or nothing is deleted.
+
+# 'doorstop' when the bytes carry doorstop's loader strings, 'not-doorstop' when they do not,
+# 'unreadable' when the file cannot be read at all - which is what a file some process holds
+# exclusively answers, and the file uninstall then fails to delete - and 'absent' when there is
+# no such file. Reading is done with the share flags a mapped image allows; nothing here writes.
+function Get-DgmShimContent([string]$Path) {
+    if ([string]::IsNullOrEmpty($Path) -or (-not (Test-Path -LiteralPath $Path))) { return 'absent' }
+    try {
+        $share = [System.IO.FileShare]::Read -bor [System.IO.FileShare]::Write -bor [System.IO.FileShare]::Delete
+        $fs = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+        try {
+            $bytes = New-Object byte[] $fs.Length
+            $read = $fs.Read($bytes, 0, $bytes.Length)
+            $text = [System.Text.Encoding]::ASCII.GetString($bytes, 0, $read)
+        } finally { $fs.Dispose() }
+        # doorstop's shim names the loader dll it hands the process to and its own entry point;
+        # the Windows winhttp library names neither, and a game's own winhttp.dll is that library.
+        if ($text.Contains('doorstop.dll') -or $text.Contains('Doorstop.Entrypoint')) { return 'doorstop' }
+        return 'not-doorstop'
+    } catch {
+        return 'unreadable'
+    }
+}
+
+# Evidence that this mod was put in place for this game folder, for when the ini that said so is
+# gone: the plugin in a BepInEx inside the game (a mod folder chosen inside the game), the panel
+# folder the setup program installs there, the mod's own folder recording that it wired this
+# game, or the deploy folder these scripts resolve to holding this mod's plugin.
+function Test-DgmModFilesForGame([string]$GameDir, [string]$DeployDir) {
+    if (-not [string]::IsNullOrEmpty($GameDir)) {
+        if (Test-Path (DgmPath $GameDir ('BepInEx\plugins\' + $DgmPluginName))) { return $true }
+        if (Test-Path (DgmPath $GameDir 'TechDiscMod')) { return $true }
+        $modHome = Find-DgmModHomeDir
+        if ($modHome) {
+            $wired = Get-DgmRecordedGameDir
+            if ($wired -and ($wired -eq $GameDir)) { return $true }
+        }
+    }
+    if (-not [string]::IsNullOrEmpty($DeployDir)) {
+        if (Test-Path (DgmPath $DeployDir ('BepInEx\plugins\' + $DgmPluginName))) { return $true }
+    }
+    return $false
+}
+
+# Is a winhttp.dll read like this the loader this mod installs? 'doorstop' is its own strings;
+# 'unreadable' is the loader a running game holds exclusively, which is the same file and the one
+# uninstall has to attempt. Anything else - the Windows library Steam put back after a verify - is
+# the game's own file and never this mod's to delete.
+function Get-DgmLoaderIsOurs([string]$ShimContent) {
+    return ($ShimContent -eq 'doorstop') -or ($ShimContent -eq 'unreadable')
+}
+
+# What the two witnesses answer about a winhttp.dll in a game folder. Pure, so the rule can be
+# checked without anyone's install:
+#   'ours'          the ini beside it carries this mod's marker - the normal installed case
+#   'ours-leftover' no ini of ours, but a doorstop loader and this mod's files: the shim an
+#                   uninstall could not delete, which uninstall is still allowed to take out
+#   'not-ours'      an ini that is not ours is in the folder - somebody else's mod framework,
+#                   whose loader and config both stay exactly as they are
+#   'ours-ini-only' our ini beside a winhttp.dll that is not a loader: a Steam verify or a game
+#                   update put its own winhttp.dll back over the shim. The config is ours to
+#                   remove; the library beside it belongs to the game and stays.
+#   'not-doorstop'  a winhttp.dll that is not a doorstop loader, so not ours to delete
+#   'unknown'       a loader with nothing saying it came from this mod
+function Get-DgmShimClaim {
+    param([bool]$IniPresent, [bool]$IniIsOurs, [string]$ShimContent, [bool]$ModFilesSeen)
+    if ($IniPresent) {
+        if (-not $IniIsOurs) { return 'not-ours' }
+        if (($ShimContent -ne 'absent') -and (-not (Get-DgmLoaderIsOurs $ShimContent))) { return 'ours-ini-only' }
+        return 'ours'
+    }
+    if ($ShimContent -eq 'absent') { return 'none' }
+    if ($ShimContent -eq 'not-doorstop') { return 'not-doorstop' }
+    # a file no process will let us read is the file uninstall cannot delete; the witnesses still
+    # say whose it is, and attempting it is what turns "left over" into a named failure.
+    if ($ModFilesSeen) { return 'ours-leftover' }
+    return 'unknown'
+}
+
+# The game folder's two files, read in one place so status, uninstall and the panel all describe
+# the same folder. Installed is both files of ours; ShimLeftBehind is the half-uninstalled state -
+# nothing loads, because the ini that names the loader is gone, but the loader is still there.
+function Get-DgmGameFolderState {
+    param([string]$GameDir, [string]$DeployDir)
+
+    $ini = DgmPath $GameDir 'doorstop_config.ini'
+    $shim = DgmPath $GameDir $DgmShimName
+    $iniPresent = -not [string]::IsNullOrEmpty($ini) -and (Test-Path -LiteralPath $ini)
+    $iniText = $null
+    if ($iniPresent) { $iniText = Get-Content -LiteralPath $ini -Raw -ErrorAction SilentlyContinue }
+    $iniIsOurs = ($iniText -ne $null) -and $iniText.Contains($DgmDoorstopMarker)
+    $shimPresent = -not [string]::IsNullOrEmpty($shim) -and (Test-Path -LiteralPath $shim)
+    $content = if ($shimPresent) { Get-DgmShimContent $shim } else { 'absent' }
+    $modFiles = Test-DgmModFilesForGame -GameDir $GameDir -DeployDir $DeployDir
+    $claim = Get-DgmShimClaim -IniPresent $iniPresent -IniIsOurs $iniIsOurs -ShimContent $content -ModFilesSeen $modFiles
+
+    return [pscustomobject]@{
+        GameDir      = $GameDir
+        IniPath      = $ini
+        IniPresent   = $iniPresent
+        IniIsOurs    = $iniIsOurs
+        ShimPath     = $shim
+        ShimPresent  = $shimPresent
+        ShimContent  = $content
+        ModFilesSeen = $modFiles
+        ShimClaim    = $claim
+        LoaderIsOurs = (Get-DgmLoaderIsOurs $content)
+        Installed    = ($iniIsOurs -and (Get-DgmLoaderIsOurs $content))
+        ShimLeftBehind = ($shimPresent -and ($claim -eq 'ours-leftover'))
+    }
+}
+
+# The game process by name, when it is up. A running game holds the shim it loaded, and
+# "could not delete winhttp.dll" means nothing to a person until it says who is holding it.
+function Get-DgmGameProcess {
+    try {
+        $procs = @(Get-Process -Name $DgmProcessName -ErrorAction SilentlyContinue)
+        if ($procs.Count -gt 0) { return $procs }
+    } catch { }
+    return @()
 }
 
 function Test-DgmIl2Cpp([string]$GameDir) {

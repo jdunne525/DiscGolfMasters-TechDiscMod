@@ -478,7 +478,10 @@ namespace TechDiscModGui
                 "Tech Disc throws the disc. There is no switch to turn it on, and none to turn it off - " +
                 "Uninstall takes the two files out and the game starts exactly as shipped. An install made " +
                 "by TechDiscMod-Setup.exe is removed completely by that setup program's own Uninstall, which " +
-                "knows every file it put down.");
+                "knows every file it put down.\n" +
+                "A running game holds the loader it loaded, so uninstall with the game closed. If a file " +
+                "cannot be deleted, the run says so and fails rather than leaving the folder half " +
+                "uninstalled: the banner then reads NOT FULLY UNINSTALLED and Uninstall again finishes it.");
             Span(t, note);
 
             g.Controls.Add(t);
@@ -681,7 +684,7 @@ namespace TechDiscModGui
                 _banner.ForeColor = !st.HasGame ? Color.Firebrick
                     : !st.IsIl2Cpp ? Color.Firebrick
                     : st.LoadsAtNextLaunch ? Color.FromArgb(18, 120, 40)
-                    : st.Installed ? Color.FromArgb(140, 105, 20)
+                    : (st.Installed || st.NotFullyUninstalled) ? Color.FromArgb(140, 105, 20)
                     : SystemColors.ControlText;
 
                 _lGame.Text = st.HasGame ? st.GameDir : "none found - pick the folder with 'Change game folder…', or run TechDiscMod-Setup.exe";
@@ -691,18 +694,16 @@ namespace TechDiscModGui
                 _lPlugin.Text = st.PluginPresent
                     ? $"{Path.GetFileName(st.PluginDllPath)}  built {st.PluginBuiltUtc.ToLocalTime():yyyy-MM-dd HH:mm}"
                     : "not staged - use 'Rebuild plugin'";
-                _lFiles.Text = st.HasGame
-                    ? (st.Installed
-                        ? $"winhttp.dll + doorstop_config.ini, doorstop enabled = {st.DoorstopEnabled ?? "(no enabled line)"}"
-                        : st.IniPresent && !st.IniIsOurs
-                            ? "a doorstop_config.ini that is not ours - left alone"
-                            : "not installed - the folder holds none of the mod's files")
-                    : "-";
+                // The game folder's state in ModState's own words, so the panel and the report a
+                // person copies out of it cannot describe one folder two different ways.
+                _lFiles.Text = st.HasGame ? st.GameFilesText() : "-";
                 _lSwitch.Text = st.LoadsAtNextLaunch
                     ? "the mod loads, and a throw on your Tech Disc throws the disc"
                     : st.Installed
                         ? "installed, but this folder's doorstop_config.ini says it does not load - press Install"
-                        : "nothing installed - press Install";
+                        : st.NotFullyUninstalled
+                            ? "nothing loads, but a file of this mod is still in the game folder - press Uninstall"
+                            : "nothing installed - press Install";
                 _lSource.Text = "TECH DISC - a throw on your Tech Disc throws the disc" +
                     (st.StaleSourceKey == null
                         ? ""
@@ -777,7 +778,14 @@ namespace TechDiscModGui
                 AppendLog("--- " + label + " ---");
                 var r = await body(progress, ct);
                 if (!r.Started) AppendLog("! " + r.Error);
-                else AppendLog(r.ExitCode == 0 ? "--- " + label + ": done ---" : "--- " + label + ": exit code " + r.ExitCode + " ---");
+                else if (r.ExitCode == 0) AppendLog("--- " + label + ": done ---");
+                else if (label == "uninstall")
+                    // A delete that failed must not read as a finished uninstall: the banner below
+                    // says NOT FULLY UNINSTALLED and this says why the button did not finish.
+                    AppendLog($"--- uninstall: NOT finished (exit {r.ExitCode}) - the game folder still " +
+                              "holds a file of this mod's. Whatever is holding it, close it and press " +
+                              "Uninstall again: it takes out what is left ---");
+                else AppendLog("--- " + label + ": exit code " + r.ExitCode + " ---");
                 return r.Ok;
             });
         }
@@ -807,12 +815,19 @@ namespace TechDiscModGui
 
         private async Task UninstallAsync()
         {
+            var leftover = _st != null && _st.ShimLeftBehind
+                ? "\n\nThe game folder is in that state already: winhttp.dll is there and its " +
+                  "doorstop_config.ini is gone, from an uninstall that could not delete the loader. " +
+                  "This takes that file out too."
+                : "";
             var answer = MessageBox.Show(this,
                 "Uninstall removes exactly the two files this mod added to the game folder - winhttp.dll and " +
                 "doorstop_config.ini - and nothing else. BepInEx and the plugin stay where they are, in the " +
-                "mod's own folder.\n\n" +
-                "If TechDiscMod-Setup.exe installed this mod, its own Uninstall takes out every file it added.\n\n" +
-                "Close the game first, or the files may be held by it.",
+                "mod's own folder." + leftover +
+                "\n\nIf TechDiscMod-Setup.exe installed this mod, its own Uninstall takes out every file it added." +
+                "\n\nClose the game first, or the files may be held by it. A file that cannot be deleted is " +
+                "reported as a failed uninstall and left in place - the panel then says the mod is not fully " +
+                "uninstalled, and Uninstall again once the game is closed finishes it.",
                 "Uninstall", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (answer != DialogResult.Yes) { Say("uninstall cancelled"); return; }
             await RunAsync("uninstall", (p, ct) => ModTasks.UninstallAsync(_st.ToolsDir, _st.GameDir, p, ct), needsGameClosed: true);

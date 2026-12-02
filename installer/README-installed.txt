@@ -44,6 +44,8 @@ The command line, if you want it
   TechDiscMod\tools\mod.cmd install      put the game folder's two files back in (e.g. after a
                                          game update)
   TechDiscMod\tools\mod.cmd uninstall    take them out: the game starts exactly as shipped
+                                         (also removes a winhttp.dll left behind by an uninstall
+                                         that could not delete it - close the game and run it again)
   TechDiscMod\tools\mod.cmd play-normal  what a swing throws with when no Tech Disc throw arrives
 
 Either way the change takes effect at the next launch.
@@ -75,5 +77,12 @@ Taking it out
 -------------
 Uninstall "Tech Disc mod for Disc Golf Masters" in Add and remove programs. It removes the
 mod's folder and the two files the game folder was given: the loader, the config it wrote,
-BepInEx, the plugin, the panel and the shortcuts. The game's own files are never modified, so
-the game is as Steam installed it.
+BepInEx, the plugin, the panel and the shortcuts. Close the game first - a running game holds
+the loader, so the uninstall says so and removes nothing rather than leave half of it behind.
+The game's own files are never modified, so the game is as Steam installed it.
+
+If a loader could not be deleted the game folder keeps it, and keeps its doorstop_config.ini
+beside it so that it can be named and removed later: the panel and mod.cmd then say NOT FULLY
+UNINSTALLED rather than calling the folder clean. Close the game and run
+TechDiscMod\tools\mod.cmd uninstall - it takes a leftover loader out even once the config is
+gone - or delete those two files by hand.

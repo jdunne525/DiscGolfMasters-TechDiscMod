@@ -35,6 +35,92 @@ namespace TechDiscModGui
         public const string ExeName = "Disc Golf Masters.exe";
         public const string ProcessName = "Disc Golf Masters";
         public const string GameFolderName = "Disc Golf Masters";
+        public const string ShimName = "winhttp.dll";
+        public const string PluginDllName = "TechDiscInput.Il2Cpp.dll";
+
+        // ---- whose winhttp.dll is in the game folder -------------------------------------------
+        //
+        // The same rule tools\dgm-paths.ps1 uses, because the panel and the command line have to
+        // describe one folder the same way. The loader shim is a copy of doorstop's own dll and
+        // carries no marker of ours: the ini beside it is what says both files are ours. When that
+        // ini is gone - which is what an uninstall that could not delete a loaded dll leaves - the
+        // leftover is claimed on two witnesses: the file is a doorstop loader rather than the
+        // Windows winhttp library, and this mod's files are here for this game. Without both, it
+        // is left alone and said as that.
+
+        /// <summary>"doorstop" when the file's bytes carry doorstop's loader strings,
+        /// "not-doorstop" when they do not, "unreadable" when no process will let it be read
+        /// (which is the file uninstall then cannot delete) and "absent" when there is no file.</summary>
+        public static string ShimContent(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return "absent";
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete);
+                var bytes = new byte[fs.Length];
+                var read = fs.Read(bytes, 0, bytes.Length);
+                var text = System.Text.Encoding.ASCII.GetString(bytes, 0, read);
+                // doorstop's shim names the loader dll it hands the process to and its own entry
+                // point; the Windows winhttp library names neither.
+                return text.Contains("doorstop.dll") || text.Contains("Doorstop.Entrypoint")
+                    ? "doorstop"
+                    : "not-doorstop";
+            }
+            catch (Exception) { return "unreadable"; }
+        }
+
+        /// <summary>Witnesses that this mod was put in place for this game folder, for when the ini
+        /// that said so is gone: the plugin in a BepInEx inside the game, the panel folder the setup
+        /// program installs there, the mod's own folder recording that it wired this game, or the
+        /// deploy folder holding this mod's plugin.</summary>
+        public static bool HasModFilesForGame(string gameDir, string deployDir)
+        {
+            if (!string.IsNullOrEmpty(gameDir))
+            {
+                if (File.Exists(Path.Combine(gameDir, "BepInEx", "plugins", PluginDllName))) return true;
+                if (Directory.Exists(Path.Combine(gameDir, "TechDiscMod"))) return true;
+                var modHome = ModHomeDir();
+                if (modHome != null)
+                {
+                    var wired = RecordedGameDir();
+                    if (!string.IsNullOrEmpty(wired) &&
+                        string.Equals(wired.TrimEnd('\\'), gameDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+            if (!string.IsNullOrEmpty(deployDir) &&
+                File.Exists(Path.Combine(deployDir, "BepInEx", "plugins", PluginDllName))) return true;
+            return false;
+        }
+
+        /// <summary>Is a winhttp.dll read like this the loader this mod installs? "doorstop" is its
+        /// own strings; "unreadable" is the loader a running game holds exclusively, which is the
+        /// same file and the one uninstall has to attempt. Anything else - the Windows library a
+        /// Steam verify put back - is the game's own file and never this mod's to delete.</summary>
+        public static bool LoaderIsOurs(string shimContent) =>
+            shimContent == "doorstop" || shimContent == "unreadable";
+
+        /// <summary>What the two witnesses say about a winhttp.dll in a game folder:
+        /// "ours" (an ini of ours beside it), "ours-leftover" (the loader an uninstall could not
+        /// delete, which uninstall is still allowed to take out), "not-ours" (another framework's
+        /// ini is in the folder), "ours-ini-only" (our ini beside the game's own winhttp.dll, which
+        /// a Steam verify or a game update restored - the ini is ours to remove, that file is not),
+        /// "not-doorstop", "unknown", or "none".</summary>
+        public static string ShimClaim(bool iniPresent, bool iniIsOurs, string shimContent, bool modFilesSeen)
+        {
+            if (iniPresent)
+            {
+                if (!iniIsOurs) return "not-ours";
+                if (shimContent != "absent" && !LoaderIsOurs(shimContent)) return "ours-ini-only";
+                return "ours";
+            }
+            if (shimContent == "absent") return "none";
+            if (shimContent == "not-doorstop") return "not-doorstop";
+            // a file nobody will let us read is the file uninstall cannot delete; the witnesses
+            // still say whose it is, and the attempt is what turns "left over" into a named failure.
+            return modFilesSeen ? "ours-leftover" : "unknown";
+        }
 
         /// <summary>The file TechDiscMod-Setup.exe writes next to this panel, naming the game it
         /// wired. The mod's files live in a folder of their own, so this - or Steam's records -

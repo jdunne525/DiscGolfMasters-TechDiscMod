@@ -8,7 +8,10 @@
 ; control panel goes into the mod folder next to them, with a shortcut to open it. Installed
 ; means working: the loader is switched on, so from the next launch your Tech Disc throws the
 ; disc. Nothing else in the game folder is touched, and the setup program's own Uninstall takes
-; out exactly what it added - the game folder's two files included.
+; out exactly what it added - the game folder's two files included. It refuses to start while
+; Disc Golf Masters is running: a running game holds winhttp.dll, and Inno carries on past a
+; file it cannot delete, which would leave the game folder with a loader and nothing left to
+; go back for it.
 ;
 ; Why the mod's files sit outside the game folder: the game only loads the shim from its own
 ; folder, and everything else is read from wherever doorstop_config.ini points - which is how
@@ -491,10 +494,44 @@ begin
     end;
 end;
 
+// Is the game up? A running game maps the loader it picked up from its own folder, so
+// winhttp.dll - and every file in the mod's BepInEx - cannot be deleted while it runs. Inno
+// skips a file it cannot delete and carries on, which leaves the game folder holding a loader
+// whose uninstall log is gone: nothing left to go back for it. So the uninstall says "close the
+// game" instead of half-doing the job.
+//
+// The script has no process API, so the answer comes from tasklist piped to findstr and read as
+// that pipeline's exit code: findstr exits 0 when the game's line is in the list and 1 when it
+// is not. A probe that cannot run answers "not running", which lets an uninstall through rather
+// than blocking it over a failed check.
+function GameProcessRunning: Boolean;
+var
+  ResultCode: Integer;
+  Params: string;
+begin
+  Result := False;
+  Params := '/C tasklist /NH /FI "IMAGENAME eq ' + GameExeName +
+            '" | findstr /I /C:"' + GameExeName + '" > NUL';
+  if not Exec('cmd.exe', Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then Exit;
+  Result := ResultCode = 0;
+end;
+
 function InitializeUninstall: Boolean;
 begin
   RecordedGame := ReadRecordedGameDir;
   Result := True;
+  if GameProcessRunning then begin
+    Log('Uninstall refused: ' + GameExeName + ' is running and holds the loader files. '
+      + 'Close the game and run Uninstall again.');
+    if not WizardSilent() then
+      MsgBox('Disc Golf Masters is running, and a running game holds the files this uninstall '
+        + 'has to delete - the loader in the game folder (winhttp.dll) above all.'
+        + #13#10#10
+        + 'Close the game and run Uninstall again. Nothing has been removed.',
+        mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
 end;
 
 procedure WriteDoorstopIni;
@@ -545,25 +582,57 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Lines: TArrayOfString;
   I: Integer;
-  Game, Ini: string;
+  Game, Ini, Shim: string;
+  IsOurs: Boolean;
 begin
-  if CurUninstallStep <> usUninstall then Exit;
+  // After the deletions, not before them: whether the loader went is only known once Inno has
+  // tried, and that answer decides what may be done with the ini.
+  if CurUninstallStep <> usPostUninstall then Exit;
 
-  // The game folder's doorstop_config.ini was written by this setup rather than copied, so it
-  // is not in the install log and Inno would leave it behind: a game folder pointing at a
-  // loader that is being taken out. Remove it, but only when it is this mod's - known by the
-  // line every writer of this file puts first - so a config someone else wrote stays exactly
-  // as it is. The mod's folder is {app}, which Inno removes file by file anyway.
   Game := UninstallGameFolder;
   if Game = '' then Exit;
   Ini := AddBackslash(Game) + 'doorstop_config.ini';
+  Shim := AddBackslash(Game) + 'winhttp.dll';
+
+  IsOurs := False;
   if LoadStringsFromFile(Ini, Lines) then
     for I := 0 to GetArrayLength(Lines) - 1 do
       if Pos('TechDiscInput doorstop config', Lines[I]) > 0 then
       begin
-        if not DeleteFile(Ini) then
-          Log('Could not remove ' + Ini + ' - delete it yourself: it names a loader this'
-            + ' uninstall is taking out.');
+        IsOurs := True;
         Break;
       end;
+  if not IsOurs then Exit;
+
+  // The loader is still there, so something held it and the uninstall could not finish. Leave
+  // the ini beside it: that file is the record saying the loader belongs to this mod, which is
+  // what lets tools\mod.cmd uninstall - or this uninstall run again - name it and take it out.
+  // Deleting the ini here would leave a loader nobody could identify afterwards, which is how a
+  // game folder came to be left with winhttp.dll and no way to finish.
+  if FileExists(Shim) then begin
+    Log('Uninstall did not finish: ' + Shim + ' could not be deleted, so ' + Ini +
+      ' was left in place as the record that it is this mod''s. Close the game and delete that'
+      + ' loader, or run TechDiscMod\tools\mod.cmd uninstall while that folder is still there.');
+    if not WizardSilent() then
+      MsgBox('The loader could not be removed from the game folder:'
+        + #13#10 + Shim
+        + #13#10#10 + 'Something is holding it - almost always a running game. The rest of the mod'
+        + ' has been taken out, but the mod is NOT fully uninstalled.'
+        + #13#10#10 + 'The game''s doorstop_config.ini was left beside it on purpose: that file is'
+        + ' the record saying the loader is this mod''s, so it can be named and removed later.'
+        + ' Nothing loads from that pair: the ini points at the mod''s loader, and this uninstall'
+        + ' has removed that.'
+        + #13#10#10 + 'To finish: close the game and delete ' + Shim + #13#10 + 'and '
+        + Ini + ' by hand, or run TechDiscMod\tools\mod.cmd uninstall while that folder is still'
+        + ' there.',
+        mbError, MB_OK);
+    Exit;
+  end;
+
+  // Both files went: take the ini this setup wrote rather than copied, so it is not left pointing
+  // at a loader that no longer exists. Only ever when it carries this mod's line - a config
+  // someone else wrote stays exactly as it is.
+  if not DeleteFile(Ini) then
+    Log('Could not remove ' + Ini + ' - delete it yourself: it names a loader this'
+      + ' uninstall has taken out.');
 end;

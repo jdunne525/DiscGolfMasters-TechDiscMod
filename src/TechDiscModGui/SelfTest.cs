@@ -7,8 +7,9 @@
 // section, finding the game folder Steam records and the deploy folder the doorstop ini
 // actually points at - for a repo build, for an install whose BepInEx sits inside the game
 // folder, and for the install TechDiscMod-Setup.exe makes, whose files sit in a folder of the
-// mod's own and which records there which game it wired - and never letting the play token
-// into a string the person might paste into a bug report.
+// mod's own and which records there which game it wired - whose winhttp.dll a game folder
+// holds, so a half-uninstalled folder is named as that rather than called uninstalled - and
+// never letting the play token into a string the person might paste into a bug report.
 //
 // Same shape as tools\techdisc-reader-test.sh: "== N passed, M failed", exit code 1 on any
 // failure.
@@ -42,6 +43,9 @@ namespace TechDiscModGui
                 IniMissingFile();
                 DeployDirFromIni();
                 ModFolderInstall(scratch);
+                ShimContentReads(scratch);
+                ShimClaimRule();
+                ModFilesWitness(scratch);
                 SteamUri();
                 SteamRecords();
                 TokenRoundTrip(scratch);
@@ -50,6 +54,7 @@ namespace TechDiscModGui
                 SettingsRoundTrip(scratch);
                 StateReportIsSafe();
                 BannerWithoutGame();
+                BannerWithLeftoverLoader();
                 SmallWindowWidths();
                 WheelAndKeyScroll();
                 LogTail(scratch);
@@ -293,6 +298,181 @@ namespace TechDiscModGui
             Check("a record naming a folder that is not the game is not believed",
                 ModPaths.RecordedGameDir(stale + sep) == null);
             Check("no record file is no recorded game", ModPaths.RecordedGameDir(scratch + sep) == null);
+        }
+
+        // ---- the loader in the game folder ---------------------------------------------------
+
+        // A game folder can be left with winhttp.dll and no doorstop_config.ini - an uninstall that
+        // deleted the ini and could not delete a loader the game had loaded. The panel has to name
+        // that state, because calling it "uninstalled" is what made the file permanent: nothing said
+        // it was still there, and nothing said how to finish the job.
+
+        // The shim is a copy of doorstop's dll and carries no marker of ours, so it is told from
+        // doorstop's own strings. The Windows winhttp library has neither string.
+        private static void ShimContentReads(string scratch)
+        {
+            var dir = Path.Combine(scratch, "shim");
+            Directory.CreateDirectory(dir);
+            var loader = Path.Combine(dir, ModPaths.ShimName);
+            File.WriteAllText(loader, "PE stub Doorstop.Entrypoint:Start hands the process to doorstop.dll");
+            Check("a doorstop loader is told from its strings", ModPaths.ShimContent(loader) == "doorstop");
+            File.WriteAllText(loader, "PE stub the Windows winhttp library, no loader in it");
+            Check("a winhttp.dll that is not a loader is told as that", ModPaths.ShimContent(loader) == "not-doorstop");
+            Check("no file is no content", ModPaths.ShimContent(Path.Combine(dir, "nothing.dll")) == "absent");
+
+            // the file a process holds exclusively is the file uninstall cannot delete: it has to
+            // read as unreadable, so the attempt is still made and the failure is what gets said.
+            var held = new FileStream(loader, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            try { Check("a file another handle holds reads as unreadable, not as absent",
+                    ModPaths.ShimContent(loader) == "unreadable"); }
+            finally { held.Dispose(); }
+
+            var repo = ModPaths.FindRepoDir();
+            var payload = repo == null ? null : Path.Combine(repo, "_sandbox", "installer-payload", "mod", ModPaths.ShimName);
+            if (payload != null && File.Exists(payload))
+                Check("the shim this repo installs is told as a doorstop loader", ModPaths.ShimContent(payload) == "doorstop");
+        }
+
+        // The same rule tools\dgm-paths.ps1 answers with, so the panel and the command line
+        // describe one game folder the same way.
+        private static void ShimClaimRule()
+        {
+            Check("an ini of ours claims the loader beside it",
+                ModPaths.ShimClaim(true, true, "doorstop", false) == "ours");
+            Check("an ini that is not ours claims nothing, whatever the loader looks like",
+                ModPaths.ShimClaim(true, false, "doorstop", true) == "not-ours");
+            Check("a loader with this mod's files and no ini is the leftover Uninstall may take",
+                ModPaths.ShimClaim(false, false, "doorstop", true) == "ours-leftover");
+            Check("a loader with nothing saying it came from this mod is nobody's to delete",
+                ModPaths.ShimClaim(false, false, "doorstop", false) == "unknown");
+            Check("our ini beside the game's own winhttp.dll claims the ini only",
+                ModPaths.ShimClaim(true, true, "not-doorstop", true) == "ours-ini-only");
+            Check("our ini beside a loader nobody will let us read is still the installed pair",
+                ModPaths.ShimClaim(true, true, "unreadable", false) == "ours");
+            Check("a loader is ours by its strings or by being held, not by its name",
+                ModPaths.LoaderIsOurs("doorstop") && ModPaths.LoaderIsOurs("unreadable"));
+            Check("the Windows winhttp library is never ours to delete",
+                !ModPaths.LoaderIsOurs("not-doorstop") && !ModPaths.LoaderIsOurs("absent"));
+            Check("a winhttp.dll that is not a loader is not ours either",
+                ModPaths.ShimClaim(false, false, "not-doorstop", true) == "not-doorstop");
+            Check("a loader nobody will let us read is still claimed when this mod's files are here",
+                ModPaths.ShimClaim(false, false, "unreadable", true) == "ours-leftover");
+            Check("no loader is no claim", ModPaths.ShimClaim(false, false, "absent", true) == "none");
+        }
+
+        // The witnesses that say this mod was installed for this game, for when the ini that said so
+        // is gone. Checked against scratch folders shaped like the two install layouts.
+        private static void ModFilesWitness(string scratch)
+        {
+            var bare = Path.Combine(scratch, "shim-game-bare");
+            Directory.CreateDirectory(bare);
+            File.WriteAllText(Path.Combine(bare, ModPaths.ExeName), "");
+            Check("nothing anywhere says this mod was in a bare game folder",
+                !ModPaths.HasModFilesForGame(bare, Path.Combine(scratch, "no-deploy")));
+
+            var inGame = Path.Combine(scratch, "shim-game-inplugin");
+            Directory.CreateDirectory(Path.Combine(inGame, "BepInEx", "plugins"));
+            File.WriteAllText(Path.Combine(inGame, "BepInEx", "plugins", ModPaths.PluginDllName), "");
+            Check("the plugin in a BepInEx inside the game says this mod was there",
+                ModPaths.HasModFilesForGame(inGame, null));
+
+            var panelled = Path.Combine(scratch, "shim-game-panelled");
+            Directory.CreateDirectory(Path.Combine(panelled, "TechDiscMod"));
+            Check("the panel folder the setup program installed there says this mod was there",
+                ModPaths.HasModFilesForGame(panelled, null));
+
+            var deploy = Path.Combine(scratch, "shim-deploy");
+            Directory.CreateDirectory(Path.Combine(deploy, "BepInEx", "plugins"));
+            File.WriteAllText(Path.Combine(deploy, "BepInEx", "plugins", ModPaths.PluginDllName), "");
+            Check("the deploy folder holding this mod's plugin says this mod was installed",
+                ModPaths.HasModFilesForGame(bare, deploy));
+            Check("a folder with no plugin of ours says nothing",
+                !ModPaths.HasModFilesForGame(bare, Path.Combine(scratch, "shim-game-bare")));
+        }
+
+        // The state the report arrived with: a loader left in the game folder, its ini gone.
+        private static void BannerWithLeftoverLoader()
+        {
+            var st = new ModState
+            {
+                HasGame = true,
+                IsIl2Cpp = true,
+                GameDir = @"X:\game",
+                ShimPresent = true,
+                ShimContent = "doorstop",
+                ModFilesSeen = true,
+                ShimClaim = "ours-leftover",
+            };
+            Check("a leftover loader is claimed as this mod's", st.ShimLeftBehind && st.NotFullyUninstalled);
+            Check("and it is not said as installed", !st.Installed && !st.LoadsAtNextLaunch);
+            Check("and the banner says NOT FULLY UNINSTALLED", st.Banner().StartsWith("NOT FULLY UNINSTALLED"));
+            Check("and never the plain NOT INSTALLED line", !st.Banner().StartsWith("NOT INSTALLED"));
+            Check("the banner names the file that is still there", st.Banner().Contains("winhttp.dll"));
+            Check("and says what takes it out", st.Banner().Contains("Uninstall"));
+            var report = st.Report();
+            Check("the report says NOT FULLY UNINSTALLED too", report.Contains("NOT FULLY UNINSTALLED"));
+            Check("and the panel's line and the report's line are the same words", report.Contains(st.GameFilesText()));
+            Check("and the next launch line says nothing loads while the file is there",
+                report.Contains("nothing loads, but the game folder still holds winhttp.dll"));
+            Check("and nothing promises the game starts as shipped", !report.Contains("exactly as shipped"));
+
+            // with the game up, the banner has to say the game is what holds the file
+            var running = new ModState
+            {
+                HasGame = true, IsIl2Cpp = true, GameDir = @"X:\game",
+                ShimPresent = true, ShimContent = "unreadable", ModFilesSeen = true,
+                ShimClaim = "ours-leftover", GameRunning = true,
+            };
+            Check("a running game is named in the leftover banner", running.Banner().Contains("close the game"));
+            Check("and in the report's game process line", running.Report().Contains("close it before install, uninstall"));
+
+            // the other half state: the ini left, the loader gone. Nothing loads, and Uninstall
+            // still has something to take.
+            var iniOnly = new ModState
+            {
+                HasGame = true, IsIl2Cpp = true, GameDir = @"X:\game",
+                IniPresent = true, IniIsOurs = true, ShimPresent = false,
+                ShimContent = "absent", ShimClaim = "ours",
+            };
+            Check("an ini with no loader is not installed", !iniOnly.Installed && iniOnly.IniWithoutShim);
+            Check("and its banner names what is left and what removes it",
+                iniOnly.Banner().Contains("doorstop_config.ini") && iniOnly.Banner().Contains("Uninstall"));
+
+            // Steam put its own winhttp.dll back over the loader (a verify, an update). The ini is
+            // still ours and Uninstall takes it; the library beside it is the game's own file.
+            var steamRestored = new ModState
+            {
+                HasGame = true, IsIl2Cpp = true, GameDir = @"X:\game",
+                IniPresent = true, IniIsOurs = true, ShimPresent = true,
+                ShimContent = "not-doorstop", ModFilesSeen = true, ShimClaim = "ours-ini-only",
+                DoorstopEnabled = "true",
+            };
+            Check("a winhttp.dll that is not a loader is not read as this mod's loader",
+                !steamRestored.LoaderIsOurs && !steamRestored.Installed);
+            Check("so nothing loads even with an enabled line in the ini", !steamRestored.LoadsAtNextLaunch);
+            Check("and our ini there is a file Uninstall has to finish taking",
+                steamRestored.IniWithoutShim && steamRestored.NotFullyUninstalled);
+            Check("its banner names the library as the game's own", steamRestored.Banner().Contains("the game's own"));
+            Check("and says that file stays", steamRestored.Banner().Contains("stays"));
+            Check("and the report's game-files line says nothing loads",
+                steamRestored.GameFilesText().Contains("Nothing loads") &&
+                steamRestored.Report().Contains("press Uninstall to take it out"));
+
+            // a folder with neither file is the clean answer, and must stay the plain one
+            var clean = new ModState { HasGame = true, IsIl2Cpp = true, GameDir = @"X:\game", ShimContent = "absent", ShimClaim = "none" };
+            Check("a folder with neither file is simply not installed",
+                !clean.NotFullyUninstalled && clean.Banner().StartsWith("NOT INSTALLED") && !clean.Banner().Contains("NOT FULLY"));
+
+            // somebody else's ini: left alone, and never claimed as ours
+            var foreign = new ModState
+            {
+                HasGame = true, IsIl2Cpp = true, GameDir = @"X:\game",
+                IniPresent = true, IniIsOurs = false, ShimPresent = true,
+                ShimContent = "doorstop", ModFilesSeen = true, ShimClaim = "not-ours",
+            };
+            Check("another framework's loader is not claimed as ours",
+                !foreign.ShimLeftBehind && !foreign.NotFullyUninstalled && foreign.Banner().StartsWith("NOT INSTALLED"));
+            Check("and its ini is said as left alone", foreign.Report().Contains("that is not ours - left alone"));
         }
 
         private static void SteamUri()

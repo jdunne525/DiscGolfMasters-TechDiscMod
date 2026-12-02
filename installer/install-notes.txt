@@ -53,4 +53,13 @@ Uninstall
 ---------
 "Add and remove programs" entry "Tech Disc mod for Disc Golf Masters" - it removes the mod's
 folder and the two files it put in the game folder, including the doorstop_config.ini it wrote.
-The game's own files are never modified, so afterwards the game is as Steam installed it.
+The game's own files are never modified, so afterwards the game is as Steam installed it. Close
+the game first: a running game holds winhttp.dll, so the uninstall says so and removes nothing
+rather than leave half of it behind.
+
+The panel's Uninstall button, or TechDiscMod\tools\mod.cmd uninstall, take those two files out
+without removing the mod's folder. If the loader cannot be deleted - the game still running, Steam
+still verifying its files - the uninstall says the job is not finished and leaves the game folder's
+doorstop_config.ini beside the loader that stayed, because that file is what says the loader came
+from this mod: run Uninstall again once the game is closed and both go. Until then the panel and
+mod.cmd say NOT FULLY UNINSTALLED and name the file, rather than call the game folder clean.

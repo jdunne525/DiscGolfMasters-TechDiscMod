@@ -6,6 +6,9 @@
 //   which game, is it the build this mod is for, where BepInEx and the plugin dll are,
 //   are the two files in the game folder (installed) - and installed means it loads, because
 //   there is no on/off switch: the only line that decides it is written by the install,
+//   and when the folder is only half uninstalled - a winhttp.dll left where an uninstall could
+//   not delete it, with its doorstop_config.ini gone - which is said as that and never as
+//   "uninstalled", because the file is still there and still removable,
 //   the throw source - the Tech Disc, whenever the mod loads: there is no key for it, so
 //   what this class reads instead is whether the config still holds the key the plugin no
 //   longer reads, and the two switches a player does flip (auto-release, the panel),
@@ -50,6 +53,15 @@ namespace TechDiscModGui
         public bool IniPresent;
         public bool IniIsOurs;
         public bool Installed;
+        /// What the loader shim's bytes say: "doorstop", "not-doorstop", "unreadable" (a handle
+        /// nobody else will share - the file an uninstall cannot delete) or "absent".
+        public string ShimContent;
+        /// Witness that this mod's files belong to this game folder, used only when the ini that
+        /// would have said so is gone. See ModPaths.HasModFilesForGame.
+        public bool ModFilesSeen;
+        /// Whose winhttp.dll the game folder holds - ModPaths.ShimClaim, the same rule
+        /// tools\dgm-paths.ps1 answers with.
+        public string ShimClaim;
         public bool DeployPresent;
         public bool BepInExPresent;
         public bool PluginPresent;
@@ -119,7 +131,6 @@ namespace TechDiscModGui
                     try { iniText = File.ReadAllText(s.IniPath); } catch (Exception) { iniText = null; }
                 }
                 s.IniIsOurs = iniText != null && iniText.Contains(ModPaths.DoorstopMarker);
-                s.Installed = s.IniIsOurs && s.ShimPresent;
                 s.DoorstopEnabled = iniText == null ? null : IniFile.Read(iniText, "General", "enabled");
 
                 // The ini's answer only when that folder is really there: an ini an uninstall
@@ -165,6 +176,23 @@ namespace TechDiscModGui
                     }
                     catch (Exception) { }
                 }
+            }
+
+            // Whose loader the game folder holds, read once the deploy folder is known - the
+            // deploy folder is one of the witnesses that this mod was installed for this game.
+            if (s.HasGame)
+            {
+                s.ShimContent = ModPaths.ShimContent(s.ShimPath);
+                s.ModFilesSeen = ModPaths.HasModFilesForGame(s.GameDir, s.DeployDir);
+                s.ShimClaim = ModPaths.ShimClaim(s.IniPresent, s.IniIsOurs, s.ShimContent, s.ModFilesSeen);
+                // Installed means a loader this mod put there, not any file with that name: a Steam
+                // verify puts the game's own winhttp.dll back, and that pair loads nothing.
+                s.Installed = s.IniIsOurs && ModPaths.LoaderIsOurs(s.ShimContent);
+            }
+            else
+            {
+                s.ShimContent = "absent";
+                s.ShimClaim = "none";
             }
 
             string cfgText = null;
@@ -215,11 +243,33 @@ namespace TechDiscModGui
             return s;
         }
 
-        public bool LoadsAtNextLaunch => string.Equals(DoorstopEnabled, "true", StringComparison.OrdinalIgnoreCase);
+        /// Does the mod load at the next launch? The ini's enabled line says so, and only of a
+        /// folder that really holds this mod's loader: an ini left behind by an unfinished
+        /// uninstall, or a Steam verify that put the game's own winhttp.dll back over the loader,
+        /// still reads enabled = true and loads nothing.
+        public bool LoadsAtNextLaunch => Installed &&
+            string.Equals(DoorstopEnabled, "true", StringComparison.OrdinalIgnoreCase);
         public bool TokenPresent => TokenSource == "env" || TokenSource == "file";
         public bool TokenExpiresSoon => TokenExpiryKnown && (TokenExpiryUtc - DateTime.UtcNow).TotalDays < 7;
         /// The one game this mod loads into: the shipped IL2CPP build (Steam app 2819400).
         public bool SupportedInstall => HasGame && IsIl2Cpp;
+
+        /// The half-uninstalled state: the loader is still in the game folder and the ini that
+        /// named it is gone. Nothing loads at the next launch, but the folder is not back to as
+        /// shipped, and the file still has to be deleted - by Uninstall, once nothing holds it.
+        public bool ShimLeftBehind => ShimClaim == "ours-leftover";
+        /// The winhttp.dll in the game folder is a loader this mod put there: its own strings, or a
+        /// file no other process will share, which is the loader a running game holds.
+        public bool LoaderIsOurs => ShimPresent && ModPaths.LoaderIsOurs(ShimContent);
+        /// The other half state: an ini of ours with no loader of ours beside it, which Uninstall
+        /// removes. The file beside it can be the game's own winhttp.dll - see the next one.
+        public bool IniWithoutShim => IniIsOurs && !LoaderIsOurs;
+        /// Our ini beside the game's own winhttp.dll: a Steam verify or a game update put that
+        /// library back over the loader. Nothing loads, the ini is ours to remove, and the library
+        /// is the game's to keep.
+        public bool OwnLibraryBesideOurIni => ShimClaim == "ours-ini-only";
+        /// Something of this mod is still in the game folder even though the mod does not load.
+        public bool NotFullyUninstalled => ShimLeftBehind || IniWithoutShim;
 
         /// What the panel calls the folder it found: the build the mod is for, or the reason
         /// the folder it found is not.
@@ -232,11 +282,27 @@ namespace TechDiscModGui
         }
 
         /// The banner the panel leads with - the one thing the person came here to know. There
-        /// are two answers, not three: installed, or not installed. An install loads.
+        /// are two answers, not three: installed, or not installed - except the folder an
+        /// unfinished uninstall left, which is neither and has to be said as itself.
         public string Banner()
         {
             if (!HasGame) return "No Disc Golf Masters install found. Pick the game folder.";
             if (!IsIl2Cpp) return "NOT THE SHIPPED BUILD - " + GameDir + " holds no GameAssembly.dll, and this mod loads the shipped IL2CPP build only.";
+            if (ShimLeftBehind)
+                return "NOT FULLY UNINSTALLED - the game folder still holds winhttp.dll, and the " +
+                       "doorstop_config.ini that named it is gone, so nothing loads at the next launch " +
+                       "but the folder is not back to as shipped either. Press Uninstall and that file " +
+                       "goes too" + (GameRunning ? " - close the game first, it holds the loader" : ".") +
+                       " The mod is not installed, so nothing is read and nothing is written.";
+            if (IniWithoutShim)
+                return OwnLibraryBesideOurIni
+                    ? "NOT INSTALLED - the game folder's winhttp.dll is the game's own, put back by a " +
+                      "Steam verify or a game update, so nothing loads, and a doorstop_config.ini of " +
+                      "ours is left in the folder. Press Uninstall to take that config out; the game's " +
+                      "own winhttp.dll stays, because it is the game's."
+                    : "NOT INSTALLED - winhttp.dll is gone so nothing loads, but a doorstop_config.ini " +
+                      "of ours is still in the game folder. Press Uninstall to take it out, or Install " +
+                      "to put both files back.";
             if (!Installed) return "NOT INSTALLED - press Install below: the game folder is given the two files that load the mod, and it loads from the next launch.";
             if (LoadsAtNextLaunch)
                 return "INSTALLED - the mod loads at the next launch, and the throw source is TECH DISC: " +
@@ -260,19 +326,20 @@ namespace TechDiscModGui
             Line("plugin", PluginPresent
                 ? $"{s0(PluginDllPath)}  built {Local(PluginBuiltUtc)}"
                 : "(none staged - run tools\\build-deploy-il2cpp.ps1)");
-            if (HasGame)
-            {
-                Line("game files", Installed
-                    ? $"installed: winhttp.dll + doorstop_config.ini{((DoorstopEnabled ?? "") == "" ? ", doorstop has no enabled line" : ", doorstop enabled = " + DoorstopEnabled)}"
-                    : (IniPresent && !IniIsOurs
-                        ? "a doorstop_config.ini that is not ours - left alone"
-                        : "not installed: no winhttp.dll + doorstop_config.ini of ours"));
-            }
+            if (HasGame) Line("game files", GameFilesText());
             Line("next launch", LoadsAtNextLaunch
                 ? "the mod loads, and a throw on your Tech Disc throws the disc"
                 : Installed
                     ? "installed, but the game folder's ini says it does not load - press Install"
-                    : "nothing installed - press Install");
+                    : ShimLeftBehind
+                        ? "nothing loads, but the game folder still holds winhttp.dll - press Uninstall"
+                        : OwnLibraryBesideOurIni
+                            ? "nothing loads: the winhttp.dll there is the game's own, and only this mod's "
+                              + "doorstop_config.ini is left - press Uninstall to take it out"
+                            : IniWithoutShim
+                                ? "nothing loads; a doorstop_config.ini of ours is still in the game folder - "
+                                  + "press Uninstall to take it out, or Install to put both files back"
+                                : "nothing installed - press Install");
             Line("throw source", "TECH DISC whenever the mod loads - there is no switch for it"
                 + (LoadsAtNextLaunch ? "" : ", and the mod is not loaded at all")
                 + (StaleSourceKey == null ? "" : $"  (the config still holds a TechDisc.Enabled = {StaleSourceKey} key that the plugin no longer reads; tools\\mod.cmd play-normal writes the file without it)"));
@@ -286,6 +353,41 @@ namespace TechDiscModGui
             Line("key expiry", TokenExpiryText);
             Line("env key", $"{TechDiscTokenStore.EnvVar} set: {EnvTokenSet}  (an env key wins over the file)");
             return t.ToString();
+        }
+
+        /// What the game folder holds, said as the state it is in - the panel's "game folder files"
+        /// line and the report's "game files" line from the same words, so the two cannot describe
+        /// one folder two ways. The half-uninstalled folder is named there, with the file that is
+        /// still in it: calling it "not installed" is what made a leftover loader permanent.
+        public string GameFilesText()
+        {
+            if (Installed)
+                return "installed: winhttp.dll + doorstop_config.ini" +
+                       ((DoorstopEnabled ?? "") == ""
+                           ? ", doorstop has no enabled line"
+                           : ", doorstop enabled = " + DoorstopEnabled);
+            if (IniPresent && !IniIsOurs)
+                return "a doorstop_config.ini that is not ours - left alone";
+            if (ShimLeftBehind)
+                return "NOT FULLY UNINSTALLED: winhttp.dll is still in the game folder and its " +
+                       "doorstop_config.ini is gone, so nothing loads but the file is still there. " +
+                       "Uninstall takes it out" + (GameRunning ? " once the game is closed" : "") +
+                       "; it reads as '" + ShimContent + "' and this mod's files are here for this game";
+            if (OwnLibraryBesideOurIni)
+                return "doorstop_config.ini of ours beside a winhttp.dll that is not a loader - it reads " +
+                       "as '" + ShimContent + "', which is the game's own winhttp.dll that a Steam verify " +
+                       "or a game update put back. Nothing loads. Uninstall removes the ini and leaves " +
+                       "that file, which belongs to the game";
+            if (IniWithoutShim)
+                return "doorstop_config.ini of ours with no winhttp.dll beside it - nothing loads; Uninstall removes it";
+            if (ShimContent == "not-doorstop")
+                return "winhttp.dll is in the game folder and it is the game's own library, not a loader " +
+                       "- nothing of this mod is there and the game starts as shipped";
+            if (ShimPresent)
+                return "winhttp.dll is in the game folder and nothing here says it is ours " +
+                       "(it reads as '" + ShimContent + "') - left alone. Nothing loads while no " +
+                       "doorstop_config.ini names a loader";
+            return "not installed: no winhttp.dll + doorstop_config.ini of ours";
         }
 
         private static string s0(string v) => v ?? "";

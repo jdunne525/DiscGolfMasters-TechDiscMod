@@ -77,8 +77,50 @@ $marker = $DgmDoorstopMarker
 $plugin = DgmPath $DeployDir 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll'
 $log    = DgmPath $DeployDir 'BepInEx\LogOutput.log'
 
-function Is-Installed {
-    (Test-Path $ini) -and ((Get-Content $ini -Raw) -match [regex]::Escape($marker)) -and (Test-Path $shim)
+# Read from the folder every time it is asked, not once at the top: install and uninstall change
+# what is there, and status answers about the folder as it now stands. Get-DgmGameFolderState is
+# the one place that decides whose the two game-folder files are, so status, uninstall and the
+# panel cannot describe the same folder three different ways.
+function Game-Folder-State { Get-DgmGameFolderState -GameDir $GameDir -DeployDir $DeployDir }
+
+function Is-Installed { (Game-Folder-State).Installed }
+
+# The half-uninstalled state: the loader is still in the game folder and the ini that named it is
+# gone, so nothing loads but the folder is not back to as shipped either. Say it as that, never as
+# "uninstalled".
+function Shim-Left-Behind { (Game-Folder-State).ShimLeftBehind }
+
+# The line the two states share: what the game folder holds, and what finishes it.
+function Game-Folder-Files-Note {
+    $s = Game-Folder-State
+    if ($s.ShimLeftBehind) {
+        return "winhttp.dll is still in the game folder with no doorstop_config.ini beside it - an " +
+               'uninstall that could not delete it (a running game holds the loader it loaded). ' +
+               'Nothing loads at the next launch, but the folder is not back to as shipped: ' +
+               'tools\mod.cmd uninstall takes that file out.'
+    }
+    if ($s.IniPresent -and $s.IniIsOurs -and (-not $s.ShimPresent)) {
+        return "doorstop_config.ini is in the game folder and winhttp.dll is not, so nothing loads " +
+               'at the next launch. tools\mod.cmd uninstall takes that file out too.'
+    }
+    if ($s.ShimClaim -eq 'ours-ini-only') {
+        return "doorstop_config.ini of ours is in the game folder beside a winhttp.dll that is not a " +
+               "loader - it reads as '$($s.ShimContent)', the game's own winhttp.dll that a Steam " +
+               'verify or a game update put back. Nothing loads. tools\mod.cmd uninstall removes the ini ' +
+               'of ours and leaves that file, which is the game''s.'
+    }
+    if ($s.ShimPresent -and $s.IniPresent -and (-not $s.IniIsOurs)) {
+        return "a doorstop_config.ini that is not ours, and a winhttp.dll beside it, are in the game " +
+               'folder - another mod framework''s files. This toolchain leaves both exactly as they are.'
+    }
+    if ($s.ShimPresent -and (-not $s.IniPresent) -and ($s.ShimClaim -eq 'unknown')) {
+        return "a winhttp.dll is in the game folder that this toolchain cannot say is ours " +
+               '(it reads as a doorstop loader, and no witness ties it to this mod). Nothing loads while ' +
+               'no doorstop_config.ini names a loader, but the folder is not back to as shipped either: ' +
+               'delete that file yourself, or run tools\uninstall-mod.ps1 -Force if you know it came ' +
+               'from a Tech Disc install.'
+    }
+    return ''
 }
 
 function Enabled-State {
@@ -209,7 +251,12 @@ switch ($Action) {
     }
 
     'disable' {
-        if (-not (Is-Installed)) { Write-Host "nothing is installed in $GameDir - the game already starts exactly as shipped."; return }
+        if (-not (Is-Installed)) {
+            Write-Host "nothing is installed in $GameDir - the game already starts exactly as shipped."
+            $note = Game-Folder-Files-Note
+            if ($note) { Write-Host "  one thing is still there: $note" }
+            return
+        }
         Write-Host 'There is no switch to turn off: installed means the mod loads at the next launch.'
         Write-Host '  To play the game exactly as shipped, take the mod out:'
         Write-Host "    tools\mod.cmd uninstall   (or that setup program's own Uninstall, if TechDiscMod-Setup.exe installed it)"
@@ -220,6 +267,24 @@ switch ($Action) {
     'uninstall' {
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'uninstall-mod.ps1') `
             -GameDir $GameDir -RepoDir $RepoDir
+        # A delete that failed is a failed uninstall, not a done one: the exit code carries it,
+        # so the control panel says "uninstall: see 'What happened'" instead of "done" and the
+        # banner keeps saying what is still in the game folder.
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host ''
+            Write-Host "uninstall did NOT finish (exit $LASTEXITCODE): the game folder still holds a file of this mod's."
+            Write-Host '  The mod is NOT fully uninstalled.'
+            $note = Game-Folder-Files-Note
+            if ($note) { Write-Host "  $note" }
+            Write-Host '  tools\mod.cmd status says what is left; run uninstall again once the game is closed.'
+            exit $LASTEXITCODE
+        }
+        $note = Game-Folder-Files-Note
+        if ($note) {
+            Write-Host ''
+            Write-Host "the files of ours are gone, but: $note"
+            Write-Host '  The game folder is not back to exactly as shipped.'
+        }
     }
 
     'play-normal' {
@@ -260,6 +325,8 @@ switch ($Action) {
         } else {
             Write-Host 'installed: no (no winhttp.dll + doorstop_config.ini of ours in the game folder) - tools\mod.cmd install puts them in'
         }
+        $leftover = Game-Folder-Files-Note
+        if ($leftover) { Write-Host "  the game folder still holds something: $leftover" }
         Write-Host "log:    $log $(if (Test-Path $log) { '' } else { '(none yet)' })"
         Write-Host 'throw source: TECH DISC whenever the plugin is loaded - there is no switch for it,'
         Write-Host '  and no key that presses one. tools\mod.cmd uninstall takes the plugin out.'

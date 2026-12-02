@@ -154,14 +154,25 @@ the action wheel has the screen.
 
 **Add and remove programs** → "Tech Disc mod for Disc Golf Masters" → Uninstall. It removes
 exactly what the setup program added: the mod's folder, and the loader and the config it wrote
-into the game folder. The game's own files are never modified, so afterwards the game is as Steam
-installed it and online modes work again.
+into the game folder. Close the game first — a running game holds `winhttp.dll`, so the uninstall
+says "close the game" and removes nothing rather than take half of it out and leave the rest.
+The game's own files are never modified, so afterwards the game is as Steam installed it and
+online modes work again.
+
+The panel's **Uninstall** button and `TechDiscMod\tools\mod.cmd uninstall` take the same two
+files out without removing the mod's own folder. When a file will not delete — the game still up,
+Steam still verifying its files — the uninstall reports it, exits saying the job is not finished,
+and leaves the game folder's `doorstop_config.ini` beside the loader that stayed: that file is
+what says the loader came from this mod, so the next Uninstall names it and takes it out. Until
+it does, the panel and `tools\mod.cmd status` say **NOT FULLY UNINSTALLED** rather than calling
+the game folder clean.
 
 ## If something looks wrong
 
 | you see | what it means |
 |---|---|
 | no green `TECH DISC` box on the left | the mod is not loaded; the panel says "NOT INSTALLED" |
+| panel says `NOT FULLY UNINSTALLED` | the loader is still in the game folder and its config is gone — an Uninstall that could not delete it, almost always a game still running. Close the game and press Uninstall again: it takes that file out |
 | box says `not armed — …` | a throw arrived and was not put on a disc, with the reason |
 | arrow keys turn nothing | a menu, a transition screen or the action wheel has the screen, as they do the mouse's aim; or the aim already sits at the limit this tee pad allows |
 | the disc fades the other way from your throw | check the box's `arm` word: a forehand throw only moves your stance if the stance you are in has a forehand version, and `TechDisc.AutoSwitchArm` off leaves the switch to `F` |
@@ -184,6 +195,7 @@ tools\build-installer.cmd      :: stages the plugin, BepInEx and the panel, comp
 tools\build-deploy-il2cpp.ps1  :: just the plugin and its deploy folder
 tools\mod-gui.cmd              :: the panel from a repo checkout
 tools\mod.cmd status           :: what is where, and what the next launch does
+tools\uninstall-test.cmd       :: the install/uninstall checks on scratch folders: no game, no network
 tools\mod-gui.cmd --selftest   :: the panel's own checks: no game, no network
 ```
 
