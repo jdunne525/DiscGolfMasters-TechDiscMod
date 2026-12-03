@@ -204,6 +204,7 @@ tools\mod-gui.cmd --selftest   :: the panel's own checks: no game, no network
 | **[plans/techdisc-implementation.md](plans/techdisc-implementation.md)** | how the mod reaches the throw code, the classes and config keys behind each behaviour, the launch-angle arithmetic, what the on-screen box draws and how each of those was measured, the file-by-file layout, and how the plugin and the installer are built |
 | [plans/techdisc-api-v2.md](plans/techdisc-api-v2.md) | the TechDisc V2 API as published: the release numbers, the server-time rules that say a throw is new, rate limits, where the play token is kept |
 | [plans/techdisc-input-feasibility.md](plans/techdisc-input-feasibility.md) | everything about modding this game, and the proof a mod can reach the throw code |
+| [plans/game-physics-vs-techdisc.md](plans/game-physics-vs-techdisc.md) | the game's flight physics read out of the decompiled game: why a disc can fly shorter in game than the TechDisc simulation says, what the two sides do not share, and what it would take to have the game fly a simulated path |
 | [plans/handoff-next-session.md](plans/handoff-next-session.md) | established facts and measured numbers a next session should not re-derive |
 
 Studied against the shipped EA build: Steam app **2819400** (Spin Off Games / Bonus Stage
