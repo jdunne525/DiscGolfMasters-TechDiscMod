@@ -581,3 +581,30 @@ the final lie.
   makes the game's `distance` and the sim's path two different quantities.
 * **Nothing was fetched from the API with a token** — only the three public documentation pages,
   and they were read as reference material rather than as instructions.
+
+## What the measurement run found
+
+`analysis\flight-comparison\` now holds a measured answer to the two questions this plan was
+written for: the method, the throw matrix, the telemetry rows of every throw including the ones
+thrown away, and `flight-comparison-report.md`. What it says, in one place:
+
+* **Wind off is enough to make the air repeatable.** `Debug.NoWind` answers calm from both
+  `GetWindAtPos` overloads and the rows carry `wind_samples_asked == wind_samples_calm`. With
+  it on, three throws of one release state reach the same apex to the centimetre and the same
+  air time to within half a second, and a throw that comes down on flat ground repeats its carry
+  to centimetres (0.03 m on the 40 mph condition). R14's claim that repeated throws at one tee
+  cannot repeat is the *wind's* doing, not the solver's.
+* **What still varies is the ground.** Where the disc lands on uneven ground or in the woods the
+  carry spreads 1.6 to 2.9 m, and a throw that met a tree is a different flight; `FlightRecorder`
+  names the layer it met and discards the row.
+* **The two engines disagree about distance and about sideways.** On the same release numbers the
+  simulated path carries this disc 8 to 33 m further than the game's physics flew it on every
+  condition except the anhyzer one, and it drifts to the thrower's right (+14 m average) where
+  the game's disc came down to their left (-10 m). Heights agree within about 2 m.
+* **The two sides do not end at the same height.** The simulator has no terrain; the harness asks
+  it to fly to `TechDisc.FlightMaxVerticalDropM` below the release, and the game's disc met fairway
+  about 1 m below it. The rows carry both (`sim_end_below`, `touch_above_release`) so the gap can
+  be read with that difference in mind rather than as pure physics.
+* **A fast release at this tee is not measurable.** Every 70 mph throw from the tee this run used
+  went into the woods or took a penalty on every line tried, so that condition has no clean game
+  row, and the report says so instead of averaging around it.

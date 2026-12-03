@@ -1,0 +1,9 @@
+# Aim sweep 2: the aims further left, since the throw at -12 deg came down clean and 16 m left
+# of its own aim line. The first aim is thrown twice to see whether the hole repeats a throw.
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers
+1,A-12-r1,game,55.000,1118.0,0.000,0.000,8.000,-12.000,13/5/-2/175
+2,A-16-r1,game,55.000,1118.0,0.000,0.000,8.000,-16.000,13/5/-2/175
+3,A-20-r1,game,55.000,1118.0,0.000,0.000,8.000,-20.000,13/5/-2/175
+4,A-24-r1,game,55.000,1118.0,0.000,0.000,8.000,-24.000,13/5/-2/175
+5,A-12-r5,game,55.000,1118.0,0.000,0.000,8.000,-12.000,13/5/-2/175
+6,A-20-retry1,game,55.000,1118.0,0.000,0.000,8.000,-16.000,13/5/-2/175

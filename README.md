@@ -229,6 +229,7 @@ tools\mod-gui.cmd --selftest   :: the panel's own checks: no game, no network
 | [plans/techdisc-api-v2.md](plans/techdisc-api-v2.md) | the TechDisc V2 API as published: the release numbers, the server-time rules that say a throw is new, rate limits, where the play token is kept |
 | [plans/techdisc-input-feasibility.md](plans/techdisc-input-feasibility.md) | everything about modding this game, and the proof a mod can reach the throw code |
 | [plans/game-physics-vs-techdisc.md](plans/game-physics-vs-techdisc.md) | the game's flight physics read out of the decompiled game: why a disc can fly shorter in game than the TechDisc simulation says, what the two sides do not share, and what it would take to have the game fly a simulated path |
+| [analysis/flight-comparison/README.md](analysis/flight-comparison/README.md) | the same releases flown on both engines and measured: the throw matrix, the wind off, 80-plus telemetry columns per throw, and `flight-comparison-report.md` saying how far the two engines disagree and how far a repeat throw repeats |
 | [plans/handoff-next-session.md](plans/handoff-next-session.md) | established facts and measured numbers a next session should not re-derive |
 
 Studied against the shipped EA build: Steam app **2819400** (Spin Off Games / Bonus Stage

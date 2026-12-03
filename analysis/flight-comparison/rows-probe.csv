@@ -1,0 +1,5 @@
+# Two throws on a course being tried: the baseline release, and the fast one, which is
+# the throw most likely to reach whatever is standing down the fairway.
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers
+1,C-r1,game,55.000,1118.0,0.000,0.000,8.000,0.000,13/5/-2/175
+2,C-r2,game,70.000,1118.0,0.000,0.000,8.000,0.000,13/5/-2/175

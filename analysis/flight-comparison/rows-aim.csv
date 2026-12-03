@@ -1,0 +1,14 @@
+# Aim sweep: the baseline release turned sideways by a few degrees, to find a line down the
+# hole that a throw can fly without meeting vegetation. One throw per aim, judged by
+# after-throw.py; the aim that comes back clean is the aim matrix.py is then run at.
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers
+1,A-12-r1,game,55.000,1118.0,0.000,0.000,8.000,-12.000,13/5/-2/175
+2,A-8-r1,game,55.000,1118.0,0.000,0.000,8.000,-8.000,13/5/-2/175
+3,A-4-r1,game,55.000,1118.0,0.000,0.000,8.000,-4.000,13/5/-2/175
+4,A+0-r1,game,55.000,1118.0,0.000,0.000,8.000,+0.000,13/5/-2/175
+5,A+4-r1,game,55.000,1118.0,0.000,0.000,8.000,+4.000,13/5/-2/175
+6,A+8-r1,game,55.000,1118.0,0.000,0.000,8.000,+8.000,13/5/-2/175
+7,A+12-r1,game,55.000,1118.0,0.000,0.000,8.000,+12.000,13/5/-2/175
+8,A-8-retry1,game,55.000,1118.0,0.000,0.000,8.000,-8.000,13/5/-2/175
+9,A-4-retry1,game,55.000,1118.0,0.000,0.000,8.000,-4.000,13/5/-2/175
+10,A+0-retry1,game,55.000,1118.0,0.000,0.000,8.000,0.000,13/5/-2/175

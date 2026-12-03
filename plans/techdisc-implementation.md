@@ -1192,3 +1192,41 @@ sample times, positions at 3 decimals, quaternion parts at 6 so they are not uni
 flip where the spin crosses half a turn - and reproduces the two refusals the endpoints have:
 `422 low_speed_throw` under 10 mph and a 422 for a body without all four flight numbers. A game
 run can therefore be driven through the whole option, both ways, without a play token.
+
+## The measurement harness: wind off, throws from a file, every flight written to a CSV
+
+[game-physics-vs-techdisc.md](game-physics-vs-techdisc.md) says a flight cannot be compared with
+a simulation while the hole's wind is in it, and that the plugin's `Launch.*` keys cannot carry a
+parameter sweep because BepInEx reads them once, at load. Measuring the two engines against each
+other needed four things the mod did not have, and they are here as five harness switches, each
+off by default so a normal session reads no file, records nothing, pins no disc and flies in the
+hole's own wind. `tools\mod.cmd play-normal` writes all of them off and `tools\mod.cmd status`
+says if any is on. What was measured with them, and what it said, is
+[../analysis/flight-comparison/README.md](../analysis/flight-comparison/README.md).
+
+| key | default | what it is for |
+|---|---|---|
+| `Debug.NoWind` | `false` | `WindHarness` answers `Vector3.zero` (and gust factor 0) from both `WeatherManager.GetWindAtPos` overloads, so the aerodynamics fly in still air. Nothing else about the hole is touched - its `CourseCondition`, HUD label and particles stay - and each overload counts the samples it answered, because a patch that binds and never runs is this build's known hazard and a "wind off" that never fired would quietly be "wind on". The gust overload's third parameter is `out float`, a by-ref type in this build's metadata: asking `AccessTools.Method` for a plain `float` finds nothing and the patch silently does not bind |
+| `Debug.RecordFlight` | `false` | `FlightRecorder`, an injected `MonoBehaviour`, follows the thrown disc and writes one CSV row per throw: where it left from and along which aim, apex above the release and above the ground, the first touch of the ground (when, how far along the aim line, how far to one side, how fast, at what rpm), the roll from that touch to the final lie, the game's own `distance`, the wind samples asked and answered calm, the mold with its four numbers, mass and diameter, the hole and pin, what it hit, and either `clean` or the reason it is not. The game's `distance` is a 3-D line to the final lie with the roll inside it, which is not the quantity a simulated path ends at, so the touch and the roll are recorded apart |
+| `Debug.FlightLogFile`, `Debug.SessionTag` | empty | where the rows go and what tag each row carries, so several sessions land in one file and stay told apart |
+| `Debug.ThrowScriptFile`, `Debug.ScriptFlightNumbers` | empty | `ThrowScript` reads a CSV of throws and arms the next row when a throw is asked for, instead of the `Launch.*` values: `seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers`. The file is re-read on every throw, so a retry row appended while a run is going is the next throw's. `mode=sim` asks `POST /v2/flights` for that row's path and flies the disc on it (option C); `mode=game` writes the row onto the disc and leaves the flight to the game |
+| `Debug.FixDisc`, `Debug.FixDiscMold` | `false`, empty | a prefix on `PlayerBehaviour.ThrowDisc` replaces the disc in the player's hand just before the game builds the `Throw`. The round restart between throws deals a disc out and the disc it deals is not the same disc each time - one session came back with a distance driver on one throw and mid-range discs on others - so a row that changed only its speed would also have changed its mold, and the aerodynamics read the mold's speed/glide/turn/fade, its mass and its diameter. With a name, the disc is built from the game's own prototype list; without one, the first throw's disc is captured and pinned. Every row carries the mold, so the pin can be checked |
+| `Debug.RestartHoleAfterThrowSec`, `Debug.RestartIfThrowStallsSec` | `0` | the hole restart the task asked for, timed instead of clicked: the pause menu's own `RestartRound` is called on the game's object, because a loaded hole's button dump reports 0 buttons and injected pointer input does not reach Unity's mouse device on this machine. The second key covers a throw that never ends - an out-of-bounds dialog waits on a click the harness cannot make, and without it a run stops throwing and every later key press does nothing |
+| `Debug.MaxFoliageHits` | `0` | how many foliage contacts a throw may brush and still count as a clean row. A tree, an obstacle, the chains, a penalty or a one-frame speed loss always discards it; a wooded fairway clips leaves on the way down, so with `0` every fast or high release is discarded and the sweep never gets a number |
+| `Launch.AimOffsetDeg` | `0` | turns the release direction sideways, positive to the thrower's right, leaving the launch angle alone. The game's aim is what the mouse and the arrow keys hold and the harness cannot reach the mouse, so this is the only way a run can move a throw off the tree it hit. A script row's own `aimOffsetDeg` is added to it |
+
+**Recording what the disc hit, not just where it landed.** `CollisionProbe` prefixes
+`DiscCollision.OnCollisionEnter` and takes the layer name of what the disc met (`Terrain`,
+`TerrainTrees`, `Obstacles`, `Chains`, `Basket`, ...), and `FoliageProbe` prefixes
+`FoliageImpactSystem.Register` for the leaf contacts a collision callback never sees, counted only
+when they land within 3 m of the disc. That is what decides a short throw is a throw that flew
+into the woods rather than a short flight: the row keeps the hit list and the reason, and the run
+tries the same throw again from a line turned away from the side it drifted to. Both probes are
+patched always and return immediately while no throw is being recorded, so normal play pays
+nothing for them.
+
+**One harness switch, one line in the log.** `Debug.NoWind`, `Debug.RecordFlight`,
+`Debug.ThrowScriptFile` and `Debug.FixDisc` each say what they are doing at startup and the launch
+line of every throw repeats the wind state and the disc pin, because a flight that comes out
+shorter or straighter than another run's is read as a physics difference unless the record says
+the wind was switched off and the disc was pinned.

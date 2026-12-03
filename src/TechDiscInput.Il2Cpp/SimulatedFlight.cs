@@ -239,6 +239,14 @@ namespace TechDiscInput
             c._path = null;
             c._pathThrowId = null;
 
+            // The path's own numbers, kept for the telemetry row: what the simulation says the
+            // throw is, next to what the disc actually did with it.
+            c._last = Measure(c._flying);
+            c._last.HandbackSec = 0;
+            c._last.HandbackWhy = "still flying";
+            c._last.AeroStepsSkipped = 0;
+            c._haveLast = true;
+
             // The attitude the path's first sample starts from: the simulation's own release
             // attitude, held so every later sample is measured as a change from it.
             c._q0w = 1; c._q0x = 0; c._q0y = 0; c._q0z = 0;
@@ -273,6 +281,58 @@ namespace TechDiscInput
             var c = _current;
             if (c == null || !c._driving || c._rb == null || f == null || f.rb == null) return false;
             return f.rb == c._rb;
+        }
+
+        /// <summary>
+        /// What the path being flown (or the last one that was) is, in the same convention the
+        /// telemetry row uses: metres along the throw's line, metres to the disc's right, metres
+        /// of apex above the release. The simulation's own frame says west and up; this says
+        /// right and above the release, which is what a game-side row says too, so the two sides
+        /// of a comparison read the same columns.
+        /// </summary>
+        internal struct PathMetrics
+        {
+            internal int Samples;
+            internal double EndSec;
+            internal double CarryM;
+            internal double RightM;
+            internal double ApexAboveReleaseM;
+            internal double EndBelowReleaseM;
+            internal double HandbackSec;
+            internal string HandbackWhy;
+            internal int AeroStepsSkipped;
+        }
+
+        private PathMetrics _last;
+        private bool _haveLast;
+
+        /// <summary>The path the simulation flew most recently, or the one it is flying now.</summary>
+        internal static bool LastPathMetrics(out PathMetrics m)
+        {
+            var c = _current;
+            m = c == null ? new PathMetrics() : c._last;
+            return c != null && c._haveLast;
+        }
+
+        /// Read the shape off the samples: the last one is where the simulation says the disc
+        /// ends, the highest is its apex, and its +y (west, the thrower's left) is negated into
+        /// "right", which is the sign the telemetry row and the game's drift line use.
+        private static PathMetrics Measure(FlightPath p)
+        {
+            var m = new PathMetrics
+            {
+                Samples = p.Count,
+                EndSec = p.EndSec,
+                CarryM = p.X[p.Count - 1],
+                RightM = -p.Y[p.Count - 1],
+            };
+            var release = p.Z[0];
+            var apex = double.MinValue;
+            for (var i = 0; i < p.Count; i++)
+                if (p.Z[i] > apex) apex = p.Z[i];
+            m.ApexAboveReleaseM = apex - release;
+            m.EndBelowReleaseM = p.Z[p.Count - 1] - release;
+            return m;
         }
 
         /// <summary>Count one physics step of the game's aerodynamics that the patch skipped, so
@@ -356,6 +416,13 @@ namespace TechDiscInput
             if (!_driving) return;
             _driving = false;
             if (_rb != null) _rb.useGravity = true;
+
+            if (_haveLast)
+            {
+                _last.HandbackSec = _clock;
+                _last.HandbackWhy = why;
+                _last.AeroStepsSkipped = _aeroStepsSkipped;
+            }
 
             var carry = _flying != null ? _flying.CarryM : 0;
             TechDiscInputPlugin.Log.LogInfo($"simulated flight: handed back after {_clock:0.##} s, " +

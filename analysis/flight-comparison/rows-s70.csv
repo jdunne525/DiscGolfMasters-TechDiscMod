@@ -1,0 +1,10 @@
+# S70 (70 mph) had no clean throw on the -12 line or the lines fill-rows.py turned it to.
+# Three more release lines: two to the thrower's right, where the slower throws came down
+# clean, and one further left than fill-rows.py went.
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers
+1,S70-probe1,game,70.000,1118.0,0.000,0.000,8.000,+4.000,13/5/-2/175
+2,S70-probe2,game,70.000,1118.0,0.000,0.000,8.000,+10.000,13/5/-2/175
+3,S70-probe3,game,70.000,1118.0,0.000,0.000,8.000,-36.000,13/5/-2/175
+4,S70-probe1-retry1,game,70.000,1118.0,0.000,0.000,8.000,4.000,13/5/-2/175
+5,S70-probe2-retry1,game,70.000,1118.0,0.000,0.000,8.000,10.000,13/5/-2/175
+6,S70-probe3-retry1,game,70.000,1118.0,0.000,0.000,8.000,-16.000,13/5/-2/175

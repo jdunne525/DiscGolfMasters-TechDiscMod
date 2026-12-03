@@ -1,0 +1,7 @@
+# Aim sweep pilot: which release line flies clean at this hole.
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers
+1,A0,game,55.000,1118.0,0.000,0.000,8.000,0.000,10/5/-1/175
+2,A8,game,55.000,1118.0,0.000,0.000,8.000,8.000,10/5/-1/175
+3,A16,game,55.000,1118.0,0.000,0.000,8.000,16.000,10/5/-1/175
+4,A0S45,game,45.000,1118.0,0.000,0.000,8.000,0.000,10/5/-1/175
+5,A8L3,game,55.000,1118.0,0.000,0.000,3.000,8.000,10/5/-1/175

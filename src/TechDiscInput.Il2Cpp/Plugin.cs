@@ -170,6 +170,22 @@ namespace TechDiscInput
         internal static ConfigEntry<float> _scriptPower;
         internal static ConfigEntry<string> _scriptMethod;
         internal static ConfigEntry<bool> _skipLineVisuals;
+        internal static ConfigEntry<float> _aimOffsetDeg;
+
+        // The measurement harness: the wind switched off, the flight recorded to a CSV, and the
+        // throws taken from a file of rows. Three harness keys, all off by default, so a normal
+        // session reads no file, records no rows and flies in the hole's own wind.
+        internal static ConfigEntry<bool> _noWind;
+        internal static ConfigEntry<bool> _recordFlight;
+        internal static ConfigEntry<string> _flightLogFile;
+        internal static ConfigEntry<string> _sessionTag;
+        internal static ConfigEntry<string> _throwScriptFile;
+        internal static ConfigEntry<string> _scriptNumbers;
+        internal static ConfigEntry<float> _restartAfterThrowSec;
+        internal static ConfigEntry<float> _restartIfStallSec;
+        internal static ConfigEntry<int> _maxFoliageHits;
+        internal static ConfigEntry<bool> _fixDisc;
+        internal static ConfigEntry<string> _fixDiscMold;
 
         // The TechDisc link. Its settings are here, its behaviour in TechDiscLink.cs. It is
         // always listening: there is no switch for the throw source any more.
@@ -257,6 +273,33 @@ namespace TechDiscInput
                 "How F9-hold throws: Swing = only the submitted swing, and the game releases on its own (measured to work); ThrowDisc = also call the game's release method with the launch values above; TestThrow = the game's own debug throw, for comparison.");
             _skipLineVisuals = Config.Bind("Debug", "SkipInputLineVisuals", false,
                 "Skip InputLineVisuals.OnPlayerStateChanged. That subscriber throws ArgumentOutOfRangeException when a player-state change arrives without the input lines a real swing draws, and the exception aborts PlayerBehaviour.ThrowDisc; a submitted swing draws the lines so it is not needed, but an explicit ThrowDisc/TestThrow release without one is aborted unless this is on.");
+            // The three harness keys. Each is off by default and each says so at startup, because
+            // a flight read as a physics difference is a wrong reading if the wind was switched
+            // off or the aim was turned for a measurement run that nobody remembered.
+            _noWind = Config.Bind("Debug", "NoWind", false,
+                "Harness only, and off by default: WeatherManager.GetWindAtPos answers Vector3.zero, so the game's aerodynamics fly the disc in still air. plans\\game-physics-vs-techdisc.md's R4 - a wind scales lift, drag and pitching moment together and swings 53 degrees with the gust - is why repeated throws at one tee do not repeat, and why a flight cannot be compared with a simulation that has no wind in it. Nothing else about the hole changes: its CourseCondition, its HUD label and its particles stay as they are, and the log says what the hole's wind would have been. tools\\mod.cmd play-normal writes it off.");
+            _recordFlight = Config.Bind("Debug", "RecordFlight", false,
+                "Harness only: record each throw to a CSV row - where it left from and along which aim, its apex above the release and above the ground, its first touch of the ground (when, how far along, how far to one side, how fast), the roll from that touch to the final lie, and what it hit. The game's own distance line is a 3-D line to the final lie with the roll inside it, which is not the quantity a simulated path ends at, so the comparison needs the touch and the roll apart. Off draws nothing and writes nothing.");
+            _flightLogFile = Config.Bind("Debug", "FlightLogFile", "",
+                "Where that CSV goes. Empty = flight-telemetry.csv in TechDiscInput\\ in the game's own data folder. A path with a separator in it is taken against the game's working folder, which is how a measurement run points it at a file in the repo.");
+            _sessionTag = Config.Bind("Debug", "SessionTag", "",
+                "A short name written into every telemetry row, so runs of throws from several sessions land in one file and stay told apart - for example game-physics or simulated-path.");
+            _throwScriptFile = Config.Bind("Debug", "ThrowScriptFile", "",
+                "Harness only: a CSV file of throws, taken one per throw in order, instead of the Launch.* config values (which BepInEx reads once, at startup, so a sweep of them would be a restart per throw). Rows are: seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers - mode `sim` flies the disc on a POST /v2/flights path for that row, mode `game` writes the row onto the disc and leaves the flight to the game; noseDeg is in the game's sign (positive nose down) and aimOffsetDeg turns the release direction that many degrees to the thrower's right. The file is re-read on every throw, so a row appended during a run is the next throw's. Empty = off, and then a throw is the game's swing or a Tech Disc throw's.");
+            _scriptNumbers = Config.Bind("Debug", "ScriptFlightNumbers", "10/5/-1/175",
+                "The disc the script's rows fly when a row names none, as speed/glide/turn/weight - the four numbers the flight endpoint takes, weight in grams. Only read while Debug.ThrowScriptFile names a file.");
+            _restartAfterThrowSec = Config.Bind("Debug", "RestartHoleAfterThrowSec", 0f,
+                "Harness only, and 0 (off) by default: this many seconds after a throw ends, the game restarts the round by its own restart - the same thing the pause menu's restart button does, timed instead of clicked, so the next throw leaves from the same tee instead of the last lie. It is called on the game's own object (Dgm.PauseMenu.RestartRound) because the button itself cannot be pressed from outside: the button dump on a loaded hole says scene 'Canon_Park': 0 buttons, and no injected pointer input reaches Unity's mouse device on this machine. A round restart is a course load, so expect a long wait; the harness logs when the tee is ready again. tools\\mod.cmd play-normal writes 0.");
+            _restartIfStallSec = Config.Bind("Debug", "RestartIfThrowStallsSec", 0f,
+                "Harness only, and 0 (off) by default: a throw that has not finished within this many seconds is said to have stalled and the round restarts. An out-of-bounds dialog waits on a click the harness cannot make, so without this a measurement run stops throwing and every later key press does nothing. 0 leaves the game waiting for a person.");
+            _maxFoliageHits = Config.Bind("Debug", "MaxFoliageHits", 0,
+                "Harness only, and 0 by default: how many foliage contacts a throw may make and still count as a clean flight row. A tree, an obstacle, the chains, a penalty or a one-frame speed loss always discards the throw. A hole whose fairway is wooded clips leaves on the way down, and with 0 every fast or high release is discarded; a measurement run raises this to a handful (8) so a throw that brushed leaves without a hard hit or a speed drop is kept, and the row says how many it brushed. tools\\mod.cmd play-normal writes 0.");
+            _fixDisc = Config.Bind("Debug", "FixDisc", false,
+                "Harness only, and off by default: the disc the player holds is replaced just before the game builds a throw, so every throw in a run is flown by the same mold. The round restart between throws deals a disc out, and the disc it deals is not the same disc each time - a session at one tee was recorded with a distance driver on one throw and mid-range discs on others - so a row that changed only its speed would also have changed its disc, and the aerodynamics read the mold's speed/glide/turn/fade, its mass and its diameter. With Debug.FixDiscMold naming a mold, the disc is built from the game's own prototype list and the run says which disc it flew; with no name, the first throw's disc is captured and pinned for the rest. Every telemetry row carries the mold, so this can be checked. tools\\mod.cmd play-normal writes false.");
+            _fixDiscMold = Config.Bind("Debug", "FixDiscMold", "",
+                "A mold name to pin the throws to, matched case-insensitively against the game's disc prototypes (for example Captain). Only read while Debug.FixDisc is on. Empty pins to whatever disc the first throw was dealt.");
+            _aimOffsetDeg = Config.Bind("Launch", "AimOffsetDeg", 0f,
+                "Turn the release direction this many degrees sideways, positive to the thrower's RIGHT, leaving the launch angle alone. The game's aim is what the mouse and the arrow keys hold and the harness cannot reach the mouse, so this is the one way a measurement run can move a throw off a tree it hit. A script row's own aimOffsetDeg is added to it. 0 changes nothing.");
 
             // The TechDisc link: reads this account's throws from https://api.techdisc.com
             // and puts their release numbers on the interface above. Off by default, so a
@@ -293,6 +336,17 @@ namespace TechDiscInput
             AimKeys.Strength = _aimKeyStrength;
             LeftyHarness.Probe = _leftyProbe;
             LeftyHarness.Mode = _leftyMode;
+            WindHarness.Off = _noWind != null && _noWind.Value;
+            ThrowScript.FilePath = _throwScriptFile == null ? "" : (_throwScriptFile.Value ?? "");
+            ThrowScript.DefaultNumbers = _scriptNumbers == null ? "10/5/-1/175" : (_scriptNumbers.Value ?? "10/5/-1/175");
+            HoleHarness.RestartAfterSec = _restartAfterThrowSec == null ? 0f : _restartAfterThrowSec.Value;
+            HoleHarness.StallSec = _restartIfStallSec == null ? 0f : _restartIfStallSec.Value;
+            FlightRecorder.MaxFoliageHits = _maxFoliageHits == null ? 0 : _maxFoliageHits.Value;
+            DiscHarness.Fix = _fixDisc != null && _fixDisc.Value;
+            DiscHarness.MoldName = _fixDiscMold == null ? "" : (_fixDiscMold.Value ?? "");
+            FlightRecorder.RecordOn = _recordFlight;
+            FlightRecorder.LogPath = _flightLogFile;
+            FlightRecorder.SessionTag = _sessionTag;
             // While the UI driver's test mode is on, one line says what the arrow keys have to
             // work with - the switch, the push, the keyboard, and whether the game's mouse-look
             // seam runs here at all. Whether a key reached the game is the first thing a person
@@ -368,7 +422,9 @@ namespace TechDiscInput
             // is otherwise invisible, and the calibration table depends on all four.
             Patch(harmony, typeof(InputHandler), nameof(InputHandler.OnPowerUp), typeof(InputProbe), nameof(InputProbe.OnPowerUpPostfix), null, null);
             Patch(harmony, typeof(InputHandler), nameof(InputHandler.OnDiscAngle), typeof(InputProbe), nameof(InputProbe.OnDiscAnglePostfix), null, null);
-            Patch(harmony, typeof(PlayerBehaviour), nameof(PlayerBehaviour.ThrowDisc), typeof(InputProbe), nameof(InputProbe.ThrowDiscPostfix), null, null);
+            // The disc is pinned in a prefix on ThrowDisc: that is the moment the game has the
+            // player and the disc in hand and has not built the Throw from them yet.
+            Patch(harmony, typeof(PlayerBehaviour), nameof(PlayerBehaviour.ThrowDisc), typeof(InputProbe), nameof(InputProbe.ThrowDiscPostfix), typeof(DiscGuard), nameof(DiscGuard.Prefix));
             Patch(harmony, typeof(DiscBehaviour), nameof(DiscBehaviour.Throw), typeof(InputProbe), nameof(InputProbe.DiscThrowPostfix), typeof(LaunchTuner), nameof(LaunchTuner.Prefix));
             Patch(harmony, typeof(Throw), nameof(Throw.ThrowComplete), typeof(InputProbe), nameof(InputProbe.ThrowCompletePostfix), null, null);
             Patch(harmony, typeof(InputLineVisuals), nameof(InputLineVisuals.OnPlayerStateChanged), null, null, typeof(VisualsGuard), nameof(VisualsGuard.Prefix));
@@ -395,6 +451,30 @@ namespace TechDiscInput
             // load and never run, so the handback line in the log says whether it fired.
             Patch(harmony, typeof(DiscFlightBehaviour), "FixedUpdate", null, null,
                   typeof(FlightGuard), nameof(FlightGuard.Prefix));
+            // The wind, off, for a measurement run. Two overloads, because the aerodynamics step
+            // reads the three-argument one and something else may read the two-argument one; a
+            // prefix on each answers calm, and WindHarness counts the samples it answered so a
+            // run says whether the patch fired rather than assuming it did.
+            Patch(harmony, typeof(WeatherManager), nameof(WeatherManager.GetWindAtPos), null, null,
+                  typeof(WindGuards), nameof(WindGuards.PrefixTwoArgs),
+                  new[] { typeof(UnityEngine.Vector3), typeof(float) });
+            // The gust overload's third parameter is `out float`, which in this build's metadata
+            // is a by-ref type: asking AccessTools for a plain float finds nothing, and a wind
+            // patch that does not bind is a wind patch that never ran.
+            Patch(harmony, typeof(WeatherManager), nameof(WeatherManager.GetWindAtPos), null, null,
+                  typeof(WindGuards), nameof(WindGuards.PrefixGust),
+                  new[] { typeof(UnityEngine.Vector3), typeof(float), typeof(float).MakeByRefType() });
+            // What the disc hit. The game's own collision callback on the disc names the layer it
+            // met (Terrain, TerrainTrees, Obstacles, Chains, Basket, ...), which is how a throw
+            // that flew into a tree is told from a throw that landed in the fairway; a discarded
+            // data item is decided from that, not from a distance that looks short.
+            Patch(harmony, typeof(DiscCollision), "OnCollisionEnter",
+                  null, null, typeof(CollisionProbe), nameof(CollisionProbe.Prefix));
+            // The foliage sweep: grass, bush and tree impacts are registered here, and the disc
+            // banks off foliage rather than only bouncing off it, so a touch of a tree branch
+            // that a collision callback never sees still shows up.
+            Patch(harmony, typeof(FoliageImpactSystem), nameof(FoliageImpactSystem.Register),
+                  null, null, typeof(FoliageProbe), nameof(FoliageProbe.Prefix));
             Log.LogInfo($"Harmony patches applied: {harmony.GetPatchedMethods().Count()}");
 
             _powerListener = (UnityAction<Vector2>)OnPowerInputChanged;
@@ -407,6 +487,7 @@ namespace TechDiscInput
             ClassInjector.RegisterTypeInIl2Cpp<StatusHud>();
             ClassInjector.RegisterTypeInIl2Cpp<AngleLines>();
             SimulatedFlight.Create();
+            FlightRecorder.Create();
             var go = new GameObject("TechDiscInput_PoC");
             GameObject.DontDestroyOnLoad(go);
             go.AddComponent<ScriptedThrow>();
@@ -462,6 +543,17 @@ namespace TechDiscInput
                   "path runs out (TechDisc.SimulatedFlight)"
                 : "THE GAME'S OWN PHYSICS ENGINE - every disc is flown by DiscFlightBehaviour, wind included, as it " +
                   "has always been in this mod; no flight path is requested (TechDisc.SimulatedFlight is off)"));
+            // The three harness switches, said at startup: a flight that reads different from
+            // another run's is the wrong conclusion if the wind was off, a file of rows was
+            // driving the throws, or the aim was turned off a tree.
+            Log.LogInfo("WIND: " + WindHarness.StartupText());
+            Log.LogInfo("MEASUREMENT: " + ThrowScript.StartupText());
+            Log.LogInfo("TEE: " + HoleHarness.StartupText());
+            Log.LogInfo("DISC: " + DiscHarness.StartupText());
+            Log.LogInfo("TELEMETRY: " + (FlightRecorder.RecordOn != null && FlightRecorder.RecordOn.Value
+                ? $"recording each throw to {FlightRecorder.Path_()}" +
+                  $" (tag '{(FlightRecorder.SessionTag == null ? "" : FlightRecorder.SessionTag.Value)}')"
+                : "off - no flight rows are written (Debug.RecordFlight)"));
         }
 
         /// <summary>
@@ -510,10 +602,18 @@ namespace TechDiscInput
         /// One patch, with the failure said out loud: on IL2CPP a patch that does not
         /// bind costs nothing at build time and simply never logs.
         /// </summary>
+        /// <summary>
+        /// One patch, named by method. `paramTypes` is there for the methods this build has more
+        /// than one of - WeatherManager.GetWindAtPos has two overloads, and AccessTools.Method
+        /// with no types picks neither. A method that is not in this build warns and is skipped,
+        /// which is how a harness patch on a build that renamed it says so instead of failing.
+        /// </summary>
         private static void Patch(Harmony harmony, Type target, string method,
-                                  Type postHolder, string postfix, Type preHolder, string prefix)
+                                  Type postHolder, string postfix, Type preHolder, string prefix,
+                                  Type[] paramTypes = null)
         {
-            var m = AccessTools.Method(target, method);
+            var m = paramTypes == null ? AccessTools.Method(target, method)
+                                       : AccessTools.Method(target, method, paramTypes);
             if (m == null)
             {
                 Log.LogWarning($"no method {target.Name}.{method} in this build - not patched");
@@ -578,6 +678,10 @@ namespace TechDiscInput
                 // left: the two together are how a shifted position is read back from a throw,
                 // because a drift line measures the flight against the aim line from the start
                 // and so cannot see a start that moved.
+                // What the hole's own wind is, and the count of samples the harness answered
+                // calm, reset for this throw: a flight is compared against the air it flew
+                // through, and the TechDisc simulation has none in it at all.
+                WindHarness.BeginThrow();
                 var sp = t.startPosition;
                 var step = SideStep.ReleaseText();
                 var steer = AimKeys.ReleaseText();
@@ -585,11 +689,18 @@ namespace TechDiscInput
                             $"hyzer={t.initialHyzerAngle:0.0} nose={t.initialNoseAngle:0.0} " +
                             $"oatTorque={t.throwPenalties.offAxisTorque:0.00} elev={ElevationDeg(t):0.0} " +
                             $"putt={t.isPutt} forehand={t.forehand} lefty={t.lefty} disc={DiscName(t)} " +
+                            $"discpin={DiscHarness.Describe()} " +
                             $"source={LaunchState.Source} " +
                             $"flight={SimulatedFlight.FlightNote()} " +
+                            $"wind={WindHarness.Describe()} " +
                             $"start=({sp.x:0.0}, {sp.y:0.0}, {sp.z:0.0})" +
                             (step == null ? "" : $" sidestep={step}") +
                             (steer == null ? "" : $" aimkeys={steer}"));
+                // The flight itself, sampled from here: the apex, the first touch of the ground,
+                // the roll from that touch to the final lie, and everything the disc hit. The
+                // game's distance is a line to the final lie with the roll inside it, which is
+                // not the quantity a simulated path ends at, so both halves are recorded.
+                FlightRecorder.BeginThrow(__instance, t);
             }
 
             /// <summary>
@@ -614,6 +725,9 @@ namespace TechDiscInput
                     // is the only way to know the sign convention matches the Tech Disc's.
                     var drift = LateralDriftFt(__instance, endPosition);
                     if (drift != null) Log.LogInfo(drift);
+                    // Close the row for this throw: first touch and roll beside the game's own
+                    // distance, and the flags that say whether it hit something.
+                    FlightRecorder.NoteComplete(__instance, endPosition, isInsideBasket);
                 }
                 catch (Exception e)
                 {
@@ -637,6 +751,84 @@ namespace TechDiscInput
             {
                 return _skipLineVisuals == null || !_skipLineVisuals.Value;
             }
+        }
+
+        /// <summary>
+        /// The wind, off. One prefix per `GetWindAtPos` overload: while Debug.NoWind is on each
+        /// answers calm and counts the sample, so the launch line says whether a patch that bound
+        /// actually ran - a patch that binds and never runs is this build's known hazard, and
+        /// "wind off" that never fired would quietly be "wind on".
+        /// </summary>
+        [HarmonyPatch]
+        internal static class WindGuards
+        {
+            [HarmonyPatch(typeof(WeatherManager), nameof(WeatherManager.GetWindAtPos))]
+            internal static bool PrefixTwoArgs(ref UnityEngine.Vector3 __result) =>
+                WindHarness.WindPrefix(ref __result);
+
+            [HarmonyPatch(typeof(WeatherManager), nameof(WeatherManager.GetWindAtPos))]
+            internal static bool PrefixGust(ref UnityEngine.Vector3 __result, ref float gustFactor) =>
+                WindHarness.WindPrefixGust(ref __result, ref gustFactor);
+        }
+
+        /// <summary>
+        /// The disc, pinned. A prefix on `PlayerBehaviour.ThrowDisc` that puts the fixed disc in
+        /// the player's hand before the game builds the Throw from it, while Debug.FixDisc is on.
+        /// Said at the launch line as `discpin=`, and the mold is in every telemetry row, so a
+        /// run that quietly kept changing discs cannot be read as a run that did not.
+        /// </summary>
+        [HarmonyPatch(typeof(PlayerBehaviour), nameof(PlayerBehaviour.ThrowDisc))]
+        internal static class DiscGuard
+        {
+            internal static void Prefix(PlayerBehaviour __instance) => DiscHarness.Apply(__instance);
+        }
+
+        /// <summary>
+        /// The disc's own collision callback, read and passed on: the layer the disc met, the
+        /// name of the object, the point. Nothing is changed. A throw that flew into a tree is a
+        /// data item this task discards and re-throws a few degrees over, not a throw flown
+        /// through the tree, so the only thing taken from it is which layer it met.
+        /// </summary>
+        [HarmonyPatch]
+        internal static class CollisionProbe
+        {
+            [HarmonyPatch(typeof(DiscCollision), "OnCollisionEnter")]
+            internal static void Prefix(UnityEngine.Collision collision)
+            {
+                if (collision == null) return;
+                try
+                {
+                    var c = collision.collider;
+                    if (c == null) return;
+                    var go = c.gameObject;
+                    var layer = go == null ? "?" : UnityEngine.LayerMask.LayerToName(go.layer);
+                    var name = go == null ? "?" : go.name;
+                    var point = collision.contacts.Length > 0
+                        ? collision.contacts[0].point
+                        : (_disc() == null ? UnityEngine.Vector3.zero : _disc().transform.position);
+                    FlightRecorder.NoteCollision(string.IsNullOrEmpty(layer) ? "(no layer)" : layer, name, point);
+                }
+                catch (Exception e)
+                {
+                    Log.LogWarning($"disc collision probe: {e.Message}");
+                }
+            }
+
+            private static DiscBehaviour _disc() => UnityEngine.Object.FindAnyObjectByType<DiscBehaviour>();
+        }
+
+        /// <summary>
+        /// The foliage sweep: grass, bush and branch impacts are registered here. It is the
+        /// visual and audio system, but it is called where the disc met foliage, and foliage
+        /// moves a disc (plans\game-physics-vs-techdisc.md's foliage push), so a branch a
+        /// collision callback never raised still counts as a hit.
+        /// </summary>
+        [HarmonyPatch]
+        internal static class FoliageProbe
+        {
+            [HarmonyPatch(typeof(FoliageImpactSystem), nameof(FoliageImpactSystem.Register))]
+            internal static void Prefix(UnityEngine.Vector3 worldPos, float speed) =>
+                FlightRecorder.NoteFoliage(worldPos, speed);
         }
 
         /// <summary>
@@ -819,6 +1011,18 @@ namespace TechDiscInput
                                (float.IsNaN(courseMod) ? "" : $", course tilt {courseMod:0.0} " +
                                  (_keepCourseAngle != null && _keepCourseAngle.Value ? "kept" : "dropped"));
                 }
+                // A measurement row may turn the throw sideways a few degrees. The aim is the
+                // mouse's and the harness cannot reach the mouse, so this is the only way a throw
+                // that met a tree is re-thrown a few degrees over it without touching the
+                // elevation it was just set to: the yaw is about `up`, so the launch angle the
+                // line above wrote is left exactly as it was. A row's own offset adds to the
+                // config's, and both at 0 change nothing at all.
+                var yaw = _aimOffsetDeg.Value + ThrowScript.AimOffsetDeg;
+                if (Math.Abs(yaw) > 1e-4f)
+                {
+                    t.direction = ThrowScript.Yaw(t.direction, yaw);
+                    changed += $" aim->{yaw:+0.0#;-0.0#;0.0} deg right";
+                }
                 bool speedWasOverridden = false;
                 if (speedMph != float.MinValue)
                 {
@@ -873,7 +1077,15 @@ namespace TechDiscInput
             /// </summary>
             private static string ThrowSourceLabel(bool armed)
             {
-                if (armed) return "techdisc throw " + (LaunchOverride.ThrowId ?? "?");
+                // A measurement row is a throw the harness made, not a throw the account sent,
+                // and a record that says which row it was is the record a dataset is read from.
+                if (armed)
+                {
+                    var tid = LaunchOverride.ThrowId ?? "?";
+                    return tid.StartsWith("script-")
+                        ? "measurement script row " + tid.Substring(7)
+                        : "techdisc throw " + tid;
+                }
                 if (_tuneOn == null || !_tuneOn.Value) return "game controls";
                 // The override is on but nothing is armed - no config value - so the game's
                 // own swing is what the disc leaves with, and the line says so rather than
@@ -1079,7 +1291,7 @@ namespace TechDiscInput
                     // outside UI mode does nothing; a hold is the deliberate throw.
                     Track(kb.f9Key, ref _held9,
                         () => { if (_uiMode) StepUi(); else Log.LogInfo("F9 tap ignored - hold F9 >= 0.6 s to throw"); },
-                        () => { if (player != null) Fire(); else Log.LogInfo("F9 held: no PlayerBehaviour in the scene, nothing to throw"); });
+                        () => { if (player != null) FireScripted(); else Log.LogInfo("F9 held: no PlayerBehaviour in the scene, nothing to throw"); });
 
                     Track(kb.f10Key, ref _held10,
                         () =>
@@ -1108,7 +1320,8 @@ namespace TechDiscInput
                         () => ToggleUiMode(),
                         () => ToggleDebugUI());
 
-                    if (kb.f9Key.isPressed && (kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed) && player != null) Fire();
+                    if (kb.f9Key.isPressed && (kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed) && player != null)
+                        FireScripted();
 
                     // The side step. One press, one step: these are edge-detected rather than
                     // read as held, which is the whole point of the control - a Tech Disc throw
@@ -1124,6 +1337,10 @@ namespace TechDiscInput
                 // to, for the box and the log. They are read on the game's own mouse-look frame
                 // too, in AimKeys.MouseLookPostfix.
                 AimKeys.Tick(player, Time.deltaTime);
+                // The measurement harness's own frame: the restart that takes the player back to
+                // the tee after a throw, and the watchdog for a throw the game is waiting on.
+                // Off by default, and it does nothing at all unless its two keys say otherwise.
+                HoleHarness.Tick();
                 // The stance the armed throw wants. This is where a switch that had to wait for
                 // the player to be ready to throw happens, before any swing of this frame - the
                 // person's own or the one a Tech Disc throw asked for.
@@ -1335,6 +1552,19 @@ namespace TechDiscInput
                 }
                 v.ToggleDebugUI();
                 Log.LogInfo("debug UI toggled");
+            }
+
+            /// <summary>
+            /// The throw a throw key asks for. When Debug.ThrowScriptFile names a file, the
+            /// throw's numbers come from the next row of it and that row is armed before the
+            /// disc leaves; a `sim` row releases the disc itself once its flight path is on hand,
+            /// and a `game` row - or no file at all, which is normal play - swings here exactly
+            /// as it always did.
+            /// </summary>
+            private void FireScripted()
+            {
+                if (ThrowScript.TryPrepareAndRelease()) return;
+                Fire();
             }
 
             /// <summary>

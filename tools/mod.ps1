@@ -180,8 +180,24 @@ function Plugin-Config-Notes {
     if ($t -match '(?ms)\[Launch\].*?^\s*SpeedScale\s*=\s*([^\r\n]+)') {
         if ($Matches[1].Trim() -notmatch '^1(\.0+)?$') { $notes += "Launch.SpeedScale is $($Matches[1].Trim())" }
     }
+    if ($t -match '(?ms)\[Launch\].*?^\s*AimOffsetDeg\s*=\s*([^\r\n]+)') {
+        if ($Matches[1].Trim() -notmatch '^0(\.0+)?$') { $notes += "Launch.AimOffsetDeg is $($Matches[1].Trim()): the release direction is turned sideways, which a measurement run does to get off a tree" }
+    }
     if ($t -match '(?ms)\[Debug\].*?^\s*EnableUIDriver\s*=\s*(\w+)') {
         if ($Matches[1] -eq 'true') { $notes += "Debug.EnableUIDriver is ON (F12 drives the game's menus: a harness feature)" }
+    }
+    # The measurement harness: wind off, rows armed from a file, flights written to a CSV, one
+    # disc pinned. Each is a harness switch and off by default, so only the on case is a line.
+    foreach ($k in @('NoWind', 'RecordFlight', 'FixDisc')) {
+        if ($t -match ("(?ms)\[Debug\].*?^\s*" + $k + '\s*=\s*(\w+)')) {
+            if ($Matches[1] -eq 'true') { $notes += "Debug.$k is ON (measurement harness: a throw is not the game's own)" }
+        }
+    }
+    foreach ($k in @('ThrowScriptFile', 'FlightLogFile')) {
+        if ($t -match ("(?ms)\[Debug\].*?^\s*" + $k + '\s*=\s*([^\r\n]+)')) {
+            $v = $Matches[1].Trim()
+            if ($v) { $notes += "Debug.$k is $v - a measurement run is armed, and tools\mod.cmd play-normal clears it" }
+        }
     }
     # The lefty harness. LeftyProbe only ever logs; LeftyMode moves the player's own throwing
     # hand, which is a settings-screen toggle kept in Unity's PlayerPrefs (HKCU\Software\Spinoff
