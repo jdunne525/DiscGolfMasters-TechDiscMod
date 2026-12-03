@@ -102,6 +102,9 @@ namespace TechDiscPanelCheck
             TheLaunchAngleVector();
             TheAimSignAddsRatherThanSubtracts();
             TheArrowKeysTurnIsSaidInAngles();
+            TheFlightRequestBody();
+            TheFlightPathReadsBack();
+            TheFlightFrameAndTheSpin();
 
             // --print: the block a complete throw produces, for reading against a
             // screenshot of the panel without running the game.
@@ -1176,6 +1179,287 @@ namespace TechDiscPanelCheck
         /// game's convention, not enough to pass a wrong angle.</summary>
         private static bool Near(double a, double b, double tol = 1e-3) =>
             !double.IsNaN(a) && !double.IsNaN(b) && Math.Abs(a - b) <= tol;
+
+        // ---- the simulated flight (option C) ------------------------------------------------
+        //
+        // The one option that changes how a disc flies, so the three things it is made of are
+        // checked here rather than in a game run: the body the mod sends to POST /v2/flights,
+        // the path it gets back, and the frame the path is laid into. None of them need the
+        // game, the network or a play token, and all three are places a sign or a unit can be
+        // wrong quietly - a mirrored spin, a nose angle turned over twice, a drop outside the
+        // simulator's range, a path interpolated across a repeated timestamp.
+
+        /// <summary>A throw with everything a flight request takes: the measured release state,
+        /// the four flight numbers, a wobble, a signed spin and a launch angle.</summary>
+        private const string MeasuredThrow =
+            "{\"id\":\"1795136250\",\"throwTime\":1763000000000,\"speedMph\":58.3,\"spinRpm\":-1120.5," +
+            "\"hyzerAngle\":10,\"noseAngle\":4,\"launchAngle\":7,\"wobble\":2.2,\"upsideDown\":false," +
+            "\"primaryType\":\"RHBH\",\"flightNumbers\":{\"speed\":9,\"glide\":5,\"turn\":-1,\"weight\":175}," +
+            "\"releaseState\":{\"releaseHyzerAngle\":10.5,\"releaseNoseAngle\":4.4,\"gamma\":-0.809," +
+            "\"wx\":-4.2,\"wy\":13.705}}";
+
+        private static void TheFlightRequestBody()
+        {
+            var t = ThrowRecord.FromJson(MeasuredThrow);
+            var body = FlightRequest.Build(t, 12.0, out var why);
+            Check("a measured throw asks the simulator for a flight", body != null);
+            CheckLine("and there is no reason it could not", why ?? "", "");
+
+            var j = MiniJson.ParseObject(body);
+            Check("the body is a JSON object the API can read", j != null);
+            Check("the speed goes as the API reported it", HasNumber(j, "speedMph", 58.3));
+            Check("the spin keeps the sign the API sent it, with none of the game's switches on it",
+                  HasNumber(j, "spinRpm", -1120.5));
+            Check("the launch angle goes under the API's own name", HasNumber(j, "launchAngle", 7));
+
+            var rs = MiniJson.Child(j, "releaseState");
+            Check("the measured release state is sent, all five of its parts",
+                  rs != null && HasNumber(rs, "releaseHyzerAngle", 10.5) && HasNumber(rs, "releaseNoseAngle", 4.4) &&
+                  HasNumber(rs, "gamma", -0.809) && HasNumber(rs, "wx", -4.2) && HasNumber(rs, "wy", 13.705));
+            Check("and the top-level angles are left out beside it, because the API ignores them there",
+                  !j.ContainsKey("hyzerAngle") && !j.ContainsKey("noseAngle") && !j.ContainsKey("wobble"));
+
+            var fn = MiniJson.Child(j, "flightNumbers");
+            Check("the disc the simulator flies is the throw's own four numbers",
+                  fn != null && HasNumber(fn, "speed", 9) && HasNumber(fn, "glide", 5) &&
+                  HasNumber(fn, "turn", -1) && HasNumber(fn, "weight", 175));
+            Check("the plane to fly to is inside the simulator's range", HasNumber(j, "maxVerticalDrop", 12));
+            Check("a throw that is not upside down says nothing about it", !j.ContainsKey("upsideDown"));
+
+            // The simulator's range, because the plane is asked for from the hole's own drop and
+            // a hole can hand it a number the API would refuse.
+            Check("a plane shallower than the simulator allows is raised to its floor",
+                  Near(FlightRequest.ClampDrop(0.1), 0.5));
+            Check("a deeper one than it allows is cut to its ceiling", Near(FlightRequest.ClampDrop(5000), 1000));
+            Check("a number the hole did not give is asked for as a plain 1.5 m", Near(FlightRequest.ClampDrop(double.NaN), 1.5));
+
+            // The cases that must not send a request at all, each said in the words a person
+            // reads in the log when the disc flew on the game's physics instead.
+            var putt = ThrowRecord.FromJson("{\"id\":\"7\",\"throwTime\":1,\"speedMph\":7.4,\"spinRpm\":-300," +
+                                            "\"flightNumbers\":{\"speed\":2,\"glide\":3,\"turn\":0,\"weight\":170}}");
+            Check("a below-10 mph attempt asks for no flight", FlightRequest.Build(putt, 12, out var whyPutt) == null);
+            Check("and the log says the endpoint's own reason", (whyPutt ?? "").Contains("10 mph"));
+
+            var noNumbers = ThrowRecord.FromJson("{\"id\":\"8\",\"throwTime\":1,\"speedMph\":55,\"spinRpm\":-1000," +
+                                                 "\"launchAngle\":8,\"releaseState\":{\"releaseHyzerAngle\":10,\"releaseNoseAngle\":3,\"gamma\":-0.8,\"wx\":-4,\"wy\":13}}");
+            Check("a throw with no flightNumbers asks for no flight", FlightRequest.Build(noNumbers, 12, out var whyNumbers) == null);
+            Check("and names them, since they are the disc the simulator would have flown",
+                  (whyNumbers ?? "").Contains("flightNumbers"));
+
+            var noSpin = ThrowRecord.FromJson("{\"id\":\"9\",\"throwTime\":1,\"speedMph\":55,\"launchAngle\":8," +
+                                              "\"flightNumbers\":{\"speed\":9,\"glide\":5,\"turn\":-1,\"weight\":175}}");
+            Check("a throw that reports no spin asks for no flight", FlightRequest.Build(noSpin, 12, out var w3) == null);
+            Check("and names the field it is missing", (w3 ?? "").Contains("spinRpm"));
+
+            // Without a measured release state the API takes the display metrics instead, and
+            // the wobble is the throw's own or a plain zero - never a value invented from the
+            // game's sign switches, which are for the game's fields and not for this model.
+            var display = ThrowRecord.FromJson("{\"id\":\"10\",\"throwTime\":1,\"speedMph\":55,\"spinRpm\":-1000," +
+                                               "\"hyzerAngle\":12,\"noseAngle\":3,\"launchAngle\":8," +
+                                               "\"flightNumbers\":{\"speed\":9,\"glide\":5,\"turn\":-1,\"weight\":175}}");
+            var displayBody = FlightRequest.Build(display, 12, out _);
+            var dj = MiniJson.ParseObject(displayBody);
+            Check("a throw with no measured release state sends its top-level angles instead",
+                  dj != null && HasNumber(dj, "hyzerAngle", 12) && HasNumber(dj, "noseAngle", 3) && HasNumber(dj, "wobble", 0));
+            Check("and no releaseState beside them", dj != null && MiniJson.Child(dj, "releaseState") == null);
+
+            var flipped = ThrowRecord.FromJson("{\"id\":\"11\",\"throwTime\":1,\"speedMph\":55,\"spinRpm\":972.1," +
+                                               "\"hyzerAngle\":13.8,\"noseAngle\":6.6,\"launchAngle\":9.2,\"wobble\":3.01,\"upsideDown\":true," +
+                                               "\"flightNumbers\":{\"speed\":12.5,\"glide\":6,\"turn\":-1.5,\"weight\":175}}");
+            var fj = MiniJson.ParseObject(FlightRequest.Build(flipped, 12, out _));
+            Check("a positive spin, as this account's own record reports it, is sent positive",
+                  HasNumber(fj, "spinRpm", 972.1));
+            Check("a nose-up angle is sent as the API reported it, not as the game's euler",
+                  HasNumber(fj, "noseAngle", 6.6));
+            Check("and an upside-down throw says so", MiniJson.Flag(fj, "upsideDown") == true);
+        }
+
+        private static void TheFlightPathReadsBack()
+        {
+            var json = "{\"t\":[0,0.5,1.0]," +
+                       "\"p\":[[0,0,0],[10,0,-1],[20,2,-3]]," +
+                       "\"v\":[[20,0,0],[20,1,-4],[18,2,-6]]," +
+                       "\"qw\":[1,0.9957,0.9877],\"qx\":[0,0.01,0.02],\"qy\":[0,0,0],\"qz\":[0,0.0923,0.1564]}";
+            var path = FlightPath.Parse(json, out var why);
+            Check("the documented arrays read back as a path", path != null);
+            CheckLine("with no reason given", why ?? "", "");
+            Check("three samples over one second", path != null && path.Count == 3 && Near(path.EndSec, 1.0, 1e-9));
+            Check("the path's lowest point is its own, for the log line",
+                  path != null && Near(path.LowestZ, -3, 1e-9));
+            Check("and its carry is measured along the throw's line, not through the air",
+                  path != null && Near(path.CarryM, 20, 1e-9));
+
+            // The timestamps are not a uniform step, so playback reads them rather than
+            // assuming one: a quarter of the way to the second sample is a quarter of the way
+            // between the first two positions.
+            path.SampleAt(0.25, out var x, out var y, out var z, out var vx, out var vy, out var vz,
+                          out var qw, out var qx, out var qy, out var qz);
+            Check("a quarter of the way through is a quarter of the way along",
+                  Near(x, 5) && Near(y, 0) && Near(z, -0.5));
+            Check("with the velocity between the samples too", Near(vx, 20) && Near(vy, 0.5) && Near(vz, -2));
+            Check("and the attitude between the samples is unit length and between them",
+                  Near(qw * qw + qx * qx + qy * qy + qz * qz, 1, 1e-6) && qx > 0 && qz > 0 &&
+                  Near(qz / qx, 0.0923 / 0.01, 1e-3));
+
+            path.SampleAt(9.0, out var lx, out var ly, out var lz, out _, out _, out _, out _, out _, out _, out _);
+            Check("a clock past the end sits on the last sample rather than running on",
+                  Near(lx, 20) && Near(ly, 2) && Near(lz, -3));
+            path.SampleAt(-2.0, out var fx, out var fy, out var fz, out _, out _, out _, out _, out _, out _, out _);
+            Check("and a clock before the start sits on the first", Near(fx, 0) && Near(fz, 0));
+
+            // The mph the game's Throw record wants. Its own UpdateThrowData converts m/s by
+            // this factor, so a disc on a simulated path reports a speed the panel can show.
+            Check("the speed is said in the mph the game records", Near(path.SpeedMphAt(0.0), 20 * 2.23694, 1e-3));
+
+            // A streamed body repeats the sample on the boundary of every chunk, and the whole
+            // response can repeat its last one. Two samples at one time make the interpolation
+            // stutter, so the repeat is dropped.
+            var doubled = FlightPath.Parse("{\"t\":[0,0.5,0.5,1],\"p\":[[0,0,0],[10,0,-1],[10,0,-1],[20,2,-3]]}", out _);
+            Check("a repeated timestamp is dropped rather than played twice", doubled != null && doubled.Count == 3);
+
+            var nested = FlightPath.Parse("{\"flight\":{\"t\":[0,1],\"p\":[[0,0,0],[10,0,0]]}}", out _);
+            Check("a path one level down in the response is found", nested != null && nested.Count == 2);
+
+            var objects = FlightPath.Parse("{\"t\":[0,1],\"p\":[{\"x\":0,\"y\":0,\"z\":0},{\"x\":10,\"y\":0,\"z\":0}]," +
+                                           "\"q\":[{\"w\":1,\"x\":0,\"y\":0,\"z\":0},{\"w\":0.9239,\"x\":0,\"y\":0,\"z\":0.3827}]}", out _);
+            Check("positions and quaternions given as objects read back too", objects != null && objects.Qw != null);
+            Check("and the quaternion is normalized rather than taken as sent",
+                  objects != null && Near(objects.Qw[1] * objects.Qw[1] + objects.Qz[1] * objects.Qz[1], 1, 1e-6));
+
+            var longNumbers = FlightPath.Parse("{\"t\":[0,1],\"p\":[[0,0,0],[10,0,0]],\"qw\":[2,2],\"qx\":[0,0],\"qy\":[0,0],\"qz\":[0,0]}", out _);
+            Check("a quaternion that is not unit length is normalized before it is used",
+                  longNumbers != null && Near(longNumbers.Qw[0], 1, 1e-9));
+
+            var opposite = FlightPath.Parse("{\"t\":[0,1],\"p\":[[0,0,0],[0,0,0]],\"qw\":[1,-1],\"qx\":[0,0],\"qy\":[0,0],\"qz\":[0,0]}", out _);
+            opposite.SampleAt(0.5, out _, out _, out _, out _, out _, out _, out var mw, out var mx, out var my, out var mz);
+            Check("a quaternion and its negative are the same turn, so half way between them is still no turn",
+                  Near(mw, 1, 1e-6) && Near(mx, 0) && Near(my, 0) && Near(mz, 0));
+
+            var noQuats = FlightPath.Parse("{\"t\":[0,1],\"p\":[[0,0,0],[10,0,0]]}", out _);
+            Check("a path with no quaternions says so rather than inventing an attitude",
+                  noQuats != null && noQuats.Qw == null);
+            noQuats.SampleAt(0.5, out _, out _, out _, out _, out _, out _, out var iw, out var ix, out var iy, out var iz);
+            Check("and the attitude it hands over is the one that changes nothing",
+                  Near(iw, 1) && Near(ix, 0) && Near(iy, 0) && Near(iz, 0));
+
+            // The shapes that are not a path, each with the reason the log will print.
+            Check("a response with no sample times is not a path",
+                  FlightPath.Parse("{\"p\":[[0,0,0]]}", out var whyT) == null && (whyT ?? "").Contains("t"));
+            Check("a response with no positions is not a path",
+                  FlightPath.Parse("{\"t\":[0,1]}", out var whyP) == null && (whyP ?? "").Contains("p"));
+            Check("one sample is not a path either", FlightPath.Parse("{\"t\":[0],\"p\":[[0,0,0]]}", out _) == null);
+            Check("text that is not JSON is not a path", FlightPath.Parse("<html>nope</html>", out var whyBad) == null);
+            Check("and the reason is the words a person reads", (whyBad ?? "").Contains("JSON"));
+            // The shape tools\techdisc-stub.py answers with, so the stand-in and the reader of
+            // it cannot drift apart: times that are not a uniform step, quaternion parts given
+            // to 6 decimals so they are not exactly unit length, and a sign flip where the spin
+            // crosses half a turn. Playback takes all three.
+            var stub = "{\"t\":[0,0.05,0.112]," +
+                       "\"p\":[[0,0,0],[1.207,0,0.188],[2.694,0,0.383]]," +
+                       "\"v\":[[24.214,0,4.27],[24.134,0,3.765],[24.035,0,3.142]]," +
+                       "\"qw\":[0.993916,-0.85877,0.903984],\"qx\":[0.104465,-0.074409,0.083972]," +
+                       "\"qy\":[0.034708,-0.083031,0.075984],\"qz\":[0.003648,-0.500083,0.412296]}";
+            var sp = FlightPath.Parse(stub, out var whyStub);
+            Check("the stand-in's own shape reads back as a path", sp != null);
+            CheckLine("with no reason given", whyStub ?? "", "");
+            Check("and the speed it carries is the whole velocity, said in mph as the game records it",
+                  sp != null && Near(sp.SpeedMphAt(0.0), Math.Sqrt(24.214 * 24.214 + 4.27 * 4.27) * 2.23694, 1e-3));
+            sp.SampleAt(0.025, out _, out _, out _, out _, out _, out _, out var sw, out var sx, out var sy, out var sz);
+            Check("half way between a quaternion and its negative is still an attitude between them",
+                  Near(sw * sw + sx * sx + sy * sy + sz * sz, 1, 1e-6) && sz > 0.2 && sz < 0.32);
+        }
+
+        private static void TheFlightFrameAndTheSpin()
+        {
+            // The simulation flies along its own north; the mod points that north at the aim the
+            // player is holding. Unity's world has its +Z along that aim, its +Y up, and - this
+            // is the part that mirrors a throw if it is got wrong - its +X to the thrower's
+            // RIGHT, so the simulation's west is the thrower's left and lands on -X.
+            var north = new FlightAxes(0, 0, 1);
+            Check("the frame is three unit axes at right angles to each other",
+                  Near(north.Ax * north.Ax + north.Ay * north.Ay + north.Az * north.Az, 1, 1e-9) &&
+                  Near(north.Bx * north.Bx + north.By * north.By + north.Bz * north.Bz, 1, 1e-9) &&
+                  Near(north.Cx * north.Cx + north.Cy * north.Cy + north.Cz * north.Cz, 1, 1e-9) &&
+                  Near(north.Ax * north.Bx + north.Ay * north.By + north.Az * north.Bz, 0, 1e-9) &&
+                  Near(north.Ax * north.Cx + north.Ay * north.Cy + north.Az * north.Cz, 0, 1e-9) &&
+                  Near(north.Bx * north.Cx + north.By * north.Cy + north.Bz * north.Cz, 0, 1e-9));
+            north.Map(10, 0, 0, out var ax, out var ay, out var az);
+            Check("the simulation's north runs along the aim the player is holding",
+                  Near(ax, 0) && Near(ay, 0) && Near(az, 10));
+            north.Map(0, 5, 0, out var bx, out var by, out var bz);
+            Check("the simulation's west is the thrower's left, which is Unity's -X",
+                  Near(bx, -5) && Near(by, 0) && Near(bz, 0));
+            north.Map(0, 0, 3, out var cx, out var cy, out var cz);
+            Check("and its up is Unity's up", Near(cx, 0) && Near(cy, 3) && Near(cz, 0));
+
+            var east = new FlightAxes(1, 0, 0);
+            east.Map(0, 5, 0, out var ex, out var ey, out var ez);
+            Check("turned to face east, the same west component is the thrower's left again",
+                  Near(ex, 0) && Near(ey, 0) && Near(ez, 5));
+
+            // An aim held up at the crosshairs is not a tilted frame: the simulation's launch
+            // angle is inside the path, so the frame's north stays horizontal and its up stays
+            // the world's up.
+            var tilted = new FlightAxes(0, 0.5, 0.866);
+            tilted.Map(0, 0, 4, out var tx, out var ty, out var tz);
+            Check("a tilted aim still leaves the path's up the world's up",
+                  Near(tx, 0) && Near(ty, 4) && Near(tz, 0));
+            tilted.Map(10, 0, 0, out var ux, out var uy, out var uz);
+            Check("and its north the horizontal aim, not the tilted vector",
+                  Near(ux, 0) && Near(uy, 0) && Near(uz, 10, 1e-6));
+
+            // An aim the game could not read is not a frame built on nothing.
+            var none = new FlightAxes(0, 1, 0);
+            none.Map(10, 0, 0, out var nx, out var ny, out var nz);
+            Check("an aim with no horizontal part still gives a frame", Near(nx, 0) && Near(ny, 0) && Near(nz, 10));
+
+            // The spin, which is the thing a mirrored frame would get wrong silently: a right
+            // hand backhand disc spins clockwise seen from above, which the API reports as a
+            // NEGATIVE turn about its +up, and which this build's own ThrowAngles rule
+            // (SpinDirection(false, false) = +1) and Unity's left-handed +Y together say is a
+            // POSITIVE turn about Unity's up. So the mapped turn has to come out positive.
+            var spin = -30.0 * Math.PI / 180.0;
+            var q = new[] { Math.Cos(spin / 2), 0.0, 0.0, Math.Sin(spin / 2) };
+            var ok = FlightRotation.ToUnity(north, q[0], q[1], q[2], q[3], 1, 0, 0, 0,
+                                            out var sx, out var sy, out var sz, out var sdeg);
+            // The same turn said about the world's up, whichever way the axis came out.
+            var aboutUp = sy < 0 ? -sdeg : sdeg;
+            Check("a right-hand backhand spin is a turn about the world's up",
+                  ok && Near(sx, 0) && Near(sz, 0) && Near(Math.Abs(sy), 1, 1e-6));
+            Check("and the game's way round: positive about Unity's +Y, which is clockwise from above",
+                  ok && aboutUp > 0 && Near(aboutUp, 30, 1e-6));
+
+            // A lean about the throw's line keeps its own axis: the simulation's turn about its
+            // north is a turn about the aim in the game's world.
+            var lean = 12.0 * Math.PI / 180.0;
+            var lq = new[] { Math.Cos(lean / 2), Math.Sin(lean / 2), 0.0, 0.0 };
+            var ok2 = FlightRotation.ToUnity(north, lq[0], lq[1], lq[2], lq[3], 1, 0, 0, 0,
+                                             out var lx2, out var ly2, out var lz2, out var ldeg);
+            Check("a lean about the throw's line is a lean about the aim", ok2 && Near(lx2, 0) && Near(ly2, 0) && Near(lz2, 1));
+            Check("with the same size of lean, only the game's sign on it", Near(Math.Abs(ldeg), 12, 1e-6));
+
+            Check("no change of attitude is no turn at all",
+                  !FlightRotation.Delta(1, 0, 0, 0, 1, 0, 0, 0, out _, out _, out _, out _));
+            Check("and a turn the same size the other way round is the same axis flipped",
+                  FlightRotation.Delta(Math.Cos(spin / 2), 0, 0, Math.Sin(spin / 2), 1, 0, 0, 0,
+                                       out var dx, out var dy, out var dz, out var ddeg) &&
+                  Near(dx, 0) && Near(dy, 0) && Near(Math.Abs(dz), 1, 1e-6) && Near(ddeg, 30, 1e-6));
+
+            // A disc spinning fast can be past half a turn between two samples, and a
+            // quaternion carries a rotation rather than a count of turns: 200 degrees about
+            // this axis is the same pose as -160 about it, and the short one is what a frame's
+            // spin means. Without this the RPM the game reads for its audio would be the
+            // complement of the turn.
+            var over = 200.0 * Math.PI / 180.0;
+            Check("a turn past half a circle is said the short way round",
+                  FlightRotation.Delta(Math.Cos(over / 2), 0, 0, Math.Sin(over / 2), 1, 0, 0, 0,
+                                       out var ox2, out var oy2, out var oz2, out var odeg) &&
+                  Near(Math.Abs(ox2), 0) && Near(Math.Abs(oy2), 0) && Near(Math.Abs(oz2), 1, 1e-6) &&
+                  Near(odeg, -160, 1e-6));
+        }
+
+        private static bool HasNumber(Dictionary<string, object> o, string key, double want) =>
+            MiniJson.TryDouble(o, key, out var v) && Near(v, want, 1e-6);
 
         // ---- harness --------------------------------------------------------------------
 

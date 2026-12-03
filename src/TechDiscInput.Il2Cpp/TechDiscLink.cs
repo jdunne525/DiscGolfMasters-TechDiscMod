@@ -58,6 +58,20 @@ namespace TechDiscInput
         /// added to the player's aim or replaces it.
         internal static ConfigEntry<string> LaunchMode;
 
+        /// <summary>The link in the game, so a flight request can use the token it read. Set in
+        /// this component's constructor, which is the one message Il2CppInterop is certain to
+        /// run for an injected type.</summary>
+        internal static TechDiscLink Instance;
+
+        /// <summary>The token the link is reading, or empty. Never logged: the token is not a
+        /// config key and never appears in a line (TechDiscTokenStore is the only reader).</summary>
+        internal static string TokenValue => Instance == null || string.IsNullOrEmpty(Instance._token) ? "" : Instance._token;
+
+        /// <summary>The throw this link last armed, by id. It is what the simulated flight on
+        /// hand is matched against: a path belongs to the throw it was asked for, and a disc
+        /// thrown while a different throw is armed must not fly it.</summary>
+        internal static string ArmedThrowId;
+
         /// <summary>
         /// What the HUD says about the link, in one short line: what it is doing and where.
         /// The detail behind each of these states - the code, the cursor, the clock skew - is
@@ -94,7 +108,7 @@ namespace TechDiscInput
 
         private static ManualLogSource Log => TechDiscInputPlugin.Log;
 
-        public TechDiscLink(IntPtr ptr) : base(ptr) { }
+        public TechDiscLink(IntPtr ptr) : base(ptr) { Instance = this; }
 
         private void Update()
         {
@@ -145,8 +159,7 @@ namespace TechDiscInput
                 return;
             }
 
-            var url = (BaseUrl == null || string.IsNullOrWhiteSpace(BaseUrl.Value)
-                ? "https://api.techdisc.com" : BaseUrl.Value.TrimEnd('/')) + path;
+            var url = BaseUrlSafe() + path;
             try
             {
                 _req = UnityWebRequest.Get(url);
@@ -353,6 +366,14 @@ namespace TechDiscInput
                 return;
             }
 
+            // The throw this link arms, remembered for the one thing that needs the id rather
+            // than the numbers: the simulated flight asked for below is matched to a disc by it.
+            ArmedThrowId = t.Id;
+            // Option C, when it is on: ask the simulator for this throw's path now, while the
+            // numbers are all in hand. With the option off this returns before it touches the
+            // network, and the throw goes on being flown by the game exactly as it is today.
+            SimulatedFlight.RequestFlight(t, t.Id);
+
             if (ApplyThrowToLaunch != null && ApplyThrowToLaunch.Value) ApplyToLaunch(t);
             else TechDiscThrowState.MarkNotWritten(TechDiscThrowState.NotWrittenSwitch);
             _status = $"throw detected ({Host()})";
@@ -377,8 +398,11 @@ namespace TechDiscInput
                 ThrowStyle.WantArm(TechDiscThrowState.Forehand, t.Id ?? "?", TechDiscThrowState.ThrowType);
             }
             // The shipping path: a throw you made with your Tech Disc while playing releases
-            // the disc in the game.
-            if (AutoThrow != null && AutoThrow.Value)
+            // the disc in the game. With the simulated flight on, that release waits for the
+            // path the throw asked for (up to TechDisc.FlightWaitSec) so the disc flies the
+            // path rather than leaving a frame before it arrives; with the option off, nothing
+            // here is different from any other session.
+            if (AutoThrow != null && AutoThrow.Value && !SimulatedFlight.HoldsRelease(t.Id ?? "?"))
                 TechDiscInputPlugin.ScriptedThrow.ReleaseForTechDiscThrow(t.Id ?? "?");
             Send(Phase.Wait, "/v2/throws/latest/wait?" + _cursor);
         }
@@ -492,7 +516,10 @@ namespace TechDiscInput
             _resumeAt = Time.unscaledTime + seconds;
         }
 
-        private string BaseUrlSafe()
+        /// <summary>The API address the config names, with its trailing slash cut. Static and
+        /// internal because the simulated flight posts to it too, and a request that went to a
+        /// different address than the link's own would be a second server nobody configured.</summary>
+        internal static string BaseUrlSafe()
         {
             return BaseUrl == null || string.IsNullOrWhiteSpace(BaseUrl.Value)
                 ? "https://api.techdisc.com" : BaseUrl.Value.TrimEnd('/');

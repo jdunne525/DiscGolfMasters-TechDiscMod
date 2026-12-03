@@ -81,7 +81,7 @@ namespace TechDiscModGui
         private TextBox _keyBox;
         private TextBox _logBox;
         private CheckBox _chkShowKey;
-        private CheckBox _chkAutoThrow, _chkHud, _chkInvertNose;
+        private CheckBox _chkAutoThrow, _chkHud, _chkInvertNose, _chkSimulatedFlight;
 
         public MainForm()
         {
@@ -514,6 +514,13 @@ namespace TechDiscModGui
                 Margin = new Padding(0, 4, 20, 4),
             };
             _chkInvertNose.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "InvertNose", _chkInvertNose.Checked); };
+            _chkSimulatedFlight = new CheckBox
+            {
+                AutoSize = true,
+                Text = "Fly the disc on a Tech Disc simulated flight path (TechDisc.SimulatedFlight)",
+                Margin = new Padding(0, 4, 20, 4),
+            };
+            _chkSimulatedFlight.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "SimulatedFlight", _chkSimulatedFlight.Checked); };
 
             var checks = WrapAt(new FlowLayoutPanel
             {
@@ -526,6 +533,7 @@ namespace TechDiscModGui
             checks.Controls.Add(_chkAutoThrow);
             checks.Controls.Add(_chkHud);
             checks.Controls.Add(_chkInvertNose);
+            checks.Controls.Add(_chkSimulatedFlight);
             Span(t, checks);
 
             var note = Note(
@@ -536,6 +544,15 @@ namespace TechDiscModGui
                 "the game's nose field tilts the nose DOWN for a positive value: written as it came, " +
                 "a nose-up throw pitched into its own climb and the flight fell short of what the " +
                 "throw measured. " +
+                "The flight box is off by default, which is how the mod has always flown: the game's " +
+                "own physics engine flies every disc, this hole's wind and all. On, a Tech Disc throw " +
+                "holds at release while the Tech Disc servers simulate it and then flies that computed " +
+                "path - and that simulation has NO WIND in it, because the flight request carries no " +
+                "wind at all, so a breeze on the hole is simply not in the flight. Its ground is a flat " +
+                "plane below the release rather than this hole's terrain, so the disc goes back to the " +
+                "game at the first touch of the real ground, or when the path runs out, with the game's " +
+                "physics back on it. Nothing else changes: the game keeps the lie, the score, the " +
+                "camera and every throw that did not come from the Tech Disc. " +
                 "These boxes write the plugin's config file; a running game rewrites that file when " +
                 "it exits, so change them while the game is closed.");
             Span(t, note);
@@ -717,6 +734,7 @@ namespace TechDiscModGui
                 _chkAutoThrow.Checked = st.AutoThrow;
                 _chkHud.Checked = st.ShowStatusHud;
                 _chkInvertNose.Checked = st.InvertNose;
+                _chkSimulatedFlight.Checked = st.SimulatedFlight;
 
                 _lKeyState.Text = st.TokenPresent
                     ? $"{st.TokenDescribe} from {st.TokenSource}" +
@@ -876,7 +894,7 @@ namespace TechDiscModGui
         private void Revert(ModState st)
         {
             _suppress = true;
-            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; }
+            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; _chkSimulatedFlight.Checked = st.SimulatedFlight; }
             _suppress = false;
         }
 

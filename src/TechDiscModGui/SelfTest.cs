@@ -53,6 +53,7 @@ namespace TechDiscModGui
                 TokenNeverDescribed();
                 SettingsRoundTrip(scratch);
                 StateReportIsSafe();
+                FlightOptionState();
                 BannerWithoutGame();
                 BannerWithLeftoverLoader();
                 SmallWindowWidths();
@@ -576,6 +577,32 @@ namespace TechDiscModGui
             var token = TechDiscTokenStore.ReadToken(st.TokenPath, out _);
             Check("the report never carries the token", token.Length == 0 || !report.Contains(token));
             Check("the banner is never empty", !string.IsNullOrEmpty(st.Banner()));
+        }
+
+        /// <summary>
+        /// The flight option as the panel sees it. It is the one key of the plugin's whose default
+        /// is false - off is the game's own physics engine - so an absent config and a config that
+        /// only mentions the key in the plugin's own comment must both read as off, and the report
+        /// must say the thing a flight looks wrong for: that the simulation has no wind.
+        /// </summary>
+        private static void FlightOptionState()
+        {
+            var on = "[TechDisc]\n# Setting type: Boolean\n# Default value: false\nSimulatedFlight = true\n";
+            var off = "[TechDisc]\n# Setting type: Boolean\n# Default value: false\nSimulatedFlight = false\n";
+            var described = "[TechDisc]\n# Fly the disc on a flight path the TechDisc simulation computed.\n# Default value: false\nBaseUrl = https://api.techdisc.com\n";
+            Check("the flight box reads an on", IniFile.Read(on, "TechDisc", "SimulatedFlight") == "true");
+            Check("and an off", IniFile.Read(off, "TechDisc", "SimulatedFlight") == "false");
+            Check("and nothing when only the description mentions it", IniFile.Read(described, "TechDisc", "SimulatedFlight") == null);
+            Check("written on it stays in its section", IniFile.Read(IniFile.Set(described, "TechDisc", "SimulatedFlight", "true"), "TechDisc", "SimulatedFlight") == "true");
+            Check("and the section's other key survives the write", IniFile.Read(IniFile.Set(described, "TechDisc", "SimulatedFlight", "true"), "TechDisc", "BaseUrl") == "https://api.techdisc.com");
+
+            var flies = new ModState { SimulatedFlight = true }.Report();
+            Check("the report says the flight is simulated", flies.Contains("simulated path"));
+            Check("and that there is no wind in it", flies.Contains("NO WIND") && flies.Contains("the request carries none"));
+            Check("and where the disc goes back to the game", flies.Contains("at the real ground"));
+            var gameFlies = new ModState { SimulatedFlight = false }.Report();
+            Check("the report says the game's own engine flies it", gameFlies.Contains("the game's own physics engine") && gameFlies.Contains("wind included"));
+            Check("and names the key", gameFlies.Contains("TechDisc.SimulatedFlight = false"));
         }
 
         private static void BannerWithoutGame()

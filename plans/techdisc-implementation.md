@@ -21,7 +21,7 @@ hold are still written down in one place.
 |---|---|
 | `plans/techdisc-input-feasibility.md` | The findings: Steam/store evidence, engine + scripting backend, the throw input pipeline, three mod routes, risks, staged plan |
 | `plans/techdisc-api-v2.md` | The TechDisc V2 API as it is published: the four release numbers, the server-time cursor rules that say a throw is new, low-speed attempts, rate limits, and where the play token is kept |
-| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the box on the left edge that says what the link is doing, lists that throw's numbers at 20 px — the launch angle with the aim it is added to — and puts `arrows aim  z left  x right  backspace = the lie` under them, and `AngleLines`, the dash at the crosshairs that marks 0 degrees and the dash at the angle the disc leaves at, both only while a shot is being lined up, and `SideStep`, the tap-based side step: `Z`/`X` walk you one step left or right of the aim and leave you there to throw from, and `AimKeys`, the arrow keys that steer that aim the way the mouse does - `Up`/`Down` raise or lower the launch angle, `Left`/`Right` turn it sideways, all of it through the game's own `InputHandler.onLeftStickInputChanged` so the game's rate, its +-30 degree cap and its tee-pad limit are the ones that apply, and `ThrowStyle` with `ArmStyleRule`, which moves the game's own forehand/backhand stance (`InputHandler.CurrentInputStyle`, switched with `InputHandler.SetInputStyle` - the game's `F` key call) when a Tech Disc throw was made with the arm the player is not lined up in |
+| `src/TechDiscInput.Il2Cpp/` | The plugin for the **shipped** game: BepInEx 6 / IL2CPP, Harmony patches, injected MonoBehaviour frame loop, UI driver that presses the game's own menu buttons, scripted throw, launch override, `AngleProjection` — the direction arithmetic the launch angle and the on-screen lines share — `TechDiscLink` — the API poller that puts a throw's numbers on the override — `TechDiscThrowState`, the throw the mod has registered and what it put on the disc, `StatusHud`, the box on the left edge that says what the link is doing, lists that throw's numbers at 20 px — the launch angle with the aim it is added to — and puts `arrows aim  z left  x right  backspace = the lie` under them, and `AngleLines`, the dash at the crosshairs that marks 0 degrees and the dash at the angle the disc leaves at, both only while a shot is being lined up, and `SideStep`, the tap-based side step: `Z`/`X` walk you one step left or right of the aim and leave you there to throw from, and `AimKeys`, the arrow keys that steer that aim the way the mouse does - `Up`/`Down` raise or lower the launch angle, `Left`/`Right` turn it sideways, all of it through the game's own `InputHandler.onLeftStickInputChanged` so the game's rate, its +-30 degree cap and its tee-pad limit are the ones that apply, and `ThrowStyle` with `ArmStyleRule`, which moves the game's own forehand/backhand stance (`InputHandler.CurrentInputStyle`, switched with `InputHandler.SetInputStyle` - the game's `F` key call) when a Tech Disc throw was made with the arm the player is not lined up in |, and `TechDiscFlight` with `SimulatedFlight` — option C's flight: the `POST /v2/flights` body and the path it returns, in the simulator's own frame with no Unity type in the file, and the injected component that asks for a throw's path and plays it onto the disc when `TechDisc.SimulatedFlight` is on |
 | `src/TechDiscReader/` | The same API at the command line: server time, discs, latest throw, a throw by id, and the documented new-throw wait loop. It compiles the plugin's `MiniJson.cs`, `ServerClock.cs`, `TechDiscTokenStore.cs` and `TechDiscPayload.cs`, so what it tests is what the game runs |
 | `tools/mod.ps1`, `tools/mod.cmd` | Put the mod in and say what is where: `install`, `uninstall`, `play-normal`, `status`. There is no on and no off, so `enable` and `disable` are accepted only to say so - `enable` installs, `disable` points at `uninstall` and `play-normal`. There is no throw-source action either: the Tech Disc throws whenever the plugin loads. `mod.cmd` is the double-clickable wrapper that gets past PowerShell's script-execution policy |
 | `src/TechDiscModGui/`, `tools/mod-gui.cmd` | The same things in a window instead of a prompt: one `Install` button, `Uninstall`, `Rebuild plugin`, `Refresh`, starting the game, what the mod does in game, the API key, the log. The readme calls it "The control panel". It runs the repo's `tools\*.ps1` rather than re-implementing them, and it reads and writes the play token through `TechDiscTokenStore` - the plugin's own file, compiled in here as `src/TechDiscReader` compiles it |
@@ -33,8 +33,8 @@ hold are still written down in one place.
 | `tools/build-installer.ps1`, `tools/build-installer.cmd` | Stage the payload (loader, BepInEx, dotnet, plugin, config with the launch override off, panel publish, tools), refuse to compile when a staged file is missing, read the version from the plugin project and compile the setup program with ISCC |
 | `tools/techdisc-token.ps1`, `tools/techdisc-token.cmd` | Where the play token lives, when it expires, and how to change it (the token is never printed) |
 | `tools/reader.cmd` | The command-line reader without needing to type the `dotnet run` line |
-| `tools/techdisc-stub.py`, `tools/techdisc-reader-test.sh` | A local stand-in for the API's contract, and the checks that run the reader against it — the cursor rules, the low-speed rule, the skew rule, and the replay of a throw captured from the real API with `--raw-out`. `--forehand` says its injected drive as a sidearm throw and `--inject-second-after` sends a second throw with the other arm, which is how a game run measures the stance switch in both directions |
-| `src/TechDiscPanelCheck/`, `tools/panel-test.cmd` | The on-screen throw stats checked without the game: the mapping from a Tech Disc value to a game value, the lines the panel prints, and the forehand/backhand stance table the switch reads. Compiles the plugin's own files, as the reader and the control panel do |
+| `tools/techdisc-stub.py`, `tools/techdisc-reader-test.sh` | A local stand-in for the API's contract, and the checks that run the reader against it — the cursor rules, the low-speed rule, the skew rule, and the replay of a throw captured from the real API with `--raw-out`. `--forehand` says its injected drive as a sidearm throw and `--inject-second-after` sends a second throw with the other arm, which is how a game run measures the stance switch in both directions. It answers `POST /v2/flights` too — a flight path in the documented arrays, with the endpoint's two refusals — so `TechDisc.SimulatedFlight` can be run in the game with nothing real asked of it |
+| `src/TechDiscPanelCheck/`, `tools/panel-test.cmd` | The on-screen throw stats checked without the game: the mapping from a Tech Disc value to a game value, the lines the panel prints, and the forehand/backhand stance table the switch reads — and the flight request's body, the path read back from a response, and the frame map the simulated flight crosses. Compiles the plugin's own files, as the reader and the control panel do |
 | `_sandbox/` | Local scratch: copies of the installs + the deploy folders and logs (not in git) |
 
 ## Installed means loaded — there is no switch
@@ -1089,3 +1089,106 @@ Every timestamp the mod reports is Tech Disc's server clock: the cursor that arm
 new-throw wait comes from `GET /v2/time` and from a consumed throw's own `throwTime`, and
 this PC's clock is only ever printed as a drift figure — never used to decide whether a
 throw is new or recent.
+
+## The flight itself: the game's physics engine, or a TechDisc-simulated path
+
+`TechDisc.SimulatedFlight` is the mod's one switch that changes how a disc flies. It is
+[game-physics-vs-techdisc.md](game-physics-vs-techdisc.md)'s option C, and it is off by default
+- which is not only the default but the whole of normal play, because with it off nothing in
+`SimulatedFlight.cs` touches a disc and no flight request is sent. `tools\mod.cmd play-normal`
+writes it off in words, the panel's box under "What the mod does in game" sets it either way,
+and `tools\mod.cmd status` says which is on.
+
+| key | default | what it is for |
+|---|---|---|
+| `TechDisc.SimulatedFlight` | `false` | the game's own physics engine flies every disc; on, a Tech Disc throw flies the path `POST /v2/flights` returned for it |
+| `TechDisc.FlightMaxVerticalDropM` | `5` | how far below the release the simulator's flat ground plane is asked for, before the hole's own drop from player to basket is added. The plane is not where the disc lands, so it only has to be generous enough that the path does not stop in the air. The simulator's own range is 0.5 to 1000 m (`FlightRequest.ClampDrop`) |
+| `TechDisc.FlightWaitSec` | `4` | how long a Tech Disc throw's auto-release may wait for its path before the game is told to release anyway. Only read while the option is on |
+
+**Two files, split so the arithmetic can be checked without the game.**
+`TechDiscFlight.cs` holds the numbers and no Unity type at all: `FlightRequest.Build` (the body,
+with the refusals - a below-10 mph attempt, no `spinRpm`, no `launchAngle`, not all four
+`flightNumbers` inside the simulator's ranges), `FlightPath.Parse`/`SampleAt` (the `t`/`p`/`v`
+and quaternion arrays, non-uniform timestamps, repeated boundary samples dropped, quaternions
+normalized, shapes accepted rather than assumed), `FlightAxes` and `FlightRotation`. It is
+compiled by `src\TechDiscPanelCheck` and checked by `tools\panel-test.cmd`.
+`SimulatedFlight.cs` is an injected `MonoBehaviour` on its own `GameObject`: it asks the API
+when a throw is armed, plays the path onto the thrown disc in its own `Update`, and hands the
+disc back. `TechDiscLink` gained `Instance`/`TokenValue` (so the POST uses the token the link
+already read, and the same `BaseUrlSafe()` address) and `ArmedThrowId` (a path belongs to the
+throw it was asked for, and a disc thrown while a different throw is armed must not fly it).
+
+**The frame.** The simulation is right-handed NWU; Unity's world is left-handed with `+Z` at the
+aim, `+Y` up and `+X` at the thrower's right - so the simulation's **west** is the thrower's
+left, and pairing west with `+X` would mirror the disc's lean and its spin. Positions and axes
+go through the three unit vectors of `FlightAxes` (the aim's azimuth only: the launch angle is
+inside the path, so a tilted aim must not tilt the frame), and a rotation crosses the same map
+with its **angle negated**. `FlightRotation` states it as an axis and an angle rather than a
+quaternion product so a check can name it, and the check is the game's own spin rule:
+`ThrowAngles.SpinDirection(false, false)` is `+1` for a right-hand backhand disc, which spins
+clockwise seen from above, which in Unity is a **positive** turn about `+Y` - the panel check
+asserts the mapped turn comes out exactly that way. The attitude is applied as a delta from the
+path's first sample onto the pose the game gave the disc at the release, because nobody has
+published how the simulator's local disc axes line up with the game's and a difference would
+otherwise read as a disc lying on its side. `Delta` also says the turn the short way round, so a
+frame past half a spin does not report the complement of the turn to the game's RPM readout.
+
+**What is switched off, and what is not.** One Harmony prefix on
+`Dgm.DiscFlightBehaviour.FixedUpdate` returns `false` while the simulation drives that disc, and
+that method is the whole aero step on this build: `DragForce`, `LiftForce`, `PitchingMoment`,
+`AngularDragForce`, `WindPushForce`, the two dampings and `UpdateThrowData`. `Throw.currentSpeed`
+and `Throw.currentRPM` are what `UpdateThrowData` kept fresh, so they are written from the path
+in the same units and formulas the game's own lines use (`* 2.23694`, `y * 30/π`).
+`DiscBehaviour.FixedUpdate` - `GroundAction`, `CollisionChecker`, the throw's end rules,
+`Throw.FlightUpdate` for replay - is untouched, which is what lets the handback happen at the
+game's own `IsGrounded`. Gravity and the two dampings are set by hand while driving (the patched
+step is what zeroes them) and gravity goes back on at the handback. The disc is driven **by
+velocity**, which is the plan's rule, because a velocity-driven body still collides - chains,
+basket, trees, the ground solver; if the aerodynamics patch did not fire, which this build is
+known for on a MonoBehaviour's own `Update`/`FixedUpdate`, the pose is set instead so the disc
+visibly flies the path, and the handback line says which mode ran by counting the steps the
+patch skipped.
+
+**Measured on the shipped build, Canon Park 1, against `tools\techdisc-stub.py`, option on.**
+The patch does fire on `DiscFlightBehaviour.FixedUpdate` (unlike the `PlayerInput.Update` case
+in [techdisc-lefty-throws.md](techdisc-lefty-throws.md)'s side effect 2):
+
+```
+FLIGHT PHYSICS: TECHDISC SIMULATION - ... (TechDisc.SimulatedFlight)
+simulated flight (TechDisc.SimulatedFlight): ON - ... in still air (the flight request carries no wind), ...
+Harmony patches applied: 9
+simulated flight: asking for throw 1796285827 (58.3 mph, spin -1120, launch 7, disc 9/5/-1/175, drop 5 m)
+simulated flight: throw 1796285827's release waits for its path, up to 6 s (TechDisc.FlightWaitSec); ...
+simulated flight: throw 1796285827 has a path: 29 samples over 1.41 s, ending 34.8 m along the line and -5.6 m below the release
+simulated flight: releasing throw 1796285827 (its path is on hand)
+simulated flight: throw 1796285827 drives the disc (29 samples over 1.41 s, ...; no wind in it, and its flat ground sits below the hole's)
+launch: mph=58.3 rpm=1120.0 hyzer=10.0 nose=-4.0 oatTorque=0.00 elev=7.4 ... flight=simulated path (throw 1796285827, 29 samples, 1.41 s) start=(592.4, 41.5, 659.9)
+simulated flight: handed back after 1.42 s, 34.8 m along the throw's line (the simulated path ran out); the game's aerodynamics were skipped for 142 steps
+throw landed: distance=32.1 m (105.4 ft) basket=False putt=False penalized=True duration=4.8s disc=Captain source=techdisc throw 1796285827
+drift: 38.2 ft right of the aim line, 98.1 ft along it
+```
+
+The stub's shape is a shape, not TechDisc's model, so what those numbers prove is the mechanism:
+the request went out with the throw's own numbers, the release waited and went as soon as the
+path was on hand, the disc was driven for 1.42 s of path while the game's aerodynamics were
+skipped for 142 steps, the game then flew the remaining 3.4 s to the ground and scored it, and
+the throw went out of bounds on a stub path that ended 5 m below the release - a short flight
+off Canon Park 1's fairway, which is what the OB dialog and `penalized=True` are about. With
+the option off the same run logs no request, no path, no driving and no handback at all, and the
+launch line reads `flight=game physics`.
+
+**What it cannot do is wind.** `POST /v2/flights` takes no wind field - nothing in
+`speedMph`/`spinRpm`/`launchAngle`/`releaseState`/`flightNumbers`/`maxVerticalDrop` says a
+breeze - so a disc on that path flies in still air whatever the hole's `CourseCondition` says,
+and `WindPushForce` is exactly the thing the patch turned off. Its ground is the flat
+`maxVerticalDrop` plane, not this hole's terrain (the plan's R6), the disc flown is the throw's
+`flightNumbers` rather than the hole's mold (R1), and the distance the player sees is the game's
+roll to the final lie while the log's carry is the path's (R5). All four are said in the config
+entry's own description, in the panel's note, in the README and in the log line printed at
+Awake, so nobody has to rediscover them from a flight that looks wrong.
+
+`tools	echdisc-stub.py` answers `POST /v2/flights` with the documented arrays - non-uniform
+sample times, positions at 3 decimals, quaternion parts at 6 so they are not unit length, a sign
+flip where the spin crosses half a turn - and reproduces the two refusals the endpoints have:
+`422 low_speed_throw` under 10 mph and a 422 for a body without all four flight numbers. A game
+run can therefore be driven through the whole option, both ways, without a play token.

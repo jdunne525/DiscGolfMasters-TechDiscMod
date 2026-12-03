@@ -454,6 +454,16 @@ disc must be handed over above the real ground). Replay and multiplayer keep wor
 `Throw.FlightUpdate` is called from `DiscBehaviour.FixedUpdate` regardless of who moves the
 disc.
 
+**Built, as `TechDisc.SimulatedFlight`, off by default** — see
+[techdisc-implementation.md](techdisc-implementation.md)'s "The flight itself" section for what
+was measured in the shipped game. One correction to the bullet above, found by building it: this
+build's world names its `+X` the thrower's *right*, not west — `Plugin.LateralDriftFt` reads the
+lateral offset along `Vector3.Cross(Vector3.up, flatForward)` and calls a positive value right,
+which is how a right-hand hyzer throw comes out "left of the aim line" in the log. So the
+non-mirroring pairing is the simulation's **west onto the thrower's left**, i.e. onto
+`-Cross(up, aim)`, with the rotation's angle negated; pairing west with `+X` as written above
+would have mirrored the lean and the spin in this world.
+
 ### D — fit the game's curves to TechDisc's paths
 
 The game already ships the machinery: `Dgm.DiscFlightModel` has `Shots`, `PowerTiersMph`,

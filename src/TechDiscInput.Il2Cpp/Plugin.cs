@@ -186,6 +186,9 @@ namespace TechDiscInput
         internal static ConfigEntry<string> _techThrowLog;
         internal static ConfigEntry<bool> _techAutoThrow;
         internal static ConfigEntry<bool> _techAutoArm;
+        internal static ConfigEntry<bool> _techSimulatedFlight;
+        internal static ConfigEntry<float> _techFlightDropM;
+        internal static ConfigEntry<float> _techFlightWaitSec;
 
         // The side step: Z and X move the player sideways off the line they are throwing
         // along, one press one step, gradually, and the player stays where the step landed.
@@ -312,6 +315,17 @@ namespace TechDiscInput
                 "Append each received throw as a JSON line to TechDiscInput\\techdisc-throws.jsonl in the game's data folder, timestamped by the server's clock.");
             _techThrowLog = Config.Bind("TechDisc", "ThrowLogFile", "",
                 "Where that throw log goes. Empty = TechDiscInput\\techdisc-throws.jsonl in the game's own data folder. A path with a separator in it is taken against the game's working folder, which is how a test run is pointed at a scratch file instead.");
+            // Option C of plans\game-physics-vs-techdisc.md: the disc flies along a path the
+            // TechDisc simulation computed instead of along the game's own aerodynamics. Off
+            // by default, and off is not only the default but the whole of the normal-play
+            // state: with it off no flight request is sent and nothing in SimulatedFlight.cs
+            // touches a disc, which is how every session has run until now.
+            _techSimulatedFlight = Config.Bind("TechDisc", "SimulatedFlight", false,
+                "Fly the disc on a flight path the TechDisc simulation computed for the Tech Disc throw, instead of on the path the game's own physics engine gives it. Off by default: the game's physics engine flies every disc. On, the mod asks POST /v2/flights for the throw's path and drives the disc along it, and the game keeps the throw, the camera, the grounding, the lie and the scoring - the disc is handed back at the first touch of the real ground, or when the path runs out, with gravity back on. What it cannot do is wind: the flight request has no wind field in it, so the disc flies in still air whatever the hole's CourseCondition says, and its own ground is a flat plane below the release rather than this hole's terrain. The disc flown is the throw's flightNumbers, not the hole's mold, and the distance is the path's carry while the game scores the roll to the final lie. Turn it off to change nothing about how a throw flies: tools\\mod.cmd play-normal writes it off.");
+            _techFlightDropM = Config.Bind("TechDisc", "FlightMaxVerticalDropM", 5f,
+                "How far below the release the simulator's flat ground plane is asked for, in metres, before the hole's own drop from the player to the basket is added. The plane is not where the disc lands - the disc is handed back to the game at the real ground - so it only has to be deep enough that the path does not stop in the air. The simulator's own range is 0.5 to 1000 m.");
+            _techFlightWaitSec = Config.Bind("TechDisc", "FlightWaitSec", 4f,
+                "How long a Tech Disc throw's release may wait for its flight path to arrive, in seconds, before the game is told to release anyway. Only read while TechDisc.SimulatedFlight is on; with it off a throw releases as fast as it does today.");
 
             TechDiscLink.BaseUrl = _techBaseUrl;
             TechDiscLink.TokenFile = _techTokenFile;
@@ -327,6 +341,10 @@ namespace TechDiscInput
             TechDiscLink.AutoThrow = _techAutoThrow;
             TechDiscLink.LaunchMode = _launchMode;
             ThrowStyle.Enabled = _techAutoArm;
+
+            SimulatedFlight.FlightOption = _techSimulatedFlight;
+            SimulatedFlight.FlightDropOption = _techFlightDropM;
+            SimulatedFlight.FlightWaitOption = _techFlightWaitSec;
 
             StatusHud.LaunchOn = _tuneOn;
             StatusHud.ShowHud = _showHud;
@@ -369,6 +387,14 @@ namespace TechDiscInput
             // code, which is how MouseLook is called, patches the way these others do.
             Patch(harmony, typeof(Dgm.InputHandler), nameof(Dgm.InputHandler.MouseLook),
                   typeof(AimKeys), nameof(AimKeys.MouseLookPostfix), null, null);
+            // Option C's one lever into the game's own physics: while a disc is being driven
+            // along a simulated path, that disc's aerodynamics step is skipped, so the game is
+            // not pushing the disc the simulation is holding. Every other disc, and every
+            // frame that is not driving one, runs it untouched. FixedUpdate is the game's own
+            // message here, which on this IL2CPP build is the one kind of patch measured to
+            // load and never run, so the handback line in the log says whether it fired.
+            Patch(harmony, typeof(DiscFlightBehaviour), "FixedUpdate", null, null,
+                  typeof(FlightGuard), nameof(FlightGuard.Prefix));
             Log.LogInfo($"Harmony patches applied: {harmony.GetPatchedMethods().Count()}");
 
             _powerListener = (UnityAction<Vector2>)OnPowerInputChanged;
@@ -380,6 +406,7 @@ namespace TechDiscInput
             ClassInjector.RegisterTypeInIl2Cpp<TechDiscLink>();
             ClassInjector.RegisterTypeInIl2Cpp<StatusHud>();
             ClassInjector.RegisterTypeInIl2Cpp<AngleLines>();
+            SimulatedFlight.Create();
             var go = new GameObject("TechDiscInput_PoC");
             GameObject.DontDestroyOnLoad(go);
             go.AddComponent<ScriptedThrow>();
@@ -424,6 +451,17 @@ namespace TechDiscInput
                         "aim of wherever the player is standing then, not of the throw that flew");
             Log.LogInfo("a swing the game is putting with takes only a putt's numbers: a drive's " +
                         "numbers are never written onto a putt, whatever Launch.Enabled says");
+            // Whether the disc flies on the game's own physics or on a TechDisc simulation.
+            // Said at Awake because the difference is the whole flight, and the reason it can
+            // look wrong is the wind the simulation does not have.
+            Log.LogInfo("FLIGHT PHYSICS: " + (_techSimulatedFlight != null && _techSimulatedFlight.Value
+                ? "TECHDISC SIMULATION - a Tech Disc throw's disc flies the path POST /v2/flights returned for it, " +
+                  "in still air (that request carries no wind field, so the hole's breeze is not in the flight), " +
+                  "on a flat plane rather than this hole's terrain; the game keeps the throw, the grounding, the lie " +
+                  "and the scoring, and the disc is handed back at the first touch of the real ground or when the " +
+                  "path runs out (TechDisc.SimulatedFlight)"
+                : "THE GAME'S OWN PHYSICS ENGINE - every disc is flown by DiscFlightBehaviour, wind included, as it " +
+                  "has always been in this mod; no flight path is requested (TechDisc.SimulatedFlight is off)"));
         }
 
         /// <summary>
@@ -529,9 +567,13 @@ namespace TechDiscInput
             // The launch state the rigid body actually receives. This is the row a
             // TechDisc calibration table is built from: one line per throw.
             [HarmonyPatch(typeof(DiscBehaviour), nameof(DiscBehaviour.Throw))]
-            internal static void DiscThrowPostfix(Throw t)
+            internal static void DiscThrowPostfix(DiscBehaviour __instance, Throw t)
             {
                 if (t == null) return;
+                // Option C, when it is on and a path for this throw is on hand: the disc's pose
+                // as the game left it is the start, and the path only ever moves it from there.
+                // With the option off this returns without looking at anything.
+                SimulatedFlight.AttachTo(__instance, t);
                 // Where the disc left from, and the side step the player stood at when it
                 // left: the two together are how a shifted position is read back from a throw,
                 // because a drift line measures the flight against the aim line from the start
@@ -544,6 +586,7 @@ namespace TechDiscInput
                             $"oatTorque={t.throwPenalties.offAxisTorque:0.00} elev={ElevationDeg(t):0.0} " +
                             $"putt={t.isPutt} forehand={t.forehand} lefty={t.lefty} disc={DiscName(t)} " +
                             $"source={LaunchState.Source} " +
+                            $"flight={SimulatedFlight.FlightNote()} " +
                             $"start=({sp.x:0.0}, {sp.y:0.0}, {sp.z:0.0})" +
                             (step == null ? "" : $" sidestep={step}") +
                             (steer == null ? "" : $" aimkeys={steer}"));
@@ -593,6 +636,26 @@ namespace TechDiscInput
             internal static bool Prefix()
             {
                 return _skipLineVisuals == null || !_skipLineVisuals.Value;
+            }
+        }
+
+        /// <summary>
+        /// Option C's aerodynamics switch: while the simulated flight drives a disc, that
+        /// disc's own aerodynamics step is skipped, so gravity, lift, drag and the wind are not
+        /// pushing a disc the path is holding. Everything else about the flight behaviour runs
+        /// untouched, and every other disc runs untouched: the ground blend, the grounding
+        /// test and the rest of DiscBehaviour.FixedUpdate stay in charge, which is what lets
+        /// the handback happen at the real ground.
+        /// </summary>
+        [HarmonyPatch]
+        internal static class FlightGuard
+        {
+            [HarmonyPatch(typeof(DiscFlightBehaviour), "FixedUpdate")]
+            internal static bool Prefix(DiscFlightBehaviour __instance)
+            {
+                if (!SimulatedFlight.Drives(__instance)) return true;
+                SimulatedFlight.NoteAeroStepSkipped();
+                return false;
             }
         }
 

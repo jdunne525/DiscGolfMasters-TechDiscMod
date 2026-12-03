@@ -14,6 +14,14 @@ exercise it -
   GET  /v2/throws/latest/wait    long poll; after_time or after_id, at most one; the cursor
                                  must sit between 30 days ago and server now, else 400;
                                  204 when nothing newer arrives within --wait-sec
+  POST /v2/flights               a simulated flight for the throw in the body: the documented
+                                 t/p/v/qw/qx/qy/qz arrays, NWU metres, non-uniform sample
+                                 times, ending at the maxVerticalDrop plane or at 15 s. The
+                                 two refusals the endpoints have are reproduced: a body under
+                                 10 mph is a 422 low_speed_throw, and a body without all four
+                                 flightNumbers is a 422. It is a shape, not a flight model -
+                                 the point is that the game can be run with
+                                 TechDisc.SimulatedFlight on and nothing real asked of it.
 
 The injected throw is the drive the shipped game was measured with, and two flags change only
 what the record calls it: --forehand says it as a sidearm throw (RHFH) and --lefty as a
@@ -48,6 +56,7 @@ Or replay a captured throw:
 
 import argparse
 import json
+import math
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -251,6 +260,86 @@ def eligible(t):
     return isinstance(speed, (int, float)) and speed < 10
 
 
+def simulated_flight(body, drop):
+    """A flight path in the shape the endpoint returns: t, p, v and the four quaternion
+    arrays, in NWU metres, with non-uniform sample times, ending at the plane rather than at
+    15 s. It is a shape - a disc that leaves at the launch angle, leans at the hyzer angle,
+    keeps spinning about its own up and comes down - not TechDisc's model, which nobody
+    outside their server has. Positions are given to 3 decimals and quaternion parts to 6,
+    which is what the guide says arrives, so a client that assumes unit-length quaternions is
+    shown the same problem the real endpoint gives it."""
+    rs = body.get("releaseState") or {}
+    mspeed = float(body["speedMph"]) / 2.23694
+    launch = math.radians(float(body.get("launchAngle") or 0.0))
+    hyzer = math.radians(float(rs.get("releaseHyzerAngle") if rs.get("releaseHyzerAngle") is not None
+                           else body.get("hyzerAngle") or 0.0))
+    nose = math.radians(float(rs.get("releaseNoseAngle") if rs.get("releaseNoseAngle") is not None
+                             else body.get("noseAngle") or 0.0))
+    spin_rpm = float(body["spinRpm"])
+    numbers = body["flightNumbers"]
+
+    # How fast it slows: the disc's own speed rating, so a putter-stub throw and a driver-stub
+    # throw do not land at the same metre.
+    drag = 0.12 - 0.006 * max(float(numbers.get("speed") or 8), 1.0)
+    drag = min(max(drag, 0.03), 0.12)
+    spin_rate = spin_rpm * 2.0 * math.pi / 60.0
+
+    vx, vy, vz = mspeed * math.cos(launch), 0.0, mspeed * math.sin(launch)
+    t, x, y, z = 0.0, 0.0, 0.0, 0.0
+    ts, ps, vs, qs = [], [], [], []
+    step = 0.05
+    i = 0
+    while t <= 15.0:
+        ts.append(round(t, 3))
+        ps.append([round(x, 3), round(y, 3), round(z, 3)])
+        vs.append([round(vx, 3), round(vy, 3), round(vz, 3)])
+        # The axial spin is inside the quaternion, as the guide says it is: no separate spin
+        # rotation is asked of the client.
+        lean = hyzer + 0.06 * t * abs(hyzer) / max(abs(hyzer), 0.2) if hyzer else 0.0
+        qs.append(quaternion(spin_rate * t, lean, nose))
+        if z <= -drop and t > 0.2:
+            break
+        dt = step + 0.012 * math.sin(i * 1.7)          # not a uniform step
+        vx -= vx * drag * dt
+        vy -= vy * drag * dt
+        vz = (vz - 9.81 * dt) - vz * drag * dt
+        x += vx * dt
+        y += vy * dt
+        z += vz * dt
+        t += dt
+        i += 1
+
+    return {"t": ts, "p": ps, "v": vs,
+            "qw": [q[0] for q in qs], "qx": [q[1] for q in qs],
+            "qy": [q[2] for q in qs], "qz": [q[3] for q in qs]}
+
+
+def quaternion(spin_about_z, lean_about_x, nose_about_y):
+    """Hamilton quaternion (w, x, y, z) for the three turns, multiplied in z-x-y order and
+    normalized - then rounded to the 6 decimals the endpoint's parts arrive at, which is what
+    makes them not quite unit length."""
+    def q(axis, ang):
+        h = ang / 2.0
+        s = math.sin(h)
+        if axis == "z":
+            return (math.cos(h), 0.0, 0.0, s)
+        if axis == "x":
+            return (math.cos(h), s, 0.0, 0.0)
+        return (math.cos(h), 0.0, s, 0.0)
+
+    def mul(a, b):
+        w1, x1, y1, z1 = a
+        w2, x2, y2, z2 = b
+        return (w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+                w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                w1 * y2 + y1 * w2 + z1 * x2 - x1 * z2,
+                w1 * z2 + z1 * w2 + x1 * y2 - y1 * x2)
+
+    r = mul(mul(q("z", spin_about_z), q("x", lean_about_x)), q("y", nose_about_y))
+    n = math.sqrt(sum(c * c for c in r)) or 1.0
+    return [round(c / n, 6) for c in r]
+
+
 class Handler(BaseHTTPRequestHandler):
     state = None  # set on the class before serving
 
@@ -327,6 +416,58 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "Throw not found", "code": "throw_not_found"})
 
         return self._send(404, {"error": "Not found"})
+
+    def do_POST(self):
+        """POST /v2/flights - a flight for the throw in the body.
+
+        A shape rather than a flight model: a disc that goes out along +x, leans over its
+        hyzer angle, spins about its +z (the sign the body's spinRpm carried), and comes down
+        to the maxVerticalDrop plane. Nothing in it is wind, because nothing in the request is
+        wind - that is the whole cost of the option, and a run against this stub shows the disc
+        flying in still air on a flat floor, which is what the real endpoint does too.
+        """
+        url = urlparse(self.path)
+        path = url.path
+        if path != "/v2/flights":
+            return self._send(404, {"error": "Not found"})
+
+        auth = self.headers.get("Authorization", "")
+        if not auth:
+            return self._unauthorized("auth token missing")
+        if auth != f"Bearer {self.state.args.token}":
+            return self._unauthorized("Invalid token")
+
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n).decode("utf-8", "replace") if n else ""
+        try:
+            body = json.loads(raw) if raw else {}
+        except ValueError:
+            return self._send(400, {"error": "Request body is not JSON"})
+        if not isinstance(body, dict):
+            return self._send(400, {"error": "Request body is not a JSON object"})
+
+        speed = body.get("speedMph")
+        if not isinstance(speed, (int, float)):
+            return self._send(422, {"error": "speedMph is required", "code": "missing_speed"})
+        if speed < 10:
+            # The rule all three flight endpoints answer with, and the docs' own advice not to
+            # retry the same request.
+            return self._send(422, {"error": "Throw is below the minimum speed",
+                                    "code": "low_speed_throw"})
+        numbers = body.get("flightNumbers")
+        if not isinstance(numbers, dict) or any(k not in numbers for k in ("speed", "glide", "turn", "weight")):
+            return self._send(422, {"error": "flightNumbers with speed, glide, turn and weight is required",
+                                    "code": "missing_flight_numbers"})
+        if not isinstance(body.get("spinRpm"), (int, float)):
+            return self._send(422, {"error": "spinRpm is required", "code": "missing_spin"})
+
+        drop = body.get("maxVerticalDrop")
+        drop = drop if isinstance(drop, (int, float)) else 1.5
+        if drop < 0.5 or drop > 1000:
+            return self._send(422, {"error": "maxVerticalDrop must be between 0.5 and 1000",
+                                    "code": "out_of_range"})
+
+        return self._send(200, simulated_flight(body, drop))
 
     def _wait(self, q):
         st = self.state

@@ -79,6 +79,11 @@ namespace TechDiscModGui
         public bool AutoThrow;
         public bool InvertNose;
         public bool ShowStatusHud;
+        /// TechDisc.SimulatedFlight. Off is the plugin's own default and the way it has always
+        /// flown: the game's physics engine. On, a Tech Disc throw is flown by a path the Tech
+        /// Disc servers simulated, and that simulation has no wind in it - the flight request
+        /// carries none - so this is said wherever the state of the mod is said.
+        public bool SimulatedFlight;
 
         public DateTime PluginBuiltUtc;
         public DateTime LogLastWriteUtc;
@@ -206,6 +211,9 @@ namespace TechDiscModGui
             s.AutoThrow = cfgText == null || !IsFalse(IniFile.Read(cfgText, "TechDisc", "AutoThrow"));
             s.InvertNose = cfgText == null || !IsFalse(IniFile.Read(cfgText, "TechDisc", "InvertNose"));
             s.ShowStatusHud = cfgText == null || !IsFalse(IniFile.Read(cfgText, "Debug", "ShowStatusHud"));
+            // The one key whose plugin default is false: no config file at all means the game's
+            // own physics engine flies the disc, not a simulated path.
+            s.SimulatedFlight = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "SimulatedFlight"));
             s.BaseUrl = cfgText == null ? TechDiscClient.DefaultBaseUrl : NonEmpty(IniFile.Read(cfgText, "TechDisc", "BaseUrl"), TechDiscClient.DefaultBaseUrl);
 
             s.TokenPath = TechDiscTokenStore.DefaultTokenPath();
@@ -345,6 +353,10 @@ namespace TechDiscModGui
                 + (StaleSourceKey == null ? "" : $"  (the config still holds a TechDisc.Enabled = {StaleSourceKey} key that the plugin no longer reads; tools\\mod.cmd play-normal writes the file without it)"));
             Line("auto-release", s_AutoThrow());
             Line("status panel", ShowStatusHud ? "shown in game" : "hidden (Debug.ShowStatusHud = false)");
+            Line("disc flight", SimulatedFlight
+                ? "a Tech Disc throw flies a simulated path - NO WIND in it, the request carries none, "
+                  + "and its ground is a flat plane, so the game takes the disc back at the real ground"
+                : "the game's own physics engine, this hole's wind included (TechDisc.SimulatedFlight = false)");
             Line("config", s0(ConfigPath, "(none)") + (ConfigPresent ? "" : "  (none yet)"));
             Line("log", s0(LogPath, "(none)") + (LogPresent ? $"  ({LogBytes} bytes, {Local(LogLastWriteUtc)})" : "  (none yet)"));
             Line("api base", s0(BaseUrl));
@@ -401,6 +413,9 @@ namespace TechDiscModGui
 
         private static bool IsFalse(string v) =>
             v != null && v.Trim().Equals("false", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsTrue(string v) =>
+            v != null && v.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
 
         private static string NonEmpty(string v, string fallback) =>
             string.IsNullOrWhiteSpace(v) ? fallback : v;

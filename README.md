@@ -150,6 +150,29 @@ arrows are in neither the game's own gameplay keys nor any of its input callback
 no game control; and like the mouse's aim they stand back while a menu, a transition screen or
 the action wheel has the screen.
 
+### Flying the disc on the Tech Disc's simulated path
+
+Off by default, and off is the game's own flight: the game's aerodynamics, this hole's wind
+included, exactly as every session of this mod has run. The panel's
+`Fly the disc on a Tech Disc simulated flight path` box switches it, `tools\mod.cmd status` says
+which is on, and `tools\mod.cmd play-normal` writes it off.
+
+On, a Tech Disc throw waits a moment for the Tech Disc servers to simulate it
+(`TechDisc.FlightWaitSec`, 6 s by default) and the disc then flies the path that came back: the
+game's aerodynamics step is turned off for that one disc, and the game takes the disc back at
+the first touch of the real ground, or when the path runs out, gravity back on. Everything else
+stays the game's - the camera, the roll, the grounding, the lie, the score, and every throw that
+did not come from your Tech Disc.
+
+What that simulation does not have is **wind**. The flight request carries no wind field at all,
+so the disc flies in still air however much breeze the hole has; and its own ground is a flat
+plane below the release rather than this hole's terrain, which is why the disc is handed back
+above the real ground instead of flown down to that plane. The disc it flies is the one your
+throw reported - its four flight numbers - not the mold the hole gave the game. So a simulated
+flight lands where the simulation says it does, which is usually shorter than the same throw
+flown by the game into a breeze, and its drift is the throw's own lean rather than the hole's
+wind.
+
 ## Take it out
 
 **Add and remove programs** → "Tech Disc mod for Disc Golf Masters" → Uninstall. It removes
@@ -180,6 +203,7 @@ the game folder clean.
 | game starts with the modification dialog | normal; press Enter |
 | panel shows a key with an expiry in the past | paste a new Play token |
 | the disc flies nothing like your throw | check the box's numbers; the nose angle's sign has its own checkbox |
+| the disc flies short and even, and the panel says the simulated flight is on | that flight is simulated in **still air** - the request carries no wind - and down to a flat plane rather than this hole's terrain, so the game takes the disc back at the real ground. Untick the box for the hole's own physics |
 
 **Open log file** in the panel's "Where it is" group opens the mod's own log, which says what
 loaded, what it patched and what each throw did.

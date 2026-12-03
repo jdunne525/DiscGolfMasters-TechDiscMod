@@ -1,0 +1,577 @@
+// Option C in play: fly the disc along the path the TechDisc simulation computed.
+//
+// plans\game-physics-vs-techdisc.md's option C is the only option that makes the disc's
+// behaviour change on the player. It works in two halves, and the split is the safety of it:
+//
+//   * this component asks POST /v2/flights for the armed throw's path, and plays that path
+//     back onto the disc's rigidbody each Update - position, rotation, velocity;
+//   * the game keeps everything it owns: the throw, the camera, the grounding test, the
+//     lie, the scoring, the terrain. The disc is handed back the moment it touches the real
+//     ground or the path runs out, gravity goes back on, and the game flies the rest.
+//
+// It is off by default, and the default is not a setting so much as the rule: with
+// TechDisc.SimulatedFlight off, no flight request is sent and nothing in this file touches
+// the disc. The whole of the option sits behind that one switch.
+//
+// What the option costs, in one paragraph because it is stated in the task and in the plan:
+// the simulation has no wind. The request body is speed/spin/launch plus the measured release
+// state plus the disc's four flight numbers plus maxVerticalDrop, and there is no wind field
+// anywhere in it, so the disc flies in still air however much breeze the hole's
+// CourseCondition has. Its ground is a flat plane maxVerticalDrop below the release, not the
+// hole's terrain, which is why the handback is at the real ground rather than at the plane.
+// The disc it flies is the throw's flightNumbers, not the hole's mold, and its distance is
+// the path's carry while the game scores the roll to the final lie.
+//
+// The frame mapping, the quaternion rule and the reason for both are written out in
+// TechDiscFlight.cs, next to the code that does the arithmetic.
+//
+// The one thing this file cannot promise: the aerodynamics patch on
+// DiscFlightBehaviour.FixedUpdate. On this IL2CPP build a patch on a MonoBehaviour's own
+// FixedUpdate has been seen to load and never run (plans\techdisc-lefty-throws.md, side
+// effect 2), so the flight line in the log says whether it fired. If it did not, the game's
+// aerodynamics still push the disc while this component overwrites its pose every frame: the
+// pose stays the simulation's, and what drifts is the velocity the game is handed at the
+// handback. That is written in the log rather than assumed away.
+
+using System;
+using Il2CppInterop.Runtime.Injection;
+using Dgm;
+using UnityEngine;
+using UnityEngine.Networking;
+
+namespace TechDiscInput
+{
+    /// <summary>
+    /// Requests the simulated flight for the armed throw and plays it back onto the thrown disc.
+    /// Injected as a Unity component, and the only place in the mod that moves a disc.
+    /// </summary>
+    public class SimulatedFlight : MonoBehaviour
+    {
+        /// <summary>Option C's switch. Off by default: the game's own physics engine flies the
+        /// disc, which is what the mod has done since it began.</summary>
+        internal static BepInEx.Configuration.ConfigEntry<bool> FlightOption;
+
+        /// <summary>How far below the release the simulator's flat ground plane is asked for, in
+        /// metres. The plane is not the hole's ground - the disc is handed back at the real
+        /// ground - so it only has to be generous enough that the path does not stop in the air.
+        /// The hole's own drop from tee to basket is added to it.</summary>
+        internal static BepInEx.Configuration.ConfigEntry<float> FlightDropOption;
+
+        /// <summary>How long a Tech Disc throw may wait for its flight path before the game is
+        /// told to release anyway. Only read while the option is on: with it off, a throw
+        /// releases as fast as it does today.</summary>
+        internal static BepInEx.Configuration.ConfigEntry<float> FlightWaitOption;
+
+        /// The component on its GameObject, or null when the option could not be created (the
+        /// request needs Unity's web stack, which the plugin only has inside the game).</summary>
+        private static SimulatedFlight _current;
+
+        /// <summary>The option, as the game sees it: on only when the switch is on and the
+        /// component exists to use it.</summary>
+        internal static bool OptionOn => FlightOption != null && FlightOption.Value && _current != null;
+
+        private PlayerBehaviour _player;
+
+        // The request in flight (or already answered).
+        private UnityWebRequest _req;
+        private UnityWebRequestAsyncOperation _op;
+        private string _reqThrowId;
+
+        // The path that came back for the armed throw, and the throw it belongs to. A path is
+        // for one throw only: it is replaced when a new throw is armed, and the one a disc is
+        // flying is held apart from it so a throw arriving mid-flight cannot empty the disc.
+        private FlightPath _path;
+        private string _pathThrowId;
+        private string _whyNoPath;
+        private FlightPath _flying;
+        private string _flyThrowId;
+
+        // The disc being driven, and the pose the game gave it at the release.
+        private DiscBehaviour _disc;
+        private Throw _throw;
+        private Rigidbody _rb;
+        private FlightAxes _axes;
+        private Vector3 _release;
+        private Quaternion _releaseRot;
+        private double _clock;
+        private bool _driving;
+        private bool _said;
+
+        // Did the aerodynamics patch actually run? Measured, not assumed.
+        private int _aeroStepsSkipped;
+
+        // A Tech Disc throw whose disc has not been released yet because its path is still
+        // arriving. The game's release is not refused, only held, and it is let go the moment the
+        // path is on hand, the request answers, or the wait runs out.
+        private string _waitThrowId;
+        private double _waitUntil;
+
+        public SimulatedFlight(IntPtr ptr) : base(ptr) { _current = this; }
+
+        internal static void Create()
+        {
+            ClassInjector.RegisterTypeInIl2Cpp<SimulatedFlight>();
+            var go = new GameObject("TechDiscSimulatedFlight");
+            GameObject.DontDestroyOnLoad(go);
+            go.AddComponent<SimulatedFlight>();
+        }
+
+        /// <summary>Said once, on the first frame: whether this option is on, and what it costs.
+        /// An Update, not a Start: this component's own Update is what drives the disc, and it is
+        /// the message proven to run for an injected type on this build.</summary>
+        private void SayOnce()
+        {
+            _said = true;
+            TechDiscInputPlugin.Log.LogInfo("simulated flight (TechDisc.SimulatedFlight): " +
+                                 (FlightOption != null && FlightOption.Value
+                                     ? "ON - a Tech Disc throw's disc flies on the path the TechDisc simulation computed, " +
+                                       "in still air (the flight request carries no wind), handed back to the game at the " +
+                                       "real ground or when the path runs out"
+                                     : "off - the game's own physics engine flies every disc, and no flight request is sent"));
+        }
+
+        /// <summary>Ask the API for this throw's flight. Called when a throw is armed, which is
+        /// the first moment its numbers are all known, and again for nothing when the option is
+        /// off: with the option off this returns before it touches the network.</summary>
+        internal static void RequestFlight(ThrowRecord t, string throwId)
+        {
+            var c = _current;
+            if (c == null || !OptionOn) return;
+
+            // A new throw replaces the path on hand: it belongs to the throw it was asked for.
+            // A disc already flying keeps the path it is playing.
+            c._path = null;
+            c._pathThrowId = null;
+            c._whyNoPath = null;
+
+            if (string.IsNullOrEmpty(throwId) || t == null)
+            {
+                c._whyNoPath = "no throw to ask for";
+                return;
+            }
+
+            var drop = c.DropMetres();
+            var body = FlightRequest.Build(t, drop, out var whyNot);
+            if (body == null)
+            {
+                c._whyNoPath = whyNot;
+                TechDiscInputPlugin.Log.LogInfo($"simulated flight: no request for throw {throwId}: {whyNot}");
+                return;
+            }
+
+            var token = TechDiscLink.TokenValue;
+            if (string.IsNullOrEmpty(token))
+            {
+                c._whyNoPath = "no play token";
+                TechDiscInputPlugin.Log.LogInfo("simulated flight: no request: TechDisc.TokenFile is not readable");
+                return;
+            }
+
+            c.CancelRequest();
+            c._reqThrowId = throwId;
+            try
+            {
+                var url = TechDiscLink.BaseUrlSafe() + "/v2/flights";
+                var req = new UnityWebRequest(url, "POST");
+                req.uploadHandler = new UploadHandlerRaw(System.Text.Encoding.UTF8.GetBytes(body));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                req.SetRequestHeader("Authorization", "Bearer " + token);
+                var timeout = TechDiscLink.RequestTimeoutSec == null ? 12 : Math.Max(2, (int)Math.Round(TechDiscLink.RequestTimeoutSec.Value));
+                req.timeout = timeout;
+                c._req = req;
+                c._op = req.SendWebRequest();
+                TechDiscInputPlugin.Log.LogInfo($"simulated flight: asking for throw {throwId} " +
+                                     $"({Fmt(t.SpeedMph, "0.0")} mph, spin {Fmt(t.SpinRpm, "0")}, launch {Fmt(t.LaunchDeg, "0.#")}, " +
+                                     $"disc {FlightRequest.DiscNumbers(t)}, drop {drop:0.#} m)");
+            }
+            catch (Exception e)
+            {
+                c._whyNoPath = "the request could not be sent";
+                c.CancelRequest();
+                TechDiscInputPlugin.Log.LogError($"simulated flight: POST /flights failed to start: {e.GetType().Name}: {e.Message}");
+            }
+        }
+
+        /// <summary>Take the disc over, if a path is ready for the throw the game is throwing.
+        /// Called from the throw postfix, after the game has set the disc's pose and handed it to
+        /// its own physics: whatever the game did at the release is the starting pose, and the
+        /// simulation only ever changes it from there.</summary>
+        internal static void AttachTo(DiscBehaviour disc, Throw t)
+        {
+            var c = _current;
+            if (c == null || !OptionOn || disc == null || t == null) return;
+
+            if (c._path == null)
+            {
+                TechDiscInputPlugin.Log.LogInfo($"game physics: this throw flies on the game's own physics" +
+                                     $" (no simulated path: {c._whyNoPath ?? "the request has not answered yet"})");
+                return;
+            }
+
+            if (c._pathThrowId != TechDiscLink.ArmedThrowId)
+            {
+                TechDiscInputPlugin.Log.LogInfo($"game physics: the path on hand belongs to throw {c._pathThrowId}, " +
+                                     $"this throw is {TechDiscLink.ArmedThrowId}; the game's own physics flies it");
+                return;
+            }
+
+            c._disc = disc;
+            c._throw = t;
+            c._rb = disc.GetRigidbody();
+            if (c._rb == null)
+            {
+                c._whyNoPath = "the disc has no rigidbody";
+                TechDiscInputPlugin.Log.LogInfo("game physics: no rigidbody on the disc; the game's own physics flies it");
+                return;
+            }
+
+            c._axes = new FlightAxes(t.direction.x, t.direction.y, t.direction.z);
+            c._release = c._rb.position;
+            c._releaseRot = disc.transform.rotation;
+            c._clock = 0;
+            c._driving = true;
+            c._aeroStepsSkipped = 0;
+
+            // The path leaves the shelf here: it belongs to this disc and to no later one.
+            c._flying = c._path;
+            c._flyThrowId = c._pathThrowId;
+            c._path = null;
+            c._pathThrowId = null;
+
+            // The attitude the path's first sample starts from: the simulation's own release
+            // attitude, held so every later sample is measured as a change from it.
+            c._q0w = 1; c._q0x = 0; c._q0y = 0; c._q0z = 0;
+            c._qSet = false;
+            if (c._flying.Qw != null)
+            {
+                c._flying.SampleAt(0.0, out _, out _, out _, out _, out _, out _,
+                                   out c._q0w, out c._q0x, out c._q0y, out c._q0z);
+                c._q0Set = true;
+            }
+            else c._q0Set = false;
+
+            // The only physics state this option changes: gravity, and the two dampings. With
+            // the path driving the disc the game's gravity would pull it off the path, and the
+            // dampings are what the aerodynamics step zeroes every physics step - and that step
+            // is the one the patch turns off, so they are zeroed here instead, or the disc would
+            // slow away from the path. The handback puts gravity back; the game's own step puts
+            // the dampings back, to the same values it sets in normal play.
+            c._rb.useGravity = false;
+            c._rb.linearDamping = 0f;
+            c._rb.angularDamping = 0f;
+
+            TechDiscInputPlugin.Log.LogInfo($"simulated flight: throw {c._flyThrowId ?? "?"} drives the disc " +
+                                 $"({c._flying.Summary()}; hyzer {c._throw.initialHyzerAngle:0.#} deg at the release; " +
+                                 "no wind in it, and its flat ground sits below the hole's)");
+        }
+
+        /// <summary>True when this flight behaviour belongs to the disc the simulation is driving.
+        /// The aerodynamics patch asks it every physics step.</summary>
+        internal static bool Drives(DiscFlightBehaviour f)
+        {
+            var c = _current;
+            if (c == null || !c._driving || c._rb == null || f == null || f.rb == null) return false;
+            return f.rb == c._rb;
+        }
+
+        /// <summary>Count one physics step of the game's aerodynamics that the patch skipped, so
+        /// the handback line can say whether the patch ever ran on this build.</summary>
+        internal static void NoteAeroStepSkipped()
+        {
+            var c = _current;
+            if (c != null && c._driving) c._aeroStepsSkipped++;
+        }
+
+        /// <summary>
+        /// Hold the game's release of this throw until its flight path is on hand, so that a Tech
+        /// Disc throw thrown while the option is on actually flies the path rather than arriving
+        /// a frame before it. Only while the option is on, and only while a path could still
+        /// come: a throw whose request was refused, or answered, releases on the spot, and a wait
+        /// that runs out releases too. With the option off this returns false and nothing about
+        /// the release changes.
+        /// </summary>
+        internal static bool HoldsRelease(string throwId)
+        {
+            var c = _current;
+            if (c == null || !OptionOn) return false;
+            if (c._path != null && c._pathThrowId == throwId) return false;
+            // Nothing is on its way for this throw - it was refused, or never asked for - so
+            // there is nothing to wait for and the release goes now.
+            if (c._req == null) return false;
+
+            var secs = FlightWaitOption == null ? 4.0 : Math.Max(0f, FlightWaitOption.Value);
+            c._waitThrowId = throwId;
+            c._waitUntil = Time.unscaledTime + secs;
+            TechDiscInputPlugin.Log.LogInfo($"simulated flight: throw {throwId}'s release waits for its path, up to {secs:0.#} s " +
+                                 "(TechDisc.FlightWaitSec); the game releases it the moment the path is on hand");
+            return true;
+        }
+
+        /// <summary>Let go a held release, for one of the three reasons it can end.</summary>
+        private void PollWait()
+        {
+            if (_waitThrowId == null) return;
+            var id = _waitThrowId;
+
+            if (_path != null && _pathThrowId == id) { Go(id, "its path is on hand"); return; }
+            if (_whyNoPath != null) { Go(id, $"no path: {_whyNoPath}"); return; }
+            if (Time.unscaledTime >= _waitUntil) { Go(id, "the path did not arrive in time; the game's own physics flies this disc"); }
+        }
+
+        private void Go(string id, string why)
+        {
+            _waitThrowId = null;
+            TechDiscInputPlugin.Log.LogInfo($"simulated flight: releasing throw {id} ({why})");
+            TechDiscInputPlugin.ScriptedThrow.ReleaseForTechDiscThrow(id);
+        }
+
+        /// <summary>What the flight line in the launch log should say about this throw.</summary>
+        internal static string FlightNote()
+        {
+            var c = _current;
+            if (c == null) return "component absent";
+            if (!OptionOn) return "game physics";
+            if (c._driving) return $"simulated path (throw {c._flyThrowId ?? "?"}, {c._flying.Count} samples, {c._flying.EndSec:0.##} s)";
+            // Here the option is on and this disc is not on a path, so AttachTo said why it is
+            // not; each case is named rather than left as "no path", because these lines are how
+            // a flight is read back afterwards.
+            if (c._path != null && c._pathThrowId == TechDiscLink.ArmedThrowId)
+                return $"game physics (the path for throw {c._pathThrowId} was on hand and this disc took none of it: {c._whyNoPath ?? "no rigidbody"})";
+            if (c._req != null) return "simulated path still arriving";
+            if (TechDiscLink.ArmedThrowId == null) return "game physics (no Tech Disc throw has arrived, so nothing was asked)";
+            return $"game physics ({c._whyNoPath ?? $"the flight was asked for throw {TechDiscLink.ArmedThrowId}, not for this disc"})";
+        }
+
+        /// <summary>A number the API may not have reported: its own value in the format asked
+        /// for, or "--" when that throw did not report it.</summary>
+        private static string Fmt(double? v, string format) =>
+            v.HasValue ? v.Value.ToString(format, System.Globalization.CultureInfo.InvariantCulture) : "--";
+
+        /// <summary>Give the disc back: gravity on, the game's aerodynamics back in charge, the
+        /// velocity the simulation had it moving at left in place so the handover is a throw the
+        /// game can finish rather than a disc dropped out of the sky.</summary>
+        private void Detach(string why)
+        {
+            if (!_driving) return;
+            _driving = false;
+            if (_rb != null) _rb.useGravity = true;
+
+            var carry = _flying != null ? _flying.CarryM : 0;
+            TechDiscInputPlugin.Log.LogInfo($"simulated flight: handed back after {_clock:0.##} s, " +
+                                 $"{carry:0.#} m along the throw's line ({why}); " +
+                                 $"the game's aerodynamics were skipped for {_aeroStepsSkipped} steps" +
+                                 (_aeroStepsSkipped == 0 ? " - the patch did not fire, so the game's aero kept pushing while the path held the pose" : ""));
+            _disc = null;
+            _throw = null;
+            _flying = null;
+            _flyThrowId = null;
+            _q0Set = false;
+            _qSet = false;
+        }
+
+        private void Update()
+        {
+            if (!_said) SayOnce();
+            PollRequest();
+            PollWait();
+            if (!_driving) return;
+
+            if (_disc == null || _rb == null || !_disc.IsThrown || _disc.ThrowComplete)
+            {
+                Detach("the game ended the throw");
+                return;
+            }
+
+            // The path's clock runs on the game's own time, so a paused or slowed game slows the
+            // flight with it. A very long frame (a tab switch, a load) does not jump the disc.
+            var dt = (double)Time.deltaTime;
+            if (dt > 0.25) dt = 0.25;
+            _clock += dt;
+
+            if (_clock >= _flying.EndSec)
+            {
+                Step(_flying.EndSec, 0.0);
+                Detach("the simulated path ran out");
+                return;
+            }
+
+            Step(_clock, dt);
+
+            // The game's grounding test still runs: DiscBehaviour.FixedUpdate is not touched, and
+            // IsGrounded is its own answer. (The DiscGroundState beside it is a private field on
+            // this build, so it is not read from here; IsGrounded is set by the same test.)
+            if (_disc.IsGrounded)
+                Detach("the disc touched the real ground");
+        }
+
+        /// <summary>Put the disc where the path says it is at this clock.</summary>
+        private void Step(double sec, double dt)
+        {
+            _flying.SampleAt(sec,
+                out var px, out var py, out var pz,
+                out var vx, out var vy, out var vz,
+                out var qw, out var qx, out var qy, out var qz);
+
+            _axes.Map(px, py, pz, out var ox, out var oy, out var oz);
+            var pos = _release + new Vector3((float)ox, (float)oy, (float)oz);
+
+            // The attitude is the game's release pose turned by the simulation's own change of
+            // attitude. Starting from the game's pose is deliberate: nobody has published how the
+            // simulator's local disc axes line up with the game's, and a difference between them
+            // would otherwise show as a disc lying on its side. The change is a world-frame
+            // rotation, so it goes on the left.
+            Quaternion rot = _releaseRot;
+            var turned = false;
+            if (_flying.Qw != null && _q0Set)
+            {
+                // The whole turn since the release, applied to the pose the game left the disc
+                // in: a world-frame turn goes on the left of that pose.
+                if (FlightRotation.ToUnity(_axes, qw, qx, qy, qz, _q0w, _q0x, _q0y, _q0z,
+                                           out var ax, out var ay, out var az, out var deg))
+                {
+                    rot = Quaternion.AngleAxis((float)deg,
+                                               new Vector3((float)ax, (float)ay, (float)az)) * _releaseRot;
+                    turned = true;
+                }
+
+                // The spin the game reads for its audio and its minimap arrow, taken from the
+                // turn in this frame rather than the turn since the release: this build's
+                // UpdateThrowData reads rb.angularVelocity in the disc's own frame, and a
+                // positive rotation about its +Y is a clockwise spin from above.
+                if (dt > 1e-4 && _qSet &&
+                    FlightRotation.ToUnity(_axes, qw, qx, qy, qz, _qw1, _qx1, _qy1, _qz1,
+                                           out var wx, out var wy, out var wz, out var stepDeg))
+                {
+                    var radPerSec = (float)(stepDeg * Math.PI / 180.0 / dt);
+                    _rb.angularVelocity = new Vector3((float)wx * radPerSec, (float)wy * radPerSec, (float)wz * radPerSec);
+                }
+                _qw1 = qw; _qx1 = qx; _qy1 = qy; _qz1 = qz; _qSet = true;
+            }
+
+            _axes.Map(vx, vy, vz, out var mvx, out var mvy, out var mvz);
+            var vel = new Vector3((float)mvx, (float)mvy, (float)mvz);
+            _rb.linearVelocity = vel;
+
+            // How the disc is put where the path says: by velocity when the aerodynamics patch
+            // fired, which is the plan's rule - a velocity-driven body still collides, so the
+            // chains, the basket, a tree and the ground solver all keep working, and with
+            // gravity and damping off the body integrates to the sampled position exactly.
+            // When the patch did not fire - the FixedUpdate hazard this build is known for - the
+            // pose is set instead, so the disc visibly flies the path even while the game's own
+            // aerodynamics push it; what is lost then is the collision response along the flight,
+            // and the handback line in the log says which of the two modes ran.
+            if (_aeroStepsSkipped == 0)
+            {
+                _rb.MovePosition(pos);
+                if (turned) _rb.MoveRotation(rot);
+            }
+
+            // What the game would have written had it flown the disc: its own throw record's
+            // speed and spin. UpdateThrowData is not called while the disc is held up, so these
+            // are written here, in the same units the game's own lines use (mph, RPM).
+            if (_throw != null)
+            {
+                _throw.currentSpeed = (float)(vel.magnitude * 2.23694);
+                var local = _disc.transform.InverseTransformDirection(_rb.angularVelocity);
+                _throw.currentRPM = local.y * 30f / (float)Math.PI;
+            }
+        }
+
+
+        private double _q0w, _q0x, _q0y, _q0z;
+        private bool _q0Set;
+        // The attitude at the last frame, so the spin the game reads is the turn in a frame.
+        private double _qw1, _qx1, _qy1, _qz1;
+        private bool _qSet;
+
+        /// <summary>How far below the release the simulator may fly: the configured allowance,
+        /// plus the hole's own drop from the player to the basket. The plane is a floor for the
+        /// path, never the ground the disc lands on, so it errs generous.</summary>
+        private double DropMetres()
+        {
+            var extra = FlightDropOption == null ? 5.0 : Math.Max(0.5f, FlightDropOption.Value);
+            var drop = extra;
+            try
+            {
+                if (_player == null) _player = UnityEngine.Object.FindAnyObjectByType<PlayerBehaviour>();
+                var basket = _player == null ? null : _player.GetBasket();
+                if (basket != null)
+                {
+                    var d = _player.transform.position.y - basket.transform.position.y;
+                    if (d > 0) drop += d;
+                }
+            }
+            catch (Exception)
+            {
+                // No basket found: the configured allowance alone. It only has to be generous.
+            }
+            return drop;
+        }
+
+        private void PollRequest()
+        {
+            if (_op == null) return;
+            if (!_op.isDone) return;
+
+            var req = _req;
+            _op = null;
+            _req = null;
+            if (req == null) return;
+
+            var code = req.responseCode;
+            var text = req.downloadHandler != null ? req.downloadHandler.text : null;
+
+            if (req.result != UnityWebRequest.Result.Success)
+            {
+                // The plan's R13 rule: retry once on a 500/transport error, and not on the 4xx
+                // the docs say are never worth retrying. A 429 waits its Retry-After; this
+                // component gives up, because the throw it was asked for is already being thrown.
+                var retry = code >= 500;
+                TechDiscInputPlugin.Log.LogError($"simulated flight: POST /flights for throw {_reqThrowId} -> HTTP {code} " +
+                                          $"{Snippet(req.error)}{Snippet(text)}" +
+                                          (retry ? " (a 5xx: the same request is not repeated here, because the throw it belongs to is already thrown)" : ""));
+                _whyNoPath = $"the flight request answered HTTP {code}";
+                req.Dispose();
+                return;
+            }
+
+            var path = FlightPath.Parse(text, out var whyNot);
+            req.Dispose();
+            if (path == null)
+            {
+                _whyNoPath = whyNot;
+                TechDiscInputPlugin.Log.LogError($"simulated flight: the response for throw {_reqThrowId} gave no path: {whyNot}{Snippet(text)}");
+                return;
+            }
+
+            _path = path;
+            _pathThrowId = _reqThrowId;
+            _whyNoPath = null;
+            TechDiscInputPlugin.Log.LogInfo($"simulated flight: throw {_pathThrowId} has a path: {path.Summary()}");
+        }
+
+        private void CancelRequest()
+        {
+            try { _req?.Abort(); } catch (Exception) { }
+            try { _req?.Dispose(); } catch (Exception) { }
+            _req = null;
+            _op = null;
+        }
+
+        private void OnDisable()
+        {
+            if (_driving) Detach("the component was disabled");
+            CancelRequest();
+        }
+
+        /// <summary>Short enough for a log line, quoted so a JSON body cannot read as noise.</summary>
+        private static string Snippet(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            var t = s.Length > 220 ? s.Substring(0, 220) + "..." : s;
+            return $" | {t.Replace("\n", " ").Replace("\r", " ")}";
+        }
+    }
+
+}

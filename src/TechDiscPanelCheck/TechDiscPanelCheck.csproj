@@ -59,6 +59,7 @@
     <Compile Include="..\TechDiscInput.Il2Cpp\LaunchOverride.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\AngleProjection.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\ArmStyleRule.cs" />
+    <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscFlight.cs" />
   </ItemGroup>
 
 </Project>

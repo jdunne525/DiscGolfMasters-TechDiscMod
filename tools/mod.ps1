@@ -6,7 +6,8 @@
 #                                     means it loads, and the Tech Disc throws the disc
 #   tools\mod.cmd uninstall           delete those two files again (nothing else is deleted)
 #   tools\mod.cmd play-normal         the plugin's config back to the game's own play: the
-#                                     launch override off, the harness keys off. What a test run
+#                                     launch override off, the harness keys off, the disc flown
+#                                     by the game's own physics engine. What a test run
 #                                     left in the file goes with it.
 #
 # There is no on and no off. An install is an install: the two files go in, doorstop_config.ini
@@ -159,6 +160,12 @@ function Plugin-Config-Notes {
     }
     if ($t -match '(?ms)\[Debug\].*?^\s*LaunchOverrideInGameControls\s*=\s*(\w+)') {
         $notes += "Debug.LaunchOverrideInGameControls = $($Matches[1]) is a key the plugin no longer reads: there is no harness exception to the write rule"
+    }
+    # Option C: the flight itself. Off is normal play, so only the ON case is worth a line.
+    if ($t -match '(?ms)\[TechDisc\].*?^\s*SimulatedFlight\s*=\s*(\w+)') {
+        if ($Matches[1] -eq 'true') {
+            $notes += 'TechDisc.SimulatedFlight is ON: a Tech Disc throw flies a path the TechDisc simulation computed, in still air (that request carries no wind) and handed back to the game at the real ground. tools\mod.cmd play-normal writes it off'
+        }
     }
     if ($t -match '(?ms)\[Launch\].*?^\s*Enabled\s*=\s*(\w+)') {
         if ($Matches[1] -eq 'true') { $notes += 'Launch.Enabled is ON (the launch override is armed at launch)' }

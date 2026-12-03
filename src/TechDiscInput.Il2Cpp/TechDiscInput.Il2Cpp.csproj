@@ -74,6 +74,12 @@
       <HintPath>$(ProxyDir)\UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- Physics: the disc's Rigidbody, which the simulated flight writes its velocity and
+         angular velocity onto while it drives the disc -->
+    <Reference Include="UnityEngine.PhysicsModule">
+      <HintPath>$(ProxyDir)\UnityEngine.PhysicsModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <!-- UGUI: Button.onClick is how the UI driver presses the game's menus, and the
          status HUD is a Canvas with Text and RawImage built from code -->
     <Reference Include="UnityEngine.UI">
