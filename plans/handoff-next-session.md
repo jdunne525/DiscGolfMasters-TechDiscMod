@@ -10,6 +10,13 @@ starting-point document for whoever picks this up next, not a summary of the who
 project — [techdisc-input-feasibility.md](techdisc-input-feasibility.md) is that, and
 section 4b there covers the shipped-build work in full.
 
+## The plan this session is working from
+
+The tuned flight engine (`TechDisc.TunedFlight`, `X1.(main).45`) is built but its flights are not
+yet close enough to TechDisc's, and [tuned-flight-within-5m.md](tuned-flight-within-5m.md) is the
+plan for that: the acceptance test, the four measured causes of the miss, the order of work and
+the request budget for the TechDisc servers.
+
 ## Since this file was written: the TechDisc API side
 
 The next step the task asked for — read speed, spin, hyzer and launch angle from the

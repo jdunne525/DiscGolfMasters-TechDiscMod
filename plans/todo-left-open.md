@@ -125,4 +125,6 @@ panel is what the installer is for".
    reads out of the disc's `flightCurves`, written as `curve,angleRadians,value` rows to a file the
    harness names - would put the asset in place of the guess, and stage 1 would come back near
    1 and 0. The reader is already there (`CurveCapture`, and `fit --curves <file>`); the writer is
-   not, and it is one plugin switch and one run.
+   not, and it is one plugin switch and one run. Item 7 and this one are the two causes of the
+   carry the tuning is still short by, and closing both is planned in
+   [tuned-flight-within-5m.md](tuned-flight-within-5m.md).
