@@ -1,0 +1,4 @@
+# Pilot: one baseline throw at Minoka Springs YELLOW hole 1, to read the course/hole/pin the
+# telemetry will carry and the Explorer's numbers the disc pin reports. Aim 0 = the pad's own aim.
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers
+1,P0,game,55.000,1118.0,0.000,0.000,8.000,0.000,7/5/0/175

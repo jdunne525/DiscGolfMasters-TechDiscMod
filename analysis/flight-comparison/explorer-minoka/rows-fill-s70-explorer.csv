@@ -1,0 +1,11 @@
+# Fill rows for the one condition the matrix session left with no clean throw: S70 (70 mph,
+# baseline spin) flew 122 m along the matrix's line and every one of those landings was
+# out of bounds. after-throw.py turned these three lines, but its own MAX_OFFSET clamp reads
+# the aim as an offset from 0, so the retries it appended went to +16 deg rather than a few
+# degrees off +136 - see README.md. These rows are the same release from lines inside the band
+# the aim sweep found open (+124, +130, +142), so the condition gets a fair chance before the
+# report says it has no clean row here. Same telemetry file as the matrix session.
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers
+1,S70-fill1,game,70.000,1118.0,0.000,0.000,8.000,130.000,7/5/0/175
+2,S70-fill2,game,70.000,1118.0,0.000,0.000,8.000,124.000,7/5/0/175
+3,S70-fill3,game,70.000,1118.0,0.000,0.000,8.000,142.000,7/5/0/175

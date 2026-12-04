@@ -1,0 +1,13 @@
+# Aim sweep on Minoka Springs YELLOW hole 1 with the Explorer: the baseline release turned to
+# the thrower's right, one throw per aim, to find the open field the task asks for (roughly 120
+# deg right of the pad's own aim, which the pilot row put at aim_azimuth_deg -53.194).
+# Judged by after-throw.py with --max-retries 0: every aim throws once, and the row says whether
+# that aim came back clean. aimOffsetDeg positive turns the release to the thrower's RIGHT.
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers
+1,A+100-r1,game,55.000,1118.0,0.000,0.000,8.000,100.000,7/5/0/175
+2,A+106-r1,game,55.000,1118.0,0.000,0.000,8.000,106.000,7/5/0/175
+3,A+112-r1,game,55.000,1118.0,0.000,0.000,8.000,112.000,7/5/0/175
+4,A+118-r1,game,55.000,1118.0,0.000,0.000,8.000,118.000,7/5/0/175
+5,A+124-r1,game,55.000,1118.0,0.000,0.000,8.000,124.000,7/5/0/175
+6,A+130-r1,game,55.000,1118.0,0.000,0.000,8.000,130.000,7/5/0/175
+7,A+136-r1,game,55.000,1118.0,0.000,0.000,8.000,136.000,7/5/0/175

@@ -1,0 +1,463 @@
+{
+  "baseline": {
+    "speedMph": 55.0,
+    "spinRpm": 1118.0,
+    "hyzerDeg": 0.0,
+    "noseDeg": 0.0,
+    "launchDeg": 8.0
+  },
+  "numbers": "7/5/0/175",
+  "repeats": 3,
+  "conditions": [
+    {
+      "id": "B",
+      "variable": "baseline",
+      "delta": {},
+      "note": "the throw every other row is compared to"
+    },
+    {
+      "id": "S40",
+      "variable": "speed",
+      "delta": {
+        "speedMph": 40.0
+      },
+      "note": "one-third slower than the baseline, same spin"
+    },
+    {
+      "id": "S70",
+      "variable": "speed",
+      "delta": {
+        "speedMph": 70.0
+      },
+      "note": "about a third faster, same spin"
+    },
+    {
+      "id": "L3",
+      "variable": "launch angle",
+      "delta": {
+        "launchDeg": 3.0
+      },
+      "note": "a low, flat release"
+    },
+    {
+      "id": "L14",
+      "variable": "launch angle",
+      "delta": {
+        "launchDeg": 14.0
+      },
+      "note": "a high release"
+    },
+    {
+      "id": "H-12",
+      "variable": "hyzer angle",
+      "delta": {
+        "hyzerDeg": -12.0
+      },
+      "note": "anhyzer: tilted away from the fade side"
+    },
+    {
+      "id": "H+12",
+      "variable": "hyzer angle",
+      "delta": {
+        "hyzerDeg": 12.0
+      },
+      "note": "hyzer: tilted into the fade side"
+    },
+    {
+      "id": "P560",
+      "variable": "spin",
+      "delta": {
+        "spinRpm": 560.0
+      },
+      "note": "half the baseline's spin"
+    },
+    {
+      "id": "P1650",
+      "variable": "spin",
+      "delta": {
+        "spinRpm": 1650.0
+      },
+      "note": "one and a half times the baseline's spin"
+    }
+  ],
+  "rows": [
+    {
+      "seq": 1,
+      "id": "B-r1",
+      "condition": "B",
+      "variable": "baseline",
+      "note": "the throw every other row is compared to",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 2,
+      "id": "B-r2",
+      "condition": "B",
+      "variable": "baseline",
+      "note": "the throw every other row is compared to",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 3,
+      "id": "B-r3",
+      "condition": "B",
+      "variable": "baseline",
+      "note": "the throw every other row is compared to",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 4,
+      "id": "S40-r1",
+      "condition": "S40",
+      "variable": "speed",
+      "note": "one-third slower than the baseline, same spin",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 40.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 5,
+      "id": "S40-r2",
+      "condition": "S40",
+      "variable": "speed",
+      "note": "one-third slower than the baseline, same spin",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 40.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 6,
+      "id": "S40-r3",
+      "condition": "S40",
+      "variable": "speed",
+      "note": "one-third slower than the baseline, same spin",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 40.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 7,
+      "id": "S70-r1",
+      "condition": "S70",
+      "variable": "speed",
+      "note": "about a third faster, same spin",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 70.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 8,
+      "id": "S70-r2",
+      "condition": "S70",
+      "variable": "speed",
+      "note": "about a third faster, same spin",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 70.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 9,
+      "id": "S70-r3",
+      "condition": "S70",
+      "variable": "speed",
+      "note": "about a third faster, same spin",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 70.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 10,
+      "id": "L3-r1",
+      "condition": "L3",
+      "variable": "launch angle",
+      "note": "a low, flat release",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 3.0
+    },
+    {
+      "seq": 11,
+      "id": "L3-r2",
+      "condition": "L3",
+      "variable": "launch angle",
+      "note": "a low, flat release",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 3.0
+    },
+    {
+      "seq": 12,
+      "id": "L3-r3",
+      "condition": "L3",
+      "variable": "launch angle",
+      "note": "a low, flat release",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 3.0
+    },
+    {
+      "seq": 13,
+      "id": "L14-r1",
+      "condition": "L14",
+      "variable": "launch angle",
+      "note": "a high release",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 14.0
+    },
+    {
+      "seq": 14,
+      "id": "L14-r2",
+      "condition": "L14",
+      "variable": "launch angle",
+      "note": "a high release",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 14.0
+    },
+    {
+      "seq": 15,
+      "id": "L14-r3",
+      "condition": "L14",
+      "variable": "launch angle",
+      "note": "a high release",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 14.0
+    },
+    {
+      "seq": 16,
+      "id": "H-12-r1",
+      "condition": "H-12",
+      "variable": "hyzer angle",
+      "note": "anhyzer: tilted away from the fade side",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": -12.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 17,
+      "id": "H-12-r2",
+      "condition": "H-12",
+      "variable": "hyzer angle",
+      "note": "anhyzer: tilted away from the fade side",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": -12.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 18,
+      "id": "H-12-r3",
+      "condition": "H-12",
+      "variable": "hyzer angle",
+      "note": "anhyzer: tilted away from the fade side",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": -12.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 19,
+      "id": "H+12-r1",
+      "condition": "H+12",
+      "variable": "hyzer angle",
+      "note": "hyzer: tilted into the fade side",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 12.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 20,
+      "id": "H+12-r2",
+      "condition": "H+12",
+      "variable": "hyzer angle",
+      "note": "hyzer: tilted into the fade side",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 12.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 21,
+      "id": "H+12-r3",
+      "condition": "H+12",
+      "variable": "hyzer angle",
+      "note": "hyzer: tilted into the fade side",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1118.0,
+      "hyzerDeg": 12.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 22,
+      "id": "P560-r1",
+      "condition": "P560",
+      "variable": "spin",
+      "note": "half the baseline's spin",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 560.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 23,
+      "id": "P560-r2",
+      "condition": "P560",
+      "variable": "spin",
+      "note": "half the baseline's spin",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 560.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 24,
+      "id": "P560-r3",
+      "condition": "P560",
+      "variable": "spin",
+      "note": "half the baseline's spin",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 560.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 25,
+      "id": "P1650-r1",
+      "condition": "P1650",
+      "variable": "spin",
+      "note": "one and a half times the baseline's spin",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1650.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 26,
+      "id": "P1650-r2",
+      "condition": "P1650",
+      "variable": "spin",
+      "note": "one and a half times the baseline's spin",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1650.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    },
+    {
+      "seq": 27,
+      "id": "P1650-r3",
+      "condition": "P1650",
+      "variable": "spin",
+      "note": "one and a half times the baseline's spin",
+      "aimOffsetDeg": 136.0,
+      "flightNumbers": "7/5/0/175",
+      "speedMph": 55.0,
+      "spinRpm": 1650.0,
+      "hyzerDeg": 0.0,
+      "noseDeg": 0.0,
+      "launchDeg": 8.0
+    }
+  ]
+}
