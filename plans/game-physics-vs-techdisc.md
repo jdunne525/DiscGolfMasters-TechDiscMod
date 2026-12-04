@@ -491,6 +491,35 @@ the only route that improves the *shape* of the flight (R1–R3) without replaci
 R2's curve cliff is exactly the thing to fit — including its keys, since `CurveEdit` scales and
 offsets the existing curve rather than re-keying it.
 
+**D is built, as `TechDisc.TunedFlight`.** It went a different way than the sketch above, for
+two reasons. `DiscFlightModel.Fit` fits a mold's curves against the developers' own
+`ReferenceShot`s through `Huckit`'s analytic sim, which is a third model of a disc - not the
+`DiscFlightBehaviour` step that actually flies the disc in game - so a curve fitted there is not
+a statement about the physics the disc is under. And its score is the game's own weights
+(`k_CarryScale 0.04` and the rest), which are somebody's judgement rather than a statement of
+what a flight comparison measured. What was written instead is
+[src\TechDiscPhysics](../src\TechDiscPhysics): the game's own step
+- lift along the coefficient curve, drag, pitching moment, the spin bleed and transverse damping
+of `AngularDragForce`, the mold's inertia tensor, `WindPushForce` - rewritten in plain double
+arithmetic, so that a number means the same thing in the tuner and in the game, and then
+`TunedFlight.cs` patches those same quantities where the game reads them. The fitted numbers are
+the curve scales and offset, the angle the curves are read at, the two spin-damping amounts, the
+inertia scale and a turn/fade acceleration; they are fitted with Levenberg-Marquardt on residuals
+normalised by each metric's own spread, in still air, against the flights
+[../analysis/flight-comparison/](../analysis/flight-comparison/) saved. The game's `Fit` machinery
+was left untouched and unused. What the option does, what the fit was fitted on and what it still
+gets wrong is [../analysis/tuned-physics/README.md](../analysis/tuned-physics/README.md), and the
+plugin side is in
+[techdisc-implementation.md](techdisc-implementation.md), "The tuned game engine".
+
+Measured on the same tee, wind off, the 55 mph release: the game as installed comes down 89.1 m
+along the aim line and 16.0 m to the thrower's left, tuned it comes down 94.8 m along and 25.9 m
+to their right, and the saved server flight for that release is 120.6 m along and 31.9 m to the
+right. The sideways half of the disagreement - R3, the fitted-number reason - closes from 48 m to
+6 m. The carry half closes from 31.5 m to 25.8 m, which is what R2's curve cliff and R1's mold
+cost: the tuner's model cannot see the disc's real curve asset, and stage 1 of the fit is the
+correction that stands in for not being able to.
+
 ### E — run TechDisc's model inside the game
 
 Not possible from the public API. The simulator returns a trajectory (`t, p, v, q*`) and accepts

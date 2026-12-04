@@ -112,6 +112,19 @@ if (-not (Test-Path $dll)) { throw "build produced no $dll" }
 New-Item -ItemType Directory -Force -Path (Join-Path $DeployDir 'BepInEx\plugins') | Out-Null
 Copy-Item $dll (Join-Path $DeployDir 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll') -Force
 Write-Host "staged $dll -> $DeployDir\BepInEx\plugins\TechDiscInput.Il2Cpp.dll"
+
+# The tuned flight engine's numbers, next to the plugin: TunedFlight looks for tuned-flight.cfg
+# in the folder the plugin's own assembly is in, so staging it here is what makes an empty
+# TechDisc.TunedFlightFile find a tuning in a deployed or installed game. It is copied only when
+# the fit has been run; the option stays off by default either way, and a game that never turns
+# it on reads nothing from this file.
+$tuning = "$RepoDir\analysis\tuned-physics\tuned-flight.cfg"
+if (Test-Path $tuning) {
+    Copy-Item $tuning (Join-Path $DeployDir 'BepInEx\plugins\tuned-flight.cfg') -Force
+    Write-Host "staged $tuning -> $DeployDir\BepInEx\plugins\tuned-flight.cfg"
+} else {
+    Write-Host "no $tuning - dotnet run --project src\TechDiscPhysics -- fit writes it; TechDisc.TunedFlight would find nothing to apply"
+}
 Write-Host ''
 Write-Host 'Next: tools\install-mod.ps1 -GameDir "<Disc Golf Masters install>"'
 Write-Host '      (it detects the IL2CPP build by GameAssembly.dll and uses this deploy folder)'

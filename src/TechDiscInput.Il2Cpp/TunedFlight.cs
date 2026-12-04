@@ -1,0 +1,418 @@
+// TunedFlight.cs - the option that flies the disc on the game's own aerodynamics, tuned.
+//
+// This is the option the task asked for: not the simulated path of TechDisc.SimulatedFlight, but
+// the game's own flight engine - DiscFlightBehaviour.FixedUpdate, its lift along the disc's own
+// curve asset, its drag, its pitching moment, its spin bleed, its wind push and its PhysX - with
+// a handful of numbers moved on top of it. The numbers come from
+// analysis\tuned-physics\tuned-flight.cfg, which src\TechDiscPhysics fitted against the flights
+// the measurement harness saved: the game's own recorded flights first, then the flights the
+// TechDisc simulation returned for the same releases. The tuning is read as an edit of what the
+// game does today, so an untouched file leaves a normal round exactly as Steam installed it.
+//
+// Ten numbers, five patched methods, each one the game's own seam:
+//   DiscFlightCurves.GetCl/GetCd/GetCm   the coefficient the game just read, scaled, and the
+//                                        angle it was read at, shifted
+//   DiscFlightBehaviour.AngularDragForce the spin bled per step and the transverse spin damped
+//                                        per step, in the game's own shapes
+//   DiscFlightBehaviour.Throw            the mold's inertia tensor, scaled
+//   DiscFlightBehaviour.FixedUpdate      the mold's turn and fade, as sideways acceleration
+//
+// Two of those seams moved. DiscFlightBehaviour.AngleOfAttack and SetInertiaTensor are the
+// methods that compute the angle and write the tensor, and both were patched first and measured
+// to fire 0 times: each is a few lines and this build's IL2CPP compiles them into their callers,
+// so Harmony replaced a body nobody calls. The angle now goes on the three curve reads that use
+// it and the tensor on the Throw that writes it - the same two edits, at the two places the game
+// really does go through.
+//
+// The last one is the only term the shipped aerodynamics do not have. The game has no turn or
+// fade number in its flight: a disc turns there because its pitching moment precesses, and the
+// mold's turn and fade exist only in TechDisc's model - which is why a Captain (turn -2) drifts
+// to the thrower's LEFT in game and to the RIGHT in the server's flight, the thing the flight
+// comparison found. The term is the server's shape: turn while the disc is near its release
+// speed, fade as it loses it, both needing spin to exist at all. With both coefficients 0 the
+// term is nothing, which is the game as it flies today.
+//
+// Wind is untouched. WindPushForce and AirSpeed run as shipped, so a breeze on the hole still
+// moves a tuned disc; the tuning was fitted with Debug.NoWind so that wind is not baked into it.
+//
+// On this IL2CPP build a patch on a MonoBehaviour's own message is the one kind measured to load
+// and never run, which is why every patch here counts the frames it fired and StartupText says
+// the count: a tuned flight that never fired would look like a disc that simply flies badly.
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using BepInEx;
+using BepInEx.Configuration;
+using Dgm;
+using HarmonyLib;
+using TechDiscPhysics;
+using UnityEngine;
+
+namespace TechDiscInput
+{
+    internal static class TunedFlight
+    {
+        internal static ConfigEntry<bool> Enabled;
+        internal static ConfigEntry<string> CfgFile;
+
+        /// <summary>The tuning the game is flying with. null means nothing is applied, which is
+        /// what a missing or unreadable file leaves: the game's own aerodynamics.</summary>
+        internal static AeroTuning Tuning;
+
+        /// <summary>Where the tuning came from, and what was wrong with it if anything was.</summary>
+        internal static string SourcePath = "";
+        internal static readonly List<string> Problems = new List<string>();
+
+        /// <summary>Frames each patch fired, so a run can tell a tuning that applied from a
+        /// patch that bound and never ran.</summary>
+        internal static int CoefficientEdits;
+        internal static int AngleEdits;
+        internal static int SpinEdits;
+        internal static int InertiaEdits;
+        internal static int TurnFadeForces;
+
+        private sealed class Release
+        {
+            public double SpeedMps;
+            public double SpinRadPerSec;
+            public double Turn;
+            public double Fade;
+            public double ArmSign = 1.0;
+        }
+
+        private static readonly Dictionary<DiscFlightBehaviour, Release> _releases =
+            new Dictionary<DiscFlightBehaviour, Release>();
+
+        private static readonly FieldInfo _discField =
+            AccessTools.Field(typeof(DiscFlightBehaviour), "disc");
+        private static readonly FieldInfo _curvesField =
+            AccessTools.Field(typeof(DiscFlightBehaviour), "flightCurves");
+
+        /// <summary>Whether the tuning is on for this disc right now: on by config, not while a
+        /// simulated path is driving this disc, and not before a throw is flying.</summary>
+        private static bool Applies(DiscFlightBehaviour f)
+        {
+            if (Enabled == null || !Enabled.Value || Tuning == null) return false;
+            if (SimulatedFlight.Drives(f)) return false;
+            return true;
+        }
+
+        /// <summary>Read the tuning. Called at Awake and again whenever the game starts a throw
+        /// with no tuning loaded, so a cfg written after the game launched is still found.</summary>
+        internal static void Load()
+        {
+            Problems.Clear();
+            SourcePath = "";
+            Tuning = null;
+
+            string wanted = CfgFile == null ? "" : (CfgFile.Value ?? "");
+            string path = Resolve(wanted);
+            if (path == null)
+            {
+                Problems.Add(wanted.Length > 0
+                    ? "TechDisc.TunedFlightFile names no readable file: " + wanted
+                    : "no tuned-flight.cfg was found next to the mod, in the game's data folder, or in analysis\\tuned-physics");
+                return;
+            }
+            SourcePath = path;
+            string text;
+            try { text = File.ReadAllText(path); }
+            catch (Exception e)
+            {
+                Problems.Add(path + " could not be read: " + e.Message);
+                return;
+            }
+            List<string> problems;
+            AeroTuning t = AeroTuning.FromCfg(text, out problems);
+            Problems.AddRange(problems);
+            Tuning = t;
+        }
+
+        /// <summary>An absolute path is used as given. A bare name, or nothing at all, is looked
+        /// for next to the mod's own files, then in the game's data folder, then in the
+        /// repository's analysis folder, which is where the tuner writes it.</summary>
+        private static string Resolve(string wanted)
+        {
+            List<string> candidates = new List<string>();
+            if (wanted.Length > 0)
+            {
+                if (Path.IsPathRooted(wanted)) candidates.Add(wanted);
+                else
+                {
+                    candidates.Add(Path.Combine(ModFolder(), wanted));
+                    candidates.Add(Path.Combine(GameDataFolder(), wanted));
+                    candidates.Add(Path.Combine(Directory.GetCurrentDirectory(), wanted));
+                }
+            }
+            else
+            {
+                string name = "tuned-flight.cfg";
+                candidates.Add(Path.Combine(ModFolder(), name));
+                candidates.Add(Path.Combine(GameDataFolder(), name));
+                candidates.Add(Path.Combine(Directory.GetCurrentDirectory(),
+                    Path.Combine("analysis", "tuned-physics", name)));
+            }
+            foreach (string c in candidates)
+                try { if (File.Exists(c)) return c; } catch (Exception) { }
+            return null;
+        }
+
+        private static string ModFolder()
+        {
+            try
+            {
+                return Path.GetDirectoryName(typeof(TunedFlight).Assembly.Location) ?? "";
+            }
+            catch (Exception) { return ""; }
+        }
+
+        private static string GameDataFolder()
+        {
+            string low = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            string root = low.Length > 0 ? Path.GetDirectoryName(low) : "";
+            return Path.Combine(root ?? "", Path.Combine("Low", "Spinoff Games", "Disc Golf Masters", "TechDiscInput"));
+        }
+
+        /// <summary>What the game is flying with, said once at startup: a tuned flight nobody
+        /// read would be mistaken for the game's own physics.</summary>
+        internal static string StartupText()
+        {
+            if (Enabled == null || !Enabled.Value)
+                return "FLIGHT TUNING OFF - the game's own aerodynamics, exactly as installed, fly every disc " +
+                       "(TechDisc.TunedFlight is off)";
+            if (Tuning == null)
+                return "FLIGHT TUNING ON but nothing was read, so the game's own aerodynamics fly every disc: " +
+                       string.Join("; ", Problems.ToArray());
+            return "FLIGHT TUNING ON from " + SourcePath + " - the game's own DiscFlightBehaviour flies every " +
+                   "disc, wind included, with " + Tuning +
+                   (Tuning.IsIdentity() ? " (identity: these numbers change nothing)" : "") +
+                   "; fitted by src\\TechDiscPhysics against the saved flights, wind off";
+        }
+
+        /// <summary>Whether each patch actually ran, said after a throw.</summary>
+        internal static string FiredText()
+        {
+            return "tuned flight patch counts: coefficients " + CoefficientEdits + ", angle " + AngleEdits +
+                   ", angular drag " + SpinEdits + ", inertia " + InertiaEdits + ", turn/fade force " + TurnFadeForces;
+        }
+
+        /// <summary>Once a throw is over, say whether the patches ran. A tuned flight whose
+        /// patches never fired is a disc that simply flies like the game, and that is the
+        /// mistake this line exists to make impossible. Throw.ThrowComplete is the game's own
+        /// end-of-throw call - it fires once, with the lie the throw ended on - so this says
+        /// once per throw and then resets the counts.</summary>
+        internal static void ThrowCompletePostfix()
+        {
+            if (Enabled == null || !Enabled.Value || Tuning == null) return;
+            if (CoefficientEdits + AngleEdits + SpinEdits + InertiaEdits + TurnFadeForces == 0) return;
+            TechDiscInputPlugin.Log.LogInfo(FiredText());
+            ResetCounts();
+        }
+
+        internal static void ResetCounts()
+        {
+            CoefficientEdits = AngleEdits = SpinEdits = InertiaEdits = TurnFadeForces = 0;
+        }
+
+        /// <summary>
+        /// The game's AngularDragForce, retuned. The shipped method takes 0.05 of the transverse
+        /// spin off each step and moves the spin about the disc's axis toward 0 by 0.02 rad. The
+        /// prefix keeps what the body-frame spin was before the original ran, and the postfix
+        /// writes what the tuned amounts would have left, in the same two shapes.
+        /// </summary>
+        [HarmonyPatch(typeof(DiscFlightBehaviour), "AngularDragForce")]
+        internal static class AngularDragPatch
+        {
+            private static Vector3 _before;
+            private static bool _kept;
+
+            internal static void Prefix(DiscFlightBehaviour __instance)
+            {
+                _kept = false;
+                if (!Applies(__instance)) return;
+                Transform t = __instance.transform;
+                t.rotation = __instance.rb.rotation;
+                _before = t.InverseTransformDirection(__instance.rb.angularVelocity);
+                _kept = true;
+            }
+
+            internal static void Postfix(DiscFlightBehaviour __instance)
+            {
+                if (!_kept || !Applies(__instance)) return;
+                _kept = false;
+                float factor = TimeStepFactor();
+                double transverse = 1.0 - Tuning.TransverseDragPerStep * factor;
+                if (transverse < 0.0) transverse = 0.0;
+                float spin = MoveTowards(_before.y, 0f, (float)Tuning.SpinBleedRadPerStep);
+                Vector3 tuned = new Vector3(_before.x * (float)transverse, spin, _before.z * (float)transverse);
+                __instance.rb.angularVelocity = __instance.transform.TransformDirection(tuned);
+                SpinEdits++;
+            }
+
+            /// <summary>The shipped step's own factor: 0.05 scaled by Time.fixedDeltaTime / 0.02.</summary>
+            private static float TimeStepFactor()
+            {
+                float dt = Time.fixedDeltaTime;
+                return dt > 0f ? dt / 0.02f : 1f;
+            }
+
+            private static float MoveTowards(float current, float target, float maxDelta)
+            {
+                if (maxDelta <= 0f) return current;
+                if (Mathf.Abs(target - current) <= maxDelta) return target;
+                return current + Mathf.Sign(target - current) * maxDelta;
+            }
+        }
+
+        /// <summary>
+        /// The angle the three curves are read at, shifted by the fitted amount. It goes on the
+        /// three curve reads rather than on DiscFlightBehaviour.AngleOfAttack, which was patched
+        /// first and measured to fire 0 times: that method is a few lines of arithmetic and this
+        /// build's IL2CPP compiles it into the step that calls it, so nothing calls the body
+        /// Harmony replaced. GetCl, GetCd and GetCm are the three places the angle is actually
+        /// used, and a prefix on each shifts what they are handed - which is the same thing a
+        /// curve asset drawn at a shifted angle would be.
+        /// </summary>
+        private static void ShiftAngleOfAttack(ref float aoa)
+        {
+            if (Enabled == null || !Enabled.Value || Tuning == null || Tuning.AoaOffsetDeg == 0.0) return;
+            aoa += (float)(Tuning.AoaOffsetDeg * Math.PI / 180.0);
+            AngleEdits++;
+        }
+
+        /// <summary>The coefficients the disc's own curve asset returned, scaled and shifted. The
+        /// asset is left as installed; these are the game's own curve-edit numbers, the four
+        /// Dgm.DiscFlightModel.CurveEdit holds.</summary>
+        [HarmonyPatch(typeof(DiscFlightCurves), "GetCl")]
+        internal static class LiftCurvePatch
+        {
+            internal static void Prefix(ref float AoA) { ShiftAngleOfAttack(ref AoA); }
+
+            internal static void Postfix(ref float __result)
+            {
+                if (Enabled == null || !Enabled.Value || Tuning == null || Tuning.LiftScale == 1.0) return;
+                __result *= (float)Tuning.LiftScale;
+                CoefficientEdits++;
+            }
+        }
+
+        [HarmonyPatch(typeof(DiscFlightCurves), "GetCd")]
+        internal static class DragCurvePatch
+        {
+            internal static void Prefix(ref float AoA) { ShiftAngleOfAttack(ref AoA); }
+
+            internal static void Postfix(ref float __result)
+            {
+                if (Enabled == null || !Enabled.Value || Tuning == null || Tuning.DragScale == 1.0) return;
+                __result *= (float)Tuning.DragScale;
+                CoefficientEdits++;
+            }
+        }
+
+        [HarmonyPatch(typeof(DiscFlightCurves), "GetCm")]
+        internal static class MomentCurvePatch
+        {
+            internal static void Prefix(ref float AoA) { ShiftAngleOfAttack(ref AoA); }
+
+            internal static void Postfix(ref float __result)
+            {
+                if (Enabled == null || !Enabled.Value || Tuning == null) return;
+                if (Tuning.MomentScale == 1.0 && Tuning.MomentOffset == 0.0) return;
+                __result = __result * (float)Tuning.MomentScale + (float)Tuning.MomentOffset;
+                CoefficientEdits++;
+            }
+        }
+
+        /// <summary>What the disc left with, kept for the turn and fade term: the release speed
+        /// and spin it is measured against, and the mold's own turn and fade numbers.</summary>
+        [HarmonyPatch(typeof(DiscFlightBehaviour), "Throw")]
+        internal static class ThrowPatch
+        {
+            internal static void Postfix(DiscFlightBehaviour __instance, Throw t)
+            {
+                if (Enabled == null || !Enabled.Value || t == null) return;
+                // A tuning written after the game launched is still read: a tuning run finishing
+                // while a session is open is the normal way a person tunes, not an edge case.
+                if (Tuning == null) Load();
+                if (Tuning == null) return;
+                Release r = new Release();
+                // The throw's own numbers, and what the disc actually left with when the throw
+                // carries none yet: UpdateThrowData back-fills launchRPM from the measured spin
+                // later in the flight, and a hand-armed throw can carry a speed with no spin.
+                double speedMps = t.launchSpeed * 0.44704f;
+                if (speedMps <= 1e-6) speedMps = __instance.rb.linearVelocity.magnitude;
+                double spinRad = Math.Abs(t.launchRPM) * 0.10472f;
+                if (spinRad <= 1e-6)
+                    spinRad = Math.Abs(__instance.transform.InverseTransformDirection(__instance.rb.angularVelocity).y);
+                r.SpeedMps = speedMps;
+                r.SpinRadPerSec = spinRad;
+                DiscMold mold = _discField == null ? null : _discField.GetValue(__instance) as DiscMold;
+                if (mold == null && t.disc != null) mold = t.disc.Mold;
+                if (mold != null)
+                {
+                    r.Turn = mold.turn;
+                    r.Fade = mold.fade;
+                }
+                r.ArmSign = (t.forehand ? -1.0 : 1.0) * (t.lefty ? -1.0 : 1.0);
+                _releases[__instance] = r;
+                // The mold's inertia tensor, scaled. The game writes it in SetInertiaTensor, which
+                // Throw calls; that setter is three lines and this build compiles it into Throw, so
+                // a patch on its body would never run (measured: 0 times) and the tensor is scaled
+                // here instead, after Throw wrote it. It is the same lever the tuner fitted:
+                // jxy * mass and jz * mass, multiplied, which is what a pitching moment precesses.
+                if (Applies(__instance) && Tuning.InertiaScale != 1.0)
+                {
+                    __instance.rb.inertiaTensor *= (float)Tuning.InertiaScale;
+                    InertiaEdits++;
+                }
+            }
+        }
+
+        /// <summary>
+        /// The mold's turn and fade, added as sideways acceleration at the end of the game's own
+        /// aerodynamic step, in the shape TechDisc's model uses them. The fitted number is an
+        /// acceleration - the tuner adds it straight to velocity, as FlightModel does - and
+        /// AddForce with ForceMode.Force turns what it is handed into an acceleration by dividing
+        /// by the mass, so the force sent is the acceleration times the disc's mass. Shipped
+        /// WindPushForce sends a force and the tuner's WindPush divides that same shape by the
+        /// mass; this term goes the other way round because it was fitted in m/s^2.
+        /// </summary>
+        [HarmonyPatch(typeof(DiscFlightBehaviour), "FixedUpdate")]
+        internal static class TurnFadePatch
+        {
+            internal static void Postfix(DiscFlightBehaviour __instance)
+            {
+                if (!Applies(__instance)) return;
+                if (Tuning.TurnAccelPerTurnNumber == 0.0 && Tuning.FadeAccelPerFadeNumber == 0.0) return;
+                Rigidbody rb = __instance.rb;
+                float speed = rb.linearVelocity.magnitude;
+                if (speed <= 0.1f) return;
+                Release r;
+                if (!_releases.TryGetValue(__instance, out r) || r.SpeedMps <= 1e-6 || r.SpinRadPerSec <= 1e-6) return;
+                if (r.Turn == 0.0 && r.Fade == 0.0) return;
+
+                double fraction = speed / r.SpeedMps;
+                if (fraction > 1.0) fraction = 1.0;
+                Vector3 up = __instance.transform.up;
+                double spin = Math.Abs(Vector3.Dot(rb.angularVelocity, up));
+                double spinRatio = spin / r.SpinRadPerSec;
+                if (spinRatio > 1.0) spinRatio = 1.0;
+
+                double accel = -(r.Turn * Tuning.TurnAccelPerTurnNumber) * fraction * fraction
+                               - (r.Fade * Tuning.FadeAccelPerFadeNumber) * (1.0 - fraction);
+                accel *= spinRatio * r.ArmSign;
+                if (Math.Abs(accel) < 1e-6) return;
+
+                Vector3 heading = rb.linearVelocity;
+                heading.y = 0f;
+                if (heading.sqrMagnitude < 1e-8f) return;
+                Vector3 right = Vector3.Cross(Vector3.up, heading.normalized);
+                rb.AddForce(right * (float)(accel * rb.mass), ForceMode.Force);
+                TurnFadeForces++;
+            }
+        }
+    }
+}

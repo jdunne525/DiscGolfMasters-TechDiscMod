@@ -42,6 +42,17 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The tuning file's own format, shared as source rather than as a DLL the loader would
+         have to find: src\TechDiscPhysics writes tuned-flight.cfg and the plugin reads it, and
+         the two agree because they compile the same AeroTuning.cs. It is plain System code - no
+         Unity, no Il2Cpp, nothing that touches a disc; TunedFlight.cs is the only file in the
+         plugin that does. AeroMath.cs comes along because AeroTuning's curve-edit numbers are
+         read through it. The tuner's flight integrator stays in the tuner. -->
+    <Compile Include="..\TechDiscPhysics\AeroTuning.cs" Link="AeroTuning.cs" />
+    <Compile Include="..\TechDiscPhysics\AeroMath.cs" Link="AeroMath.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- compile-only: the loader supplies these at runtime -->
     <Reference Include="BepInEx.Core">
       <HintPath>$(BepInExDir)\BepInEx.Core.dll</HintPath>

@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Tests for the tuned flight engine: src\TechDiscPhysics.
+
+    They are the unit-test framework the tuning was checked with. Most of them need no data and
+    no game: they fly throws in still air and assert what the arithmetic does - a disc flies
+    forward and lands, lift buys carry and drag costs it, a wind is subtracted from the airspeed
+    and pushes the disc, a mold's turn drifts it to the thrower's right and its fade back left,
+    and the ten tuning numbers round-trip through the cfg file the game reads.
+
+    The last file is the one that uses the repo's own measurements: it reads the flights the
+    measurement harness saved and asserts that the committed tuning lands closer to TechDisc's
+    flights than the game's own aerodynamics do. No test here asks the TechDisc API: the flights
+    are rows already on disk.
+
+      dotnet test tests\TechDiscPhysics.Tests\TechDiscPhysics.Tests.csproj
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>TechDiscPhysics.Tests</AssemblyName>
+    <RootNamespace>TechDiscPhysics.Tests</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- the same sources the game flies with, not a copy of them -->
+    <Compile Include="..\..\src\TechDiscPhysics\AeroMath.cs" Link="AeroMath.cs" />
+    <Compile Include="..\..\src\TechDiscPhysics\AeroTuning.cs" Link="AeroTuning.cs" />
+    <Compile Include="..\..\src\TechDiscPhysics\FlightModel.cs" Link="FlightModel.cs" />
+    <Compile Include="..\..\src\TechDiscPhysics\TelemetryTargets.cs" Link="TelemetryTargets.cs" />
+    <Compile Include="..\..\src\TechDiscPhysics\Fitter.cs" Link="Fitter.cs" />
+    <Compile Include="..\..\src\TechDiscPhysics\Tuner.cs" Link="Tuner.cs" />
+    <Compile Include="..\..\src\TechDiscPhysics\Report.cs" Link="Report.cs" />
+  </ItemGroup>
+
+</Project>

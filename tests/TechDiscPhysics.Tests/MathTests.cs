@@ -1,0 +1,390 @@
+// MathTests.cs - the arithmetic under the flight: curves, frames, tuning numbers, and the fitter.
+//
+// These are the parts a wrong sign would ruin quietly. A curve that is not a cubic Hermite reads
+// a coefficient nobody drew; a frame that is not the transpose of its inverse reads the angle of
+// attack on the wrong axis; a tuning whose inverse is not its inverse tunes a disc twice.
+
+using System;
+using System.Collections.Generic;
+using TechDiscPhysics;
+using Xunit;
+
+namespace TechDiscPhysics.Tests
+{
+    public class CurveTests
+    {
+        [Fact]
+        public void CurveHoldsItsEndValuesOutsideItsKeys()
+        {
+            AeroCurve c = new AeroCurve(new[] { -1.0, 0.0, 1.0 }, new[] { 0.2, 0.5, 0.9 });
+            Assert.Equal(0.2, c.Evaluate(-5.0), 9);
+            Assert.Equal(0.9, c.Evaluate(5.0), 9);
+            Assert.Equal(0.5, c.Evaluate(0.0), 9);
+        }
+
+        [Fact]
+        public void CurvePassesThroughEveryKey()
+        {
+            double[] angles = GameCurvePresets.Angles;
+            AeroCurve cl = GameCurvePresets.Lift(MoldClass.Driver);
+            for (int i = 0; i < angles.Length; i++)
+                Assert.Equal(GameCurvePresets.DriverCl[i], cl.Evaluate(angles[i]), 6);
+        }
+
+        [Fact]
+        public void CurveIsAHermiteBetweenItsKeys()
+        {
+            // Two keys with values 0 and 1 over a unit span: the Hermite through them with a
+            // tangent of 1 at each end is t at the ends and s(1-t)*2*t + t^3 in the middle.
+            AeroCurve c = new AeroCurve(new[] { 0.0, 1.0 }, new[] { 0.0, 1.0 });
+            double t = 0.4;
+            double want = (2 * t * t * t - 3 * t * t + 1) * 0.0 + (t * t * t - 2 * t * t + t) * 1.0
+                          + (-2 * t * t * t + 3 * t * t) * 1.0 + (t * t * t - t * t) * 1.0;
+            Assert.Equal(want, c.Evaluate(t), 9);
+        }
+
+        [Fact]
+        public void DriverCurveReadsLessLiftAtANegativeAngleThanAtZero()
+        {
+            AeroCurve cl = GameCurvePresets.Lift(MoldClass.Driver);
+            Assert.True(cl.Evaluate(-0.05) < cl.Evaluate(0.0));
+            Assert.True(cl.Evaluate(0.1) > cl.Evaluate(0.0));
+        }
+
+        [Fact]
+        public void CurveRefusesUnsortedKeys()
+        {
+            Assert.Throws<ArgumentException>(
+                () => new AeroCurve(new[] { 0.0, -1.0, 1.0 }, new[] { 0.0, 0.1, 0.2 }));
+        }
+
+        [Fact]
+        public void MoldInertiaFollowsTheShippedConstants()
+        {
+            double jxy, jz;
+            Molds.Inertia("DistanceDriver", out jxy, out jz);
+            Assert.Equal(0.00386, jxy, 6);
+            Assert.Equal(0.0077, jz, 6);
+            Molds.Inertia("Midrange", out jxy, out jz);
+            Assert.Equal(0.00406, jxy, 6);
+            Assert.Equal(0.00815, jz, 6);
+            Molds.Inertia("Putter", out jxy, out jz);
+            Assert.Equal(0.00423, jxy, 6);
+            Assert.Equal(0.00846, jz, 6);
+        }
+
+        [Fact]
+        public void InertiaTensorCarriesTheMassAsTheGameWritesIt()
+        {
+            DiscSpec d = DiscSpec.ForMold("DistanceDriver", 0.175, 0.210);
+            Assert.Equal(0.00386 * 0.175, d.ITransverse, 9);
+            Assert.Equal(0.0077 * 0.175, d.IUp, 9);
+            Assert.True(d.IUp > d.ITransverse);   // a disc is harder to roll than to spin
+            Assert.Equal(0.210 * 0.210 * Math.PI / 4.0, d.AreaM2, 9);
+        }
+    }
+
+    public class FrameTests
+    {
+        [Fact]
+        public void GroundDiscAndDiscGroundAreEachOther()
+        {
+            Mat3 a = Mat3.GroundDisc(0.3, -0.2, 0.1);
+            Mat3 b = Mat3.DiscGround(0.3, -0.2, 0.1);
+            Mat3 identity = a.Multiply(b);
+            Assert.Equal(1.0, identity.M00, 9);
+            Assert.Equal(0.0, identity.M01, 9);
+            Assert.Equal(0.0, identity.M02, 9);
+            Assert.Equal(0.0, identity.M10, 9);
+            Assert.Equal(1.0, identity.M11, 9);
+            Assert.Equal(0.0, identity.M12, 9);
+            Assert.Equal(0.0, identity.M20, 9);
+            Assert.Equal(0.0, identity.M21, 9);
+            Assert.Equal(1.0, identity.M22, 9);
+        }
+
+        [Fact]
+        public void SlipWindAndWindSlipAreEachOther()
+        {
+            Mat3 a = Mat3.SlipWind(0.4);
+            Mat3 b = Mat3.WindSlip(0.4);
+            Vec3 v = new Vec3(1.0, 2.0, 3.0);
+            Vec3 back = b.Multiply(a.Multiply(v));
+            Assert.Equal(v.X, back.X, 9);
+            Assert.Equal(v.Y, back.Y, 9);
+            Assert.Equal(v.Z, back.Z, 9);
+        }
+
+        [Fact]
+        public void SlipFrameTurnsAboutTheSpinAxisOnly()
+        {
+            // The disc's own up is unchanged by the slip frame: the slip frame is the disc frame
+            // yawed about its spin axis, so the z row stays (0,0,1).
+            Mat3 s = Mat3.DiscSlip(0.7);
+            Assert.Equal(0.0, s.M20, 9);
+            Assert.Equal(0.0, s.M21, 9);
+            Assert.Equal(1.0, s.M22, 9);
+        }
+
+        [Fact]
+        public void GroundFrameHasItsYToTheThrowersLeft()
+        {
+            // T.ToUnityCoord(v) = (v.x, v.z, v.y) is the shipped map, so the ground frame's y is
+            // Unity's z (the thrower's left, since Unity's +z is left of a +x-forward throw) and
+            // the reported right is the negation of y.
+            Assert.Equal(-2.0, FlightEngine.RightOf(new Vec3(10, 2, 1)), 9);
+            Assert.Equal(2.0, FlightEngine.RightOf(new Vec3(10, -2, 1)), 9);
+        }
+    }
+
+    public class TuningTests
+    {
+        [Fact]
+        public void IdentityIsTheGameAsItFliesToday()
+        {
+            AeroTuning t = AeroTuning.Identity();
+            Assert.True(t.IsIdentity());
+            double key = 0.05235987756;   // the eleventh key of all three curves
+            Assert.Equal(0.25, t.LiftAt(key, GameCurvePresets.Lift(MoldClass.Driver)), 6);
+            Assert.Equal(0.073, t.DragAt(key, GameCurvePresets.Drag(MoldClass.Driver)), 6);
+            Assert.Equal(-0.004, t.MomentAt(key, GameCurvePresets.Moment(MoldClass.Driver)), 6);
+        }
+
+        [Fact]
+        public void CfgRoundTripsEveryNumber()
+        {
+            AeroTuning t = new AeroTuning
+            {
+                LiftScale = 0.8, DragScale = 1.2, MomentScale = 0.4, MomentOffset = 0.002,
+                AoaOffsetDeg = 3.5, SpinBleedRadPerStep = 0.01, TransverseDragPerStep = 0.11,
+                InertiaScale = 2.0, TurnAccelPerTurnNumber = 1.7, FadeAccelPerFadeNumber = 0.6,
+            };
+            List<string> problems;
+            AeroTuning back = AeroTuning.FromCfg(t.ToCfg(), out problems);
+            Assert.Empty(problems);
+            Assert.Equal(t.LiftScale, back.LiftScale, 6);
+            Assert.Equal(t.DragScale, back.DragScale, 6);
+            Assert.Equal(t.MomentScale, back.MomentScale, 6);
+            Assert.Equal(t.MomentOffset, back.MomentOffset, 6);
+            Assert.Equal(t.AoaOffsetDeg, back.AoaOffsetDeg, 6);
+            Assert.Equal(t.SpinBleedRadPerStep, back.SpinBleedRadPerStep, 6);
+            Assert.Equal(t.TransverseDragPerStep, back.TransverseDragPerStep, 6);
+            Assert.Equal(t.InertiaScale, back.InertiaScale, 6);
+            Assert.Equal(t.TurnAccelPerTurnNumber, back.TurnAccelPerTurnNumber, 6);
+            Assert.Equal(t.FadeAccelPerFadeNumber, back.FadeAccelPerFadeNumber, 6);
+        }
+
+        [Fact]
+        public void CfgLeavesTheGameAloneOnANumberItCannotReadAndSaysSo()
+        {
+            List<string> problems;
+            AeroTuning t = AeroTuning.FromCfg("liftScale=0.9\nmomentOffset=nonsense\nbogus=1\n", out problems);
+            Assert.Equal(0.9, t.LiftScale, 6);
+            Assert.Equal(1.0, t.MomentScale, 6);
+            Assert.Equal(2, problems.Count);
+        }
+
+        [Fact]
+        public void MissingKeysKeepTheGamesOwnValues()
+        {
+            List<string> problems;
+            AeroTuning t = AeroTuning.FromCfg("# nothing here\ndragScale=2\n", out problems);
+            Assert.Empty(problems);
+            Assert.Equal(2.0, t.DragScale, 6);
+            Assert.Equal(1.0, t.LiftScale, 6);
+            Assert.Equal(0.02, t.SpinBleedRadPerStep, 9);
+            Assert.Equal(0.05, t.TransverseDragPerStep, 9);
+        }
+
+        [Fact]
+        public void SpinBleedIsAcceptedPerSecondAsTheShippedConstantNamesIt()
+        {
+            List<string> problems;
+            AeroTuning t = AeroTuning.FromCfg("spinBleedRadPerSec=1\n", out problems);
+            Assert.Empty(problems);
+            Assert.Equal(0.02, t.SpinBleedRadPerStep, 9);   // 1 rad/s at the 0.02 s step
+        }
+
+        [Fact]
+        public void ComposeMultipliesTheCurveScalesAndShiftsTheMomentOffset()
+        {
+            AeroTuning a = new AeroTuning { LiftScale = 2.0, MomentScale = 3.0, MomentOffset = 0.1 };
+            AeroTuning b = new AeroTuning { LiftScale = 0.5, MomentScale = 2.0, MomentOffset = 0.2 };
+            AeroTuning c = a.ComposedWith(b);
+            Assert.Equal(1.0, c.LiftScale, 9);
+            Assert.Equal(6.0, c.MomentScale, 9);
+            // a's offset is scaled by b's scale before b's offset is added: the order the game's
+            // own CurveEdit applies them.
+            Assert.Equal(0.4, c.MomentOffset, 9);
+        }
+
+        [Fact]
+        public void ComposeReplacesTheStepAmountsAndAddsTheTurnAndFadeTerms()
+        {
+            AeroTuning a = new AeroTuning { SpinBleedRadPerStep = 0.03, TransverseDragPerStep = 0.2,
+                                            TurnAccelPerTurnNumber = 1.0 };
+            AeroTuning b = new AeroTuning { SpinBleedRadPerStep = 0.01, TransverseDragPerStep = 0.05,
+                                            TurnAccelPerTurnNumber = 2.0 };
+            AeroTuning c = a.ComposedWith(b);
+            Assert.Equal(0.01, c.SpinBleedRadPerStep, 9);
+            Assert.Equal(0.05, c.TransverseDragPerStep, 9);
+            Assert.Equal(3.0, c.TurnAccelPerTurnNumber, 9);
+        }
+
+        [Fact]
+        public void InverseUndoesACurveEdit()
+        {
+            AeroTuning t = new AeroTuning { LiftScale = 0.7, DragScale = 1.4, MomentScale = 0.5,
+                                            MomentOffset = 0.003, AoaOffsetDeg = 4.0, InertiaScale = 3.0 };
+            AeroTuning back = t.ComposedWith(t.Inverse());
+            Assert.True(back.IsIdentity() || Math.Abs(back.LiftScale - 1.0) < 1e-9);
+            Assert.Equal(1.0, back.LiftScale, 9);
+            Assert.Equal(1.0, back.DragScale, 9);
+            Assert.Equal(1.0, back.MomentScale, 9);
+            Assert.Equal(0.0, back.MomentOffset, 9);
+            Assert.Equal(0.0, back.AoaOffsetDeg, 9);
+            Assert.Equal(1.0, back.InertiaScale, 9);
+        }
+    }
+
+    public class FitterTests
+    {
+        [Fact]
+        public void LinearSolverSolvesASmallSystem()
+        {
+            double[,] a = { { 2, 1 }, { 1, 3 } };
+            double[] b = { 5, 10 };
+            double[] x;
+            Assert.True(Fitter.Solve(a, b, out x));
+            Assert.Equal(1.0, x[0], 9);
+            Assert.Equal(3.0, x[1], 9);
+        }
+
+        [Fact]
+        public void LinearSolverRefusesASingularMatrix()
+        {
+            double[,] a = { { 1, 2 }, { 2, 4 } };
+            double[] x;
+            Assert.False(Fitter.Solve(a, new[] { 1.0, 2.0 }, out x));
+        }
+
+        [Fact]
+        public void LevenbergMarquardtSolvesAConsistentSystemToItsRoot()
+        {
+            // Three residuals of one parameter that agree on p = 2: the cost there is 0, and a
+            // Gauss-Newton step on a linear residual lands on it in one step.
+            ParamSet ps = new ParamSet(new Param("p", -5.0, 5.0, 0.0));
+            int evals;
+            FitResult r = Fitter.LevenbergMarquardt(ps, new[] { 0.0 },
+                delegate(double[] v)
+                {
+                    double p = v[0];
+                    return new[] { p - 2.0, 2 * p - 4.0, 3 * p - 6.0 };
+                }, 30, out evals);
+            Assert.Equal(2.0, r.Values[0], 4);
+            Assert.True(r.Cost < 1e-6, "cost " + r.Cost);
+        }
+
+        [Fact]
+        public void LevenbergMarquardtFindsTheCompromiseOfAnInconsistentSystem()
+        {
+            // No p makes these three zero, which is what a fit to measured flights is: several
+            // throws that cannot all be met. The least-squares answer of 2p-3, p+1 and 4p-8 is
+            // p = 74/42, from 42p - 74 = 0, and its cost is the residual left over.
+            ParamSet ps = new ParamSet(new Param("p", -5.0, 5.0, 0.0));
+            int evals;
+            FitResult r = Fitter.LevenbergMarquardt(ps, new[] { 0.0 },
+                delegate(double[] v)
+                {
+                    double p = v[0];
+                    return new[] { 2 * p - 3, p + 1, 4 * p - 8 };
+                }, 30, out evals);
+            Assert.Equal(74.0 / 42.0, r.Values[0], 4);
+            double p = 74.0 / 42.0;
+            Assert.Equal((2 * p - 3) * (2 * p - 3) + (p + 1) * (p + 1) + (4 * p - 8) * (4 * p - 8),
+                         r.Cost, 3);
+        }
+
+        [Fact]
+        public void PatternSearchFindsASmoothMinimumWithoutADerivative()
+        {
+            ParamSet ps = new ParamSet(new Param("p", -4.0, 4.0, -3.0));
+            int evals;
+            FitResult r = Fitter.PatternSearch(ps, new[] { -3.0 },
+                delegate(double[] v) { return new[] { v[0] - 1.7 }; }, 80, 0.2, out evals);
+            Assert.Equal(1.7, r.Values[0], 2);
+        }
+
+        [Fact]
+        public void FitNeverLeavesItsBounds()
+        {
+            ParamSet ps = new ParamSet(new Param("p", 0.0, 1.0, 0.5));
+            int evals;
+            // The minimum of this residual is outside the bound, so the answer must sit on it.
+            FitResult r = Fitter.LevenbergMarquardt(ps, new[] { 0.5 },
+                delegate(double[] v) { return new[] { v[0] - 10.0 }; }, 30, out evals);
+            Assert.Equal(1.0, r.Values[0], 6);
+        }
+
+        [Fact]
+        public void MultiStartSaysWhichStartsItTried()
+        {
+            ParamSet ps = new ParamSet(new Param("p", 0.0, 2.0, 1.0));
+            FitResult r = Fitter.MultiStart(ps, delegate(double[] v) { return new[] { v[0] - 1.25 }; },
+                                            2, 7, 20);
+            Assert.Equal(1.25, r.Values[0], 2);
+            string notes = string.Join(" ", r.Notes.ToArray());
+            Assert.Contains("starts tried: 3", notes);
+            Assert.Contains("second best cost", notes);
+        }
+
+        [Fact]
+        public void ResidualsAreNormalisedByTheQuantityTheyMeasure()
+        {
+            FlightCase c = Case();
+            // A 60 m carry error and a 15 m sideways error are asked for equally.
+            Assert.Equal(1.0, (c.Target.CarryM + 60 - c.Target.CarryM) / Residuals.Scale(FlightMetric.Carry), 9);
+            Assert.Equal(1.0, 15.0 / Residuals.Scale(FlightMetric.Right), 9);
+        }
+
+        [Fact]
+        public void ResidualsTreatANumberThatIsNotANumberAsWrongRatherThanAsACrash()
+        {
+            // A tuning that cannot produce a flight must read as a bad tuning rather than throw:
+            // the fitter spends every evaluation inside this function.
+            FlightCase c = Case();
+            Func<FlightCase, AeroTuning, FlightResult> sim =
+                delegate(FlightCase x, AeroTuning t)
+                {
+                    return new FlightResult
+                    {
+                        CarryM = double.NaN, RightM = double.NaN,
+                        ApexAboveReleaseM = double.NaN, EndSec = double.NaN,
+                    };
+                };
+            double[] r = Residuals.Of(new[] { c }, AeroTuning.Identity(), sim, FlightMetrics.All);
+            Assert.Equal(FlightMetrics.All.Length, r.Length);
+            foreach (double v in r) Assert.Equal(Residuals.BadResidual, v, 6);
+        }
+
+        [Fact]
+        public void ResidualsTreatATuningThatThrowsAsWrongToo()
+        {
+            FlightCase c = Case();
+            Func<FlightCase, AeroTuning, FlightResult> sim =
+                delegate(FlightCase x, AeroTuning t) { throw new InvalidOperationException("a bad tuning"); };
+            double[] r = Residuals.Of(new[] { c }, AeroTuning.Identity(), sim, FlightMetrics.All);
+            foreach (double v in r) Assert.Equal(Residuals.BadResidual, v, 6);
+        }
+
+        private static FlightCase Case()
+        {
+            return new FlightCase
+            {
+                Throw = new ThrowSetup { SpeedMph = 55, SpinRpm = 1118, Label = "t", Disc = "Captain", MoldType = "DistanceDriver" },
+                Target = new FlightTarget { CarryM = 90, RightM = -14, ApexAboveReleaseM = 5.6, AirTimeSec = 5.8 },
+                Origin = "test",
+            };
+        }
+    }
+}

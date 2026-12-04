@@ -167,6 +167,16 @@ function Plugin-Config-Notes {
             $notes += 'TechDisc.SimulatedFlight is ON: a Tech Disc throw flies a path the TechDisc simulation computed, in still air (that request carries no wind) and handed back to the game at the real ground. tools\mod.cmd play-normal writes it off'
         }
     }
+    # The tuned flight: the game's own aerodynamics with a fitted tuning on top. Off is normal
+    # play, so only the ON case and a tuning file named by hand are worth a line.
+    if ($t -match '(?ms)\[TechDisc\].*?^\s*TunedFlight\s*=\s*(\w+)') {
+        if ($Matches[1] -eq 'true') {
+            $notes += "TechDisc.TunedFlight is ON: the game itself flies every disc, with the fitted numbers from tuned-flight.cfg put on the disc lift, drag, moment, angle of attack, spin bleed, transverse drag, inertia and turn/fade. tools\mod.cmd play-normal writes it off; dotnet run --project src\TechDiscPhysics -- fit writes the numbers"
+        }
+    }
+    if ($t -match '(?ms)\[TechDisc\].*?^\s*TunedFlightFile[ \t]*=[ \t]*([^\r\n]*)') {
+        if ($Matches[1].Trim().Length -gt 0) { $notes += "TechDisc.TunedFlightFile is " + $Matches[1].Trim() + " - a tuning file named by hand; an empty value looks next to the mod, then in the game's data folder, then in analysis\tuned-physics\tuned-flight.cfg" }
+    }
     if ($t -match '(?ms)\[Launch\].*?^\s*Enabled\s*=\s*(\w+)') {
         if ($Matches[1] -eq 'true') { $notes += 'Launch.Enabled is ON (the launch override is armed at launch)' }
     }

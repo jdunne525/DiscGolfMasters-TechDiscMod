@@ -81,7 +81,7 @@ namespace TechDiscModGui
         private TextBox _keyBox;
         private TextBox _logBox;
         private CheckBox _chkShowKey;
-        private CheckBox _chkAutoThrow, _chkHud, _chkInvertNose, _chkSimulatedFlight;
+        private CheckBox _chkAutoThrow, _chkHud, _chkInvertNose, _chkSimulatedFlight, _chkTunedFlight;
 
         public MainForm()
         {
@@ -521,6 +521,13 @@ namespace TechDiscModGui
                 Margin = new Padding(0, 4, 20, 4),
             };
             _chkSimulatedFlight.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "SimulatedFlight", _chkSimulatedFlight.Checked); };
+            _chkTunedFlight = new CheckBox
+            {
+                AutoSize = true,
+                Text = "Fly the disc on the tuned game engine (TechDisc.TunedFlight)",
+                Margin = new Padding(0, 4, 20, 4),
+            };
+            _chkTunedFlight.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "TunedFlight", _chkTunedFlight.Checked); };
 
             var checks = WrapAt(new FlowLayoutPanel
             {
@@ -534,6 +541,7 @@ namespace TechDiscModGui
             checks.Controls.Add(_chkHud);
             checks.Controls.Add(_chkInvertNose);
             checks.Controls.Add(_chkSimulatedFlight);
+            checks.Controls.Add(_chkTunedFlight);
             Span(t, checks);
 
             var note = Note(
@@ -553,6 +561,13 @@ namespace TechDiscModGui
                 "game at the first touch of the real ground, or when the path runs out, with the game's " +
                 "physics back on it. Nothing else changes: the game keeps the lie, the score, the " +
                 "camera and every throw that did not come from the Tech Disc. " +
+                "The tuned box is the other answer to the same gap between the game's flights and the " +
+                "Tech Disc's: it asks the Tech Disc servers nothing and keeps this hole's wind and " +
+                "terrain, because the game's own engine flies the disc with the fitted numbers from tuned-flight.cfg put on " +
+                "the disc's lift, drag, moment, the angle they are read at, its spin bleed, its " +
+                "transverse drag, its inertia and its turn and fade. Those numbers come from a fitting " +
+                "done offline against the flights saved in this repo, and the box is off by default, " +
+                "which leaves the game's aerodynamics exactly as installed. " +
                 "These boxes write the plugin's config file; a running game rewrites that file when " +
                 "it exits, so change them while the game is closed.");
             Span(t, note);
@@ -735,6 +750,7 @@ namespace TechDiscModGui
                 _chkHud.Checked = st.ShowStatusHud;
                 _chkInvertNose.Checked = st.InvertNose;
                 _chkSimulatedFlight.Checked = st.SimulatedFlight;
+                _chkTunedFlight.Checked = st.TunedFlight;
 
                 _lKeyState.Text = st.TokenPresent
                     ? $"{st.TokenDescribe} from {st.TokenSource}" +
@@ -894,7 +910,7 @@ namespace TechDiscModGui
         private void Revert(ModState st)
         {
             _suppress = true;
-            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; _chkSimulatedFlight.Checked = st.SimulatedFlight; }
+            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; _chkSimulatedFlight.Checked = st.SimulatedFlight; _chkTunedFlight.Checked = st.TunedFlight; }
             _suppress = false;
         }
 

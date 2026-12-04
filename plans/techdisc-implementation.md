@@ -1187,7 +1187,7 @@ roll to the final lie while the log's carry is the path's (R5). All four are sai
 entry's own description, in the panel's note, in the README and in the log line printed at
 Awake, so nobody has to rediscover them from a flight that looks wrong.
 
-`tools	echdisc-stub.py` answers `POST /v2/flights` with the documented arrays - non-uniform
+`tools\techdisc-stub.py` answers `POST /v2/flights` with the documented arrays - non-uniform
 sample times, positions at 3 decimals, quaternion parts at 6 so they are not unit length, a sign
 flip where the spin crosses half a turn - and reproduces the two refusals the endpoints have:
 `422 low_speed_throw` under 10 mph and a 422 for a body without all four flight numbers. A game
@@ -1230,3 +1230,116 @@ nothing for them.
 line of every throw repeats the wind state and the disc pin, because a flight that comes out
 shorter or straighter than another run's is read as a physics difference unless the record says
 the wind was switched off and the disc was pinned.
+
+## The tuned game engine: the game's own flight step, with fitted numbers on it
+
+`TechDisc.TunedFlight` is the mod's other way to change how a disc flies, and the one that
+asks nothing of anybody. [game-physics-vs-techdisc.md](game-physics-vs-techdisc.md) measured
+how far the game's aerodynamics are from a Tech Disc simulation - 15.2 m short on average, and
+across the aim line on the *other side* of it, -9.9 m in game against +13.8 m in the paths -
+and option C answered that by handing the disc to a path the servers computed. This option
+answers it by keeping the game's own `DiscFlightBehaviour` - its lift along the disc's curve
+asset, its drag, its pitching moment, its spin bleed, this hole's `WindPushForce`, its PhysX,
+its terrain - and moving numbers on top of that step. They are fitted in
+[src\TechDiscPhysics](../src/TechDiscPhysics) against flights the measurement harness already
+saved, written to `analysis\tuned-physics\tuned-flight.cfg`, and read by the plugin.
+[../analysis/tuned-physics/README.md](../analysis/tuned-physics/README.md) is the fitting side:
+what the fit was fitted on, how it was solved, and how far off it still is.
+
+| key | default | what it is for |
+|---|---|---|
+| `TechDisc.TunedFlight` | `false` | on, the game's own aerodynamics fly every disc with the fitted edit on them. Off - normal play - no patch of `TunedFlight.cs` touches anything, and a round flies as the game was installed |
+| `TechDisc.TunedFlightFile` | empty | which tuning file to read. Empty looks for `tuned-flight.cfg` next to the mod's own files, then in the game's `Low\Spinoff Games\Disc Golf Masters\TechDiscInput` data folder, then in `analysis\tuned-physics` of the game's working folder. A bare name is looked for in those three; a path with a separator in it is read as given. A file that cannot be read leaves the game's aerodynamics alone and says so in the log |
+
+The panel's `Fly the disc on the tuned game engine (TechDisc.TunedFlight)` box sets the first
+key, `tools\mod.cmd play-normal` writes it off, and `tools\mod.cmd status` says which flight
+option is on - including both being on, which it reports as both rather than picking one. The
+two options are alternatives: while a simulated path is driving a disc, every tuned-flight patch
+declines to touch that disc, because the game's step is already switched off for it.
+
+**The seams, and why they are the seams they are.** Five patched methods:
+
+| patched | handlers | what it moves |
+|---|---|---|
+| `DiscFlightCurves.GetCl`/`GetCd`/`GetCm` | prefix + postfix | the angle the coefficient is read at, shifted; the coefficient itself, scaled (`GetCm` also shifted) - which is what the game's own `DiscFlightModel.CurveEdit` numbers do to a curve asset |
+| `DiscFlightBehaviour.AngularDragForce` | prefix + postfix | the spin bled per step and the transverse spin damped per step, in the shipped method's own two shapes - `1 - 0.05 * TimeStepFactor()` and `MoveTowards(y, 0, 0.02)` - with the fitted amounts in place of 0.05 and 0.02 |
+| `DiscFlightBehaviour.Throw` | postfix | the mold's inertia tensor, scaled, after the game wrote it from `jxy * mass` and `jz * mass`; and the release the turn/fade term is measured against |
+| `DiscFlightBehaviour.FixedUpdate` | postfix | the mold's `turn` and `fade` as sideways acceleration - the one term the shipped aerodynamics have no place for |
+| `Throw.ThrowComplete` | postfix | one line per throw saying whether the patches ran |
+
+Two of those seams are not where they were written first. `DiscFlightBehaviour.AngleOfAttack`
+is the method that computes the angle of attack and `DiscFlightBehaviour.SetInertiaTensor` is
+the method that writes the tensor; both were patched and measured to fire **0 times** - the
+first run's count line read `coefficients 14703, angle 0, angular drag 921, inertia 0,
+turn/fade force 921`. Each is a few lines of arithmetic, and this build's IL2CPP compiles such a
+method into its caller, so Harmony replaced a body nobody calls. The angle now goes on the three
+curve reads that use it - a prefix shifts the `AoA` argument before `AnimationCurve.Evaluate` -
+and the tensor rides on the `Throw` that writes it: the same two edits, moved to the two places
+the game actually goes through. The count line then reads `coefficients 14976, angle 14976,
+angular drag 813, inertia 1, turn/fade force 813`, and `Harmony patches applied` is 18 where it
+was 20.
+
+**The turn and fade term is the disagreement in one place.** The game has no turn or fade number
+in its flight: a disc turns there because its pitching moment precesses. Tech Disc's model has
+both, and they are what makes a Captain (turn -2) drift to the thrower's LEFT in game and to the
+RIGHT in a server's flight. The term is the server's shape - turn while the disc is near its
+release speed, fade as it loses it, both needing spin to exist at all, with the forehand and
+lefty sign the game's own release uses - applied along the disc's heading. Both coefficients at
+0 leave the term out, which is the game as it flies today. It is sent as
+`AddForce(right * accel * rb.mass, ForceMode.Force)` because the fitted number is an
+acceleration and that mode divides by the mass: a 0.23 kg disc would otherwise get 4.3 times the
+acceleration the tuner fitted. `WindPushForce` goes the other way round - the game sends a force
+and the tuner's `WindPush` divides that same shape by the mass - so each side is consistent with
+its own.
+
+**Wind stays.** `WindPushForce` and `AirSpeed` run as shipped, so a breeze on the hole still
+moves a tuned disc, and the tuning is not a wind correction: the fit was done with
+`Debug.NoWind` so a fitted number is never a breeze in disguise. A tuned flight whose patches
+never fired would look exactly like a disc that simply flies badly, which is why each patch
+counts the frames it fired and the throw's last line says so.
+
+**Measured on the shipped build, Canon Park 1, wind off, the same release twice each way.** The
+two runs differ in one key, `TechDisc.TunedFlight`. The disc is pinned to a Captain, the row is
+the matrix's `B` release (55 mph, 1118 rpm, hyzer 0, nose 0, launch 8 degrees, aim 12 degrees
+left), the tee is the round restart's own, and no throw met anything:
+
+```
+FLIGHT TUNING: FLIGHT TUNING OFF - the game's own aerodynamics, exactly as installed, fly every
+  disc (TechDisc.TunedFlight is off)                          [Harmony patches applied: 18]
+launch: mph=55.0 rpm=1118.0 hyzer=0.0 nose=0.0 oatTorque=0.00 elev=8.0 ... disc=Captain
+  discpin=pinned to Captain 13/5/-2/2 source=measurement script row T-c1 flight=game physics wind=OFF
+throw landed: distance=93.8 m (307.8 ft) basket=False putt=False penalized=False duration=7.8s
+drift: 59.7 ft left of the aim line, 301.9 ft along it
+flight telemetry: row=T-c1 ... apex=5.6 m above the release ... first touch 5.92 s, 89.1 m along
+  the aim, 16.0 m left of it, 14.1 m/s; ... wind: off, 1706 samples taken by the flight, 1706
+  answered calm; ... CLEAN
+throw landed: distance=94.2 m (309.2 ft) ...     [the same row again: 89.2 m along, 16.2 m left]
+
+FLIGHT TUNING: FLIGHT TUNING ON from ...\analysis\tuned-physics\tuned-flight.cfg - the game's own
+  DiscFlightBehaviour flies every disc, wind included, with lift x1.213  drag x1.211
+  moment x0.670 + 0.0003  aoa -0.7 deg  spin bleed 0.000 rad/step  transverse drag 0.300/step
+  inertia x0.557  turn 2.216  fade 0.309 m/s2 per number
+throw landed: distance=101.4 m (332.6 ft) basket=False putt=False penalized=False duration=9.1s
+drift: 72.2 ft right of the aim line, 324.6 ft along it
+flight telemetry: row=T-c1 ... apex=4.4 m above the release ... first touch 6.77 s, 94.8 m along
+  the aim, 25.9 m right of it, 11.9 m/s; ... wind: off, 2011 samples taken by the flight, 2011
+  answered calm; ... CLEAN
+tuned flight patch counts: coefficients 14976, angle 14976, angular drag 813, inertia 1,
+  turn/fade force 813
+```
+
+That release's Tech Disc flight, saved by the harness, is 120.6 m along the aim and 31.9 m to
+the right of it. The game as installed flies it 89.1 m along and 16.0 m to the **wrong** side of
+the line - 48 m from the server's drift; tuned, the same disc flies 94.8 m along and 25.9 m to
+the right side, 6 m from it. The tuner's own model predicted this throw's tuned flight at
+94.0 m along and 4.95 m of apex against the 94.8 m and 4.4 m measured, and the model has no
+terrain, so what is left there is the fairway the disc came down on. Carry is still 26 m short
+of the server's number: [../analysis/tuned-physics/README.md](../analysis/tuned-physics/README.md)
+says what that is made of, and what this tuning does not know.
+
+**Nothing is fitted at load and nothing is asked of the network.** `TunedFlight.Load()` reads one
+small text file. It runs at `Awake` and again on the first throw of a session that found nothing,
+so a fit that finishes while a game is open is read by the next throw - the normal way a person
+tunes, not an edge case. A file missing a key leaves that number at the game's own value, and a
+value that cannot be parsed is reported and ignored rather than guessed at, so a half-written
+tuning moves what it names and nothing else.

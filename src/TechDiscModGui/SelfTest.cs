@@ -603,6 +603,19 @@ namespace TechDiscModGui
             var gameFlies = new ModState { SimulatedFlight = false }.Report();
             Check("the report says the game's own engine flies it", gameFlies.Contains("the game's own physics engine") && gameFlies.Contains("wind included"));
             Check("and names the key", gameFlies.Contains("TechDisc.SimulatedFlight = false"));
+
+            // The tuned engine is the second flight key, and an absent key must leave the game's
+            // aerodynamics alone: the tuning is only ever on when the config says it is.
+            var tunedOn = "[TechDisc]\n# Setting type: Boolean\n# Default value: false\nTunedFlight = true\n";
+            Check("the tuned box reads an on", IniFile.Read(tunedOn, "TechDisc", "TunedFlight") == "true");
+            Check("and a config that only describes it reads as off", IniFile.Read(described, "TechDisc", "TunedFlight") == null);
+            Check("written on it stays in its section", IniFile.Read(IniFile.Set(described, "TechDisc", "TunedFlight", "true"), "TechDisc", "TunedFlight") == "true");
+            Check("and the flight key survives that write", IniFile.Read(IniFile.Set(described, "TechDisc", "TunedFlight", "true"), "TechDisc", "SimulatedFlight") == null);
+            var tunedFlies = new ModState { TunedFlight = true }.Report();
+            Check("the report says the game flies it with a fitting on top", tunedFlies.Contains("fitted tuning") && tunedFlies.Contains("TechDisc.TunedFlight = true"));
+            Check("and that the hole's wind stays in the flight", tunedFlies.Contains("wind and terrain stay in the flight"));
+            var bothFlies = new ModState { SimulatedFlight = true, TunedFlight = true }.Report();
+            Check("and both on is said as both on, not as one", bothFlies.Contains("both flight options are on"));
         }
 
         private static void BannerWithoutGame()

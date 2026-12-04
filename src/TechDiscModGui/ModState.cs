@@ -84,6 +84,12 @@ namespace TechDiscModGui
         /// Disc servers simulated, and that simulation has no wind in it - the flight request
         /// carries none - so this is said wherever the state of the mod is said.
         public bool SimulatedFlight;
+        /// TechDisc.TunedFlight. Off is the plugin's own default and the game's aerodynamics as
+        /// installed. On, the game's own engine flies every disc with the fitted numbers from
+        /// tuned-flight.cfg put on them: nothing is asked of the TechDisc servers, the hole's wind
+        /// and the hole's terrain stay in the flight, and the numbers come from a fitting done
+        /// offline against the saved flights (see analysis\tuned-physics\README.md).
+        public bool TunedFlight;
 
         public DateTime PluginBuiltUtc;
         public DateTime LogLastWriteUtc;
@@ -214,6 +220,9 @@ namespace TechDiscModGui
             // The one key whose plugin default is false: no config file at all means the game's
             // own physics engine flies the disc, not a simulated path.
             s.SimulatedFlight = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "SimulatedFlight"));
+            // Off unless the config says otherwise, like SimulatedFlight: a config that never
+            // mentions it must not put a tuning on the game's aerodynamics.
+            s.TunedFlight = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "TunedFlight"));
             s.BaseUrl = cfgText == null ? TechDiscClient.DefaultBaseUrl : NonEmpty(IniFile.Read(cfgText, "TechDisc", "BaseUrl"), TechDiscClient.DefaultBaseUrl);
 
             s.TokenPath = TechDiscTokenStore.DefaultTokenPath();
@@ -353,10 +362,7 @@ namespace TechDiscModGui
                 + (StaleSourceKey == null ? "" : $"  (the config still holds a TechDisc.Enabled = {StaleSourceKey} key that the plugin no longer reads; tools\\mod.cmd play-normal writes the file without it)"));
             Line("auto-release", s_AutoThrow());
             Line("status panel", ShowStatusHud ? "shown in game" : "hidden (Debug.ShowStatusHud = false)");
-            Line("disc flight", SimulatedFlight
-                ? "a Tech Disc throw flies a simulated path - NO WIND in it, the request carries none, "
-                  + "and its ground is a flat plane, so the game takes the disc back at the real ground"
-                : "the game's own physics engine, this hole's wind included (TechDisc.SimulatedFlight = false)");
+            Line("disc flight", s_DiscFlight());
             Line("config", s0(ConfigPath, "(none)") + (ConfigPresent ? "" : "  (none yet)"));
             Line("log", s0(LogPath, "(none)") + (LogPresent ? $"  ({LogBytes} bytes, {Local(LogLastWriteUtc)})" : "  (none yet)"));
             Line("api base", s0(BaseUrl));
@@ -365,6 +371,26 @@ namespace TechDiscModGui
             Line("key expiry", TokenExpiryText);
             Line("env key", $"{TechDiscTokenStore.EnvVar} set: {EnvTokenSet}  (an env key wins over the file)");
             return t.ToString();
+        }
+
+        /// Which of the three ways a disc flies is armed for the next launch. The two options are
+        /// alternatives, so a config with both on says so rather than pretending one flies it.
+        private string s_DiscFlight()
+        {
+            if (SimulatedFlight && TunedFlight)
+                return "both flight options are on: a Tech Disc throw flies a simulated path (NO WIND in it) "
+                       + "and every other disc flies the game's own aerodynamics with the fitted tuning on top "
+                       + "(TechDisc.SimulatedFlight = true, TechDisc.TunedFlight = true)";
+            if (SimulatedFlight)
+                return "a Tech Disc throw flies a simulated path - NO WIND in it, the request carries none, "
+                       + "and its ground is a flat plane, so the game takes the disc back at the real ground "
+                       + "(TechDisc.SimulatedFlight = true)";
+            if (TunedFlight)
+                return "the game's own physics engine with a fitted tuning on top, so a disc lands where the "
+                       + "Tech Disc simulation says a throw lands - wind and terrain stay in the flight "
+                       + "(TechDisc.TunedFlight = true, tuned-flight.cfg)";
+            return "the game's own physics engine, this hole's wind included "
+                   + "(TechDisc.SimulatedFlight = false, TechDisc.TunedFlight = false)";
         }
 
         /// What the game folder holds, said as the state it is in - the panel's "game folder files"

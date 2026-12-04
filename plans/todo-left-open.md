@@ -103,3 +103,26 @@ panel is what the installer is for".
    toggle pressed between two throws. See
    [handoff-next-session.md](handoff-next-session.md), "a throw's arm moves the game's
    forehand/backhand stance" and "a throw's hand is read, reported, never moved".
+7. **The tuned flight engine is fitted in still air and was thrown in still air.**
+   `TechDisc.TunedFlight` was fitted with `Debug.NoWind` - the task asks the wind to stay present
+   but be zero while the numbers are found - and the pair that checked the option in game ran the
+   same way, so what a tuned disc does in a hole's breeze, against the game as installed, has not
+   been measured. It matters more than it looks: a Tech Disc flight has no wind in it at all, so a
+   tuned disc with the hole's wind and a simulated path without it will disagree *more* in a
+   breeze, not less. One run at Canon Park 1 with `Debug.NoWind` off and the option both ways says
+   how much a breeze moves a tuned disc; after that the wind term can be fitted the same way the
+   rest of it was, with the tuner's `--wind` and rows flown in a named wind. What the tuning also
+   does not know: it is fitted on 17 conditions of drive-shaped throws over two molds, so a putt,
+   a roller, a forehand and a disc with turn outside the -2 to 0 range are outside the data, and
+   nothing has been measured with a tuning applied to them.
+   See [../analysis/tuned-physics/README.md](../analysis/tuned-physics/README.md), "What this
+   tuning is not".
+8. **Nothing writes the curve table the tuner's `--curves` reads.** Stage 1 of the fit exists
+   because the tuner starts from the three coefficient sets `DiscFlightCurves` holds in code
+   (`SetAnimationCurvesDriver`, `...Mid`, `...Putter`) and a mold's real curve asset is not in this
+   repo: the model calibrated on the game's own flights ends 5.4 m off on carry, and that residual
+   is the floor under the tuning. A capture of the flying disc's own `AnimationCurve` keys - three
+   reads out of the disc's `flightCurves`, written as `curve,angleRadians,value` rows to a file the
+   harness names - would put the asset in place of the guess, and stage 1 would come back near
+   1 and 0. The reader is already there (`CurveCapture`, and `fit --curves <file>`); the writer is
+   not, and it is one plugin switch and one run.

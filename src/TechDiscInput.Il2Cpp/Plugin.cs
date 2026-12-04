@@ -205,6 +205,11 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> _techSimulatedFlight;
         internal static ConfigEntry<float> _techFlightDropM;
         internal static ConfigEntry<float> _techFlightWaitSec;
+        // The tuned flight: the game's own aerodynamics with the numbers src\TechDiscPhysics
+        // fitted, read from tuned-flight.cfg. TunedFlight.cs holds the patches; the switch is
+        // off by default and off changes nothing about how a disc flies.
+        internal static ConfigEntry<bool> _tunedFlight;
+        internal static ConfigEntry<string> _tunedFlightFile;
 
         // The side step: Z and X move the player sideways off the line they are throwing
         // along, one press one step, gradually, and the player stays where the step landed.
@@ -380,6 +385,16 @@ namespace TechDiscInput
                 "How far below the release the simulator's flat ground plane is asked for, in metres, before the hole's own drop from the player to the basket is added. The plane is not where the disc lands - the disc is handed back to the game at the real ground - so it only has to be deep enough that the path does not stop in the air. The simulator's own range is 0.5 to 1000 m.");
             _techFlightWaitSec = Config.Bind("TechDisc", "FlightWaitSec", 4f,
                 "How long a Tech Disc throw's release may wait for its flight path to arrive, in seconds, before the game is told to release anyway. Only read while TechDisc.SimulatedFlight is on; with it off a throw releases as fast as it does today.");
+            // The other answer to the same gap between the game's flights and TechDisc's: not
+            // flying a path the server computed, but moving the game's own aerodynamics to where
+            // the server's flights are. The numbers are fitted offline by src\TechDiscPhysics from
+            // the flights the measurement harness saved, so turning this on asks the server for
+            // nothing and the disc is still flown by the game's own DiscFlightBehaviour, wind
+            // included, on this hole's own terrain.
+            _tunedFlight = Config.Bind("TechDisc", "TunedFlight", false,
+                "Fly the disc on the game's own physics engine with a fitted tuning on top of it, so its flight lands where TechDisc's simulation says a throw lands. Off by default: the game's aerodynamics fly every disc exactly as installed. On, the game's DiscFlightBehaviour still flies the disc - its lift along the disc's own curve asset, its drag, its pitching moment, its spin bleed, its wind push, this hole's terrain and the game's scoring all as shipped - and the numbers from tuned-flight.cfg are put on those: the lift, drag and moment coefficients scaled, the angle they are read at shifted, the spin bled and the transverse spin damped per step, the mold's inertia tensor scaled, and the mold's turn and fade added as sideways acceleration in the shape TechDisc's model uses them. Nothing is requested from TechDisc for this, and it composes with Debug.NoWind for a measurement run. It is the alternative to TechDisc.SimulatedFlight, which flies a path the server computed instead; turn both off for normal play (tools\\mod.cmd play-normal writes both off).");
+            _tunedFlightFile = Config.Bind("TechDisc", "TunedFlightFile", "",
+                "Which tuning file TunedFlight reads. Empty looks for tuned-flight.cfg next to the mod's own files, then in the game's TechDiscInput data folder, then in analysis\\tuned-physics of the game's working folder - which is where dotnet run --project src\\TechDiscPhysics fit writes it. A bare name is looked for in those three places; a path with a separator in it is read as given. A file that cannot be read leaves the game's own aerodynamics alone and says so in the log.");
 
             TechDiscLink.BaseUrl = _techBaseUrl;
             TechDiscLink.TokenFile = _techTokenFile;
@@ -399,6 +414,9 @@ namespace TechDiscInput
             SimulatedFlight.FlightOption = _techSimulatedFlight;
             SimulatedFlight.FlightDropOption = _techFlightDropM;
             SimulatedFlight.FlightWaitOption = _techFlightWaitSec;
+            TunedFlight.Enabled = _tunedFlight;
+            TunedFlight.CfgFile = _tunedFlightFile;
+            TunedFlight.Load();
 
             StatusHud.LaunchOn = _tuneOn;
             StatusHud.ShowHud = _showHud;
@@ -451,6 +469,38 @@ namespace TechDiscInput
             // load and never run, so the handback line in the log says whether it fired.
             Patch(harmony, typeof(DiscFlightBehaviour), "FixedUpdate", null, null,
                   typeof(FlightGuard), nameof(FlightGuard.Prefix));
+            // The tuned flight: the game's own aerodynamic step, with the fitted numbers put on
+            // each of its seams. Five patches, because the game's flight is five methods, and each
+            // one is edited where the game reads it - the coefficient the disc's curve asset
+            // returned, the angle it was read at, the spin the step bleeds, the tensor the throw
+            // wrote, and the turn and fade the shipped aerodynamics have no term for. Every one
+            // of them declines to touch anything while the tuning is off or a simulated path is
+            // driving this disc, and the log counts the frames each fired.
+            // Patch helper's order is postfix first, then prefix - the order the calls above
+            // use, so a pair reads as its two halves in that order too. The angle goes on the
+            // three curve reads as a prefix, because the method that computes it is compiled into
+            // the step by IL2CPP and a patch on that body was measured to fire 0 times; the same
+            // is true of the mold's tensor setter, so that edit rides on Throw.
+            Patch(harmony, typeof(DiscFlightBehaviour), "AngularDragForce",
+                  typeof(TunedFlight.AngularDragPatch), nameof(TunedFlight.AngularDragPatch.Postfix),
+                  typeof(TunedFlight.AngularDragPatch), nameof(TunedFlight.AngularDragPatch.Prefix));
+            Patch(harmony, typeof(DiscFlightCurves), "GetCl",
+                  typeof(TunedFlight.LiftCurvePatch), nameof(TunedFlight.LiftCurvePatch.Postfix),
+                  typeof(TunedFlight.LiftCurvePatch), nameof(TunedFlight.LiftCurvePatch.Prefix));
+            Patch(harmony, typeof(DiscFlightCurves), "GetCd",
+                  typeof(TunedFlight.DragCurvePatch), nameof(TunedFlight.DragCurvePatch.Postfix),
+                  typeof(TunedFlight.DragCurvePatch), nameof(TunedFlight.DragCurvePatch.Prefix));
+            Patch(harmony, typeof(DiscFlightCurves), "GetCm",
+                  typeof(TunedFlight.MomentCurvePatch), nameof(TunedFlight.MomentCurvePatch.Postfix),
+                  typeof(TunedFlight.MomentCurvePatch), nameof(TunedFlight.MomentCurvePatch.Prefix));
+            Patch(harmony, typeof(DiscFlightBehaviour), "Throw",
+                  typeof(TunedFlight.ThrowPatch), nameof(TunedFlight.ThrowPatch.Postfix),
+                  null, null);
+            Patch(harmony, typeof(DiscFlightBehaviour), "FixedUpdate",
+                  typeof(TunedFlight.TurnFadePatch), nameof(TunedFlight.TurnFadePatch.Postfix),
+                  null, null);
+            Patch(harmony, typeof(Throw), nameof(Throw.ThrowComplete),
+                  typeof(TunedFlight), nameof(TunedFlight.ThrowCompletePostfix), null, null);
             // The wind, off, for a measurement run. Two overloads, because the aerodynamics step
             // reads the three-argument one and something else may read the two-argument one; a
             // prefix on each answers calm, and WindHarness counts the samples it answered so a
@@ -543,6 +593,10 @@ namespace TechDiscInput
                   "path runs out (TechDisc.SimulatedFlight)"
                 : "THE GAME'S OWN PHYSICS ENGINE - every disc is flown by DiscFlightBehaviour, wind included, as it " +
                   "has always been in this mod; no flight path is requested (TechDisc.SimulatedFlight is off)"));
+            // The tuning the game's own aerodynamics are flying with, said at Awake: a disc that
+            // flies differently from every other run of this mod is the wrong conclusion if a
+            // fitted tuning was loaded and nobody said it was.
+            Log.LogInfo("FLIGHT TUNING: " + TunedFlight.StartupText());
             // The three harness switches, said at startup: a flight that reads different from
             // another run's is the wrong conclusion if the wind was off, a file of rows was
             // driving the throws, or the aim was turned off a tree.

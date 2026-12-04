@@ -173,6 +173,40 @@ flight lands where the simulation says it does, which is usually shorter than th
 flown by the game into a breeze, and its drift is the throw's own lean rather than the hole's
 wind.
 
+
+### Flying the disc on the tuned game engine
+
+Also off by default, and off is again the game's own flight. This is the second way to get a
+Tech Disc-ish flight, and it asks nothing of the Tech Disc servers: the game's own physics engine
+flies the disc - its lift, drag, pitching moment, spin, this hole's wind, its terrain - with a
+handful of numbers moved on top of that step. The panel's
+`Fly the disc on the tuned game engine (TechDisc.TunedFlight)` box switches it, `tools\mod.cmd
+status` says which of the two flight options is on, and `tools\mod.cmd play-normal` writes it off.
+
+The numbers come from `analysis\tuned-physics\tuned-flight.cfg`, fitted by the tuner in
+`src\TechDiscPhysics` against the flights the measurement harness had already saved: the game's
+own recorded throws first, then the Tech Disc flights saved beside them, both with the wind off.
+Most of the difference those flights showed was sideways - a disc with turn -2 drifts to your
+LEFT in the game and to the RIGHT in a Tech Disc flight - and the tuning puts a turn-and-fade
+term into the game's step, which is the one thing its aerodynamics have no place for. Measured on
+Canon Park 1 with the wind off, the same 55 mph release: 89 m along the aim line and 16 m to the
+left of it as installed, 95 m along and 26 m to the right of it tuned, against the server's
+121 m and 32 m to the right. It is closer, and it is not the same flight: the tuning was fitted
+on 17 conditions of drive-shaped throws, so a putt, a roller or a disc far outside that set is
+outside what it knows.
+
+**Wind keeps working.** The tuning was fitted in still air precisely so that it is not a wind
+correction, and the hole's breeze still pushes a tuned disc. That the two disagree in a breeze is
+the thing to play with next: a simulated path has no wind at all, and this engine does.
+
+To put your own tuning in: run `dotnet run --project src\TechDiscPhysics -- fit` (it reads the
+saved flights and writes `analysis\tuned-physics\tuned-flight.cfg`), then either leave the file
+there for a game run from this folder, copy it next to the mod's own files, or name it with
+`TechDisc.TunedFlightFile`. A file that cannot be read leaves the game's aerodynamics alone and
+says so in the log. [analysis/tuned-physics/README.md](analysis/tuned-physics/README.md) is the
+whole of it - the ten numbers, what each does, what the fit was fitted on and what it still gets
+wrong.
+
 ## Take it out
 
 **Add and remove programs** → "Tech Disc mod for Disc Golf Masters" → Uninstall. It removes
@@ -204,6 +238,7 @@ the game folder clean.
 | panel shows a key with an expiry in the past | paste a new Play token |
 | the disc flies nothing like your throw | check the box's numbers; the nose angle's sign has its own checkbox |
 | the disc flies short and even, and the panel says the simulated flight is on | that flight is simulated in **still air** - the request carries no wind - and down to a flat plane rather than this hole's terrain, so the game takes the disc back at the real ground. Untick the box for the hole's own physics |
+| the disc flies nothing like your Tech Disc throw, and the panel says the tuned engine is on | that engine is the game's own physics with fitted numbers, not the server's flight: it is closer, not identical, and it knows drive-shaped throws. Untick the box for the game as installed |
 
 **Open log file** in the panel's "Where it is" group opens the mod's own log, which says what
 loaded, what it patched and what each throw did.
@@ -221,6 +256,12 @@ tools\mod-gui.cmd              :: the panel from a repo checkout
 tools\mod.cmd status           :: what is where, and what the next launch does
 tools\uninstall-test.cmd       :: the install/uninstall checks on scratch folders: no game, no network
 tools\mod-gui.cmd --selftest   :: the panel's own checks: no game, no network
+dotnet run --project src\TechDiscPhysics -- fit
+                                 :: fits the tuned flight engine on the flights the measurement harness
+                                 :: saved, and writes analysis\tuned-physics\tuned-flight.cfg; no game, no network
+dotnet test tests\TechDiscPhysics.Tests
+                                 :: the tuner's own checks: the game's step as arithmetic, the saved
+                                 :: flights read back, and what the fit is allowed to move
 ```
 
 | document | what it answers |
@@ -230,6 +271,7 @@ tools\mod-gui.cmd --selftest   :: the panel's own checks: no game, no network
 | [plans/techdisc-input-feasibility.md](plans/techdisc-input-feasibility.md) | everything about modding this game, and the proof a mod can reach the throw code |
 | [plans/game-physics-vs-techdisc.md](plans/game-physics-vs-techdisc.md) | the game's flight physics read out of the decompiled game: why a disc can fly shorter in game than the TechDisc simulation says, what the two sides do not share, and what it would take to have the game fly a simulated path |
 | [analysis/flight-comparison/README.md](analysis/flight-comparison/README.md) | the same releases flown on both engines and measured: the throw matrix, the wind off, 80-plus telemetry columns per throw, and `flight-comparison-report.md` saying how far the two engines disagree and how far a repeat throw repeats |
+| [analysis/tuned-physics/README.md](analysis/tuned-physics/README.md) | the tuned flight engine's other half: the ten numbers it puts on the game's aerodynamics, how they were fitted against the saved Tech Disc flights with the wind off, what that leaves wrong, and how to re-fit |
 | [plans/handoff-next-session.md](plans/handoff-next-session.md) | established facts and measured numbers a next session should not re-derive |
 
 Studied against the shipped EA build: Steam app **2819400** (Spin Off Games / Bonus Stage

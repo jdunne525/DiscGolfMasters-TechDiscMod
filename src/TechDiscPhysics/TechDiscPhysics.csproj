@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    TechDiscPhysics: the disc's flight, simulated outside the game, and the tuning of it.
+
+    This is where the tuned flight engine's numbers come from. It reads the flights the
+    measurement harness already recorded (analysis\flight-comparison\data\*.csv, one row per
+    throw the game really threw and one per TechDisc path the game really flew), simulates each
+    of them in still air, and fits the ten numbers of AeroTuning so the simulation lands on
+    those flights. Nothing in here talks to the TechDisc API: every flight it fits is a flight
+    already saved in this repo, which is why a tuning run makes no requests.
+
+    AeroMath.cs and AeroTuning.cs are compiled into the plugin as well, so the file the fit
+    writes and the file the game reads are the same format read by the same code. The flight
+    integrator here stays here: the game's own step is the integrator a tuned flight uses.
+
+    Run it through dotnet with a command - fit, eval or throw - and read Program.cs for the
+    whole list, or just run it with no arguments for the usage.
+    See analysis\tuned-physics\README.md for what it writes and how the game reads it back.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>TechDiscPhysics</AssemblyName>
+    <RootNamespace>TechDiscPhysics</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- AeroMath.cs, AeroTuning.cs and FlightModel.cs are this project's own sources and are
+       included by the plugin's project file, which is the direction the sharing goes. -->
+
+</Project>
