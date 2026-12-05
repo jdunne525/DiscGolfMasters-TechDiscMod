@@ -68,9 +68,22 @@ namespace TechDiscInput
         /// plane sits. The caller takes it from the hole, not from this file: the disc is
         /// handed back at the first touch of the real ground, so this number only has to be
         /// generous enough that the path does not run out above that ground.</param>
-        internal static string Build(ThrowRecord t, double maxVerticalDropM, out string whyNot)
+        /// <param name="discNumbers">the four numbers to fly, when the caller knows which disc
+        /// flies. The path is played back onto the disc the game is throwing, so the numbers
+        /// asked for should be that disc's; the throw record's own numbers describe the disc the
+        /// Tech Disc was thrown with, which is a different disc whenever the game's mold is not
+        /// that one. Null asks for the throw's own numbers, as before.</param>
+        /// <param name="used">which set the body carries: `discNumbers` when it was usable, the
+        /// throw record's otherwise. The caller logs it, because "which disc did this path fly"
+        /// is the question a simulated flight is read by.</param>
+        internal static string Build(ThrowRecord t, double maxVerticalDropM, out string whyNot) =>
+            Build(t, maxVerticalDropM, null, out whyNot, out _);
+
+        internal static string Build(ThrowRecord t, double maxVerticalDropM, Dictionary<string, object> discNumbers,
+                                     out string whyNot, out Dictionary<string, object> used)
         {
             whyNot = null;
+            used = null;
             if (t == null) { whyNot = "no throw record"; return null; }
             if (t.IsLowSpeed) { whyNot = "a below-10 mph attempt: the API answers 422 for a flight request"; return null; }
 
@@ -81,7 +94,12 @@ namespace TechDiscInput
             { whyNot = $"{t.SpeedMph.Value:0.0} mph is below the flight endpoint's 10 mph"; return null; }
 
             Dictionary<string, object> numbers;
-            if (!t.TrySimFlightNumbers(out numbers))
+            // The disc the game flies wins over the disc the throw was made with, but only when
+            // its numbers are inside the ranges the endpoint accepts - an out-of-range field is a
+            // 400 naming that field, and a throw whose own numbers are fine is a better flight
+            // than a request that cannot be answered.
+            if (discNumbers != null && FlightRule.ValidNumbers(discNumbers, out _)) numbers = discNumbers;
+            else if (!t.TrySimFlightNumbers(out numbers))
             {
                 // The simulator flies a disc from these four numbers and refuses a request
                 // without them, so a throw that does not report them asks for nothing rather
@@ -89,6 +107,7 @@ namespace TechDiscInput
                 whyNot = "the throw's flightNumbers are not all four of speed/glide/turn/weight inside the simulator's ranges";
                 return null;
             }
+            used = numbers;
 
             var sb = new StringBuilder();
             var w = new Writer(sb);
@@ -145,6 +164,11 @@ namespace TechDiscInput
         /// flies is the hole's mold and the disc the simulation flies is this one.</summary>
         internal static string DiscNumbers(ThrowRecord t) =>
             t == null ? "none" : ThrowRecord.Numbers(t.FlightNumbers, "/").TrimEnd('/');
+
+        /// <summary>Any four numbers, in the same shape, for a log line that names the disc the
+        /// request was actually built from.</summary>
+        internal static string DiscNumbers(Dictionary<string, object> numbers) =>
+            ThrowRecord.Numbers(numbers, "/").TrimEnd('/');
 
         /// <summary>Writes the request body, keeping the commas in the right places.</summary>
         private sealed class Writer

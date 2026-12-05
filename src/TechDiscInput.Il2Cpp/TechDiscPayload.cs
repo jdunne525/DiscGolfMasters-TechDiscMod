@@ -215,22 +215,20 @@ namespace TechDiscInput
         /// inside the simulator's ranges. Stored numbers are not range-checked by the API,
         /// so the docs say to check before sending them: a missing or out-of-range field
         /// returns 400 naming the field.
+        ///
+        /// The ranges live in FlightRule, because the same four ranges decide whether a mold's
+        /// own numbers can be sent instead of these - one check for both, so a request cannot be
+        /// built from a rule written twice.
         /// </summary>
         public bool TrySimFlightNumbers(out Dictionary<string, object> numbers)
         {
             numbers = null;
             var f = FlightNumbers;
             if (f == null) return false;
-            if (!InRange(f, "speed", 0, 14)) return false;
-            if (!InRange(f, "glide", 1, 6)) return false;
-            if (!InRange(f, "turn", -4, 3)) return false;
-            if (!InRange(f, "weight", 135, 180)) return false;   // grams, not kilograms
+            if (!FlightRule.ValidNumbers(f, out _)) return false;
             numbers = f;
             return true;
         }
-
-        private static bool InRange(Dictionary<string, object> o, string key, double lo, double hi) =>
-            MiniJson.TryDouble(o, key, out var v) && v >= lo && v <= hi;
 
         /// <summary>
         /// The one log line for one throw. Numbers the response did not carry are printed

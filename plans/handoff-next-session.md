@@ -50,6 +50,58 @@ before any code moved; its "Where it stopped, and what to pick up" section holds
 it needs, the roster question's answer, the costs, and the state the game was left in (installed, normal
 play, playable).
 
+## Added 2026-12-05 (task `XzLX5Ir9rGpR`): which engine flies which disc
+
+The two flight switches used to be put on every disc that flew. They are Tech Disc corrections -
+a fitted tuning and a computed path - so they now go on a disc thrown with a Tech Disc throw, and
+on nothing else unless something says otherwise:
+
+* a disc thrown with the in-game controls, and every putt, fly the game's physics engine
+  **unmodified** - the same decision `LaunchOverride.cs` makes about a throw's numbers, moved to
+  the engine that flies the disc;
+* putting is read two ways, and either is enough: `Throw.isPutt`, and the game's putting style
+  being active (`InputHandler.IsPuttingStyleActive`);
+* a measurement run is excepted, because such a run throws with the game's own controls on
+  purpose: `Debug.TestFlightEngine` says it in one key, and `Debug.ThrowScriptFile`,
+  `Debug.RecordFlight`, `Debug.FixDisc`, `Debug.NoWind`, `Debug.WindOverride`,
+  `Debug.AeroProbeFile` and `Debug.AttitudeProbeFile` say it without that key (the list is
+  `FlightRule.DebugKeys`, shared with the panel so one session is never named two ways);
+* `TechDisc.AlwaysUseSelectedEngine` - the panel's override box - says the selected engine flies
+  every disc however it was thrown;
+* and a disc that comes into contact with anything goes back to the game's unmodified engine for
+  the rest of that flight. `Plugin.CollisionProbe` names what it met and
+  `Plugin.FoliageProbe` covers the brush no collision callback reports; a contact inside
+  `FlightEngine.ReleaseContactGuardSec` (0.25 s) is the disc leaving the hand, and foliage does
+  not revert in a measurement run, where `Debug.MaxFoliageHits` is what decides a clean flight.
+
+The rule is stated once in `src/TechDiscInput.Il2Cpp/FlightRule.cs` - bools and numbers, no Unity
+and no game type, so `tools/panel-test.cmd` checks every branch without the game - and
+`FlightEngine.cs` is the other half: it reads the config entries and `LaunchState.Source` and
+hands `FlightRule.Decide` the bools. Both engines ask at the release, so a throw cannot fly a
+path and a tuning at once, and `ModState.FlightRuleText()` reports the same `Decide` calls in the
+panel's `disc flight` line.
+
+The flight request now asks for **the disc that flies**. `SimulatedFlight.GameDiscNumbers` takes
+the pinned mold of a measurement run first, then the mold in the player's hand - its speed/glide/turn
+and its mass in kilograms sent as the endpoint's `weight` in grams, since the endpoint has no fade
+field - and `FlightRequest.Build` falls back to the throw record's own numbers only when no disc
+can be read. The endpoint's four ranges moved to `FlightRule` (speed 0..14, glide 1..6, turn -4..3,
+weight 135..180 g) so a mold and a throw record are checked by one code path, and the release
+refuses a path computed for a different mold than the disc leaving (outside a measurement run) and
+flies the game's own engine instead. A harness row names its own disc in its `flightNumbers`
+column and keeps that.
+
+What is checked: 397 panel checks, 190 panel selftest checks, 70 physics tests, the plugin builds
+with the one known CS0472 warning, `tools/mod.ps1 status` notes the two new keys, and the shipped
+build loaded in `_sandbox/game-full` logged `Harmony patches applied: 18` and
+`WHICH ENGINE FLIES A DISC: ...`. **What is not measured: a throw in the shipped game.** The
+machine's GPU was near full (nvidia-smi 14989/16376 MiB) and the game died on
+`d3d11: failed to create 2D texture ... 8007000e` while loading a hole, so no launch line was
+read for a game-controls throw with a flight switch on, a Tech Disc throw's request line, or a
+contact handback. `tools/build-deploy-il2cpp.ps1` staged the build; the installed plugin in
+`C:\Games\DiscGolfMasters_TechDiscMod` is the previous build until `tools\mod.cmd install` or
+`tools\install-mod.ps1` is run.
+
 ## Since this file was written: the TechDisc API side
 
 The next step the task asked for — read speed, spin, hyzer and launch angle from the

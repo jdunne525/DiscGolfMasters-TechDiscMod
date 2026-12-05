@@ -85,10 +85,13 @@ namespace TechDiscModGui
         /// carries none - so this is said wherever the state of the mod is said.
         public bool SimulatedFlight;
         /// TechDisc.TunedFlight. Off is the plugin's own default and the game's aerodynamics as
-        /// installed. On, the game's own engine flies every disc with the fitted numbers from
-        /// tuned-flight.cfg put on them: nothing is asked of the TechDisc servers, the hole's wind
-        /// and the hole's terrain stay in the flight, and the numbers come from a fitting done
-        /// offline against the saved flights (see analysis\tuned-physics\README.md).
+        /// installed. On, the game's own engine flies a disc thrown with your Tech Disc with the
+        /// fitted numbers from tuned-flight.cfg put on them: nothing is asked of the TechDisc
+        /// servers, the hole's wind and the hole's terrain stay in the flight, and the numbers come
+        /// from a fitting done offline against the saved flights (see analysis\tuned-physics\README.md).
+        /// A disc thrown with the game's own controls, and a putt, fly unmodified while it is on -
+        /// the fitted numbers are a Tech Disc correction - unless the override box below is on or a
+        /// measurement run is armed.
         public bool TunedFlight;
         /// TechDisc.SimulatedFlightWind. Off is the plugin's own default: a disc flying a
         /// simulated path flies the still-air path the servers returned, because that request
@@ -97,6 +100,23 @@ namespace TechDiscModGui
         /// wind terms the shipped step pushes on a body - its downwind push and the drag the
         /// changed airspeed adds - so the path is still the path, with a wind moving it.
         public bool SimulatedFlightWind;
+        /// TechDisc.AlwaysUseSelectedEngine: the override box. Off (the default, and normal play)
+        /// the two flight boxes above are used for a disc thrown with your Tech Disc, and a disc
+        /// thrown with the game's own controls or thrown as a putt flies the game's own physics
+        /// engine unmodified - the tuning and the simulated path are Tech Disc corrections, and
+        /// neither describes a swing made with the mouse or a putt. On, the engine those two boxes
+        /// select flies every disc however it was thrown. Either way a disc comes back to the
+        /// game's unmodified engine the moment it touches anything.
+        public bool AlwaysUseSelectedEngine;
+        /// Debug.TestFlightEngine: this session is testing a flight engine on purpose, so the
+        /// engine the two boxes select flies every throw of it - the way a comparison between two
+        /// engines is made. Off by default.
+        public bool TestFlightEngine;
+        /// Which key says this session is measuring flights, or empty for an ordinary session.
+        /// The harness keys say the same thing as Debug.TestFlightEngine, and a session that
+        /// throws with the game's own controls while one of them is armed is a measurement run,
+        /// not normal play.
+        public string FlightDebugMode = "";
         /// Debug.WindOverride: the wind a measurement run names, "along/across/up" m/s against
         /// each throw's own aim, or empty for the hole's own wind. A harness key, empty by
         /// default; said in the report because a flight read against another run's is the wrong
@@ -237,7 +257,12 @@ namespace TechDiscModGui
             s.TunedFlight = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "TunedFlight"));
             // Off unless the config says it, like the other two flight keys.
             s.SimulatedFlightWind = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "SimulatedFlightWind"));
+            // Off unless the config says it, like the other flight keys: a config that never
+            // mentions it must not take a Tech Disc engine onto the game's own swings.
+            s.AlwaysUseSelectedEngine = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "AlwaysUseSelectedEngine"));
+            s.TestFlightEngine = cfgText != null && IsTrue(IniFile.Read(cfgText, "Debug", "TestFlightEngine"));
             s.WindOverride = cfgText == null ? "" : (IniFile.Read(cfgText, "Debug", "WindOverride") ?? "");
+            s.FlightDebugMode = FlightDebugModeOf(cfgText);
             s.BaseUrl = cfgText == null ? TechDiscClient.DefaultBaseUrl : NonEmpty(IniFile.Read(cfgText, "TechDisc", "BaseUrl"), TechDiscClient.DefaultBaseUrl);
 
             s.TokenPath = TechDiscTokenStore.DefaultTokenPath();
@@ -406,14 +431,61 @@ namespace TechDiscModGui
                     : "NO WIND in it, the request carries none, " +
                       "and its ground is a flat plane, so the game takes the disc back at the real ground " +
                       "(TechDisc.SimulatedFlight = true)";
-                return "a Tech Disc throw flies a simulated path - " + path;
+                return "a Tech Disc throw flies a simulated path - " + path + ". " + FlightRuleText();
             }
             if (TunedFlight)
                 return "the game's own physics engine with a fitted tuning on top, so a disc lands where the "
                        + "Tech Disc simulation says a throw lands - wind and terrain stay in the flight "
-                       + "(TechDisc.TunedFlight = true, tuned-flight.cfg)";
+                       + "(TechDisc.TunedFlight = true, tuned-flight.cfg). " + FlightRuleText();
             return "the game's own physics engine, this hole's wind included "
                    + "(TechDisc.SimulatedFlight = false, TechDisc.TunedFlight = false)";
+        }
+
+        /// Which key says this session is measuring flights, or empty for an ordinary session. The
+        /// list of keys is FlightRule's - the plugin's own - so the panel and the game cannot call
+        /// one session two different things.
+        /// Which key says this session is measuring flights, or empty for an ordinary session.
+        /// A state read from the config file answers from the file, which is every key on
+        /// FlightRule's list; a state built by hand - a report before a read, the panel's own
+        /// checks - answers from the two fields it holds, which are two of those same keys, so a
+        /// hand-built state cannot describe a session the file would name differently.
+        public string FlightDebugModeName() =>
+            !string.IsNullOrEmpty(FlightDebugMode) ? FlightDebugMode
+            : TestFlightEngine ? "Debug.TestFlightEngine"
+            : !string.IsNullOrEmpty(WindOverride) ? "Debug.WindOverride"
+            : "";
+
+        private static string FlightDebugModeOf(string cfgText)
+        {
+            if (cfgText == null) return "";
+            return FlightRule.DebugMode((section, key) => IniFile.Read(cfgText, section, key), out var which)
+                ? which : "";
+        }
+
+        /// The rule the plugin flies discs by, in the plugin's own words: FlightRule.Decide - the
+        /// same call the game makes at the release - run once for each way a disc can be thrown.
+        /// The panel saying "the tuned engine" where the log says "the game's own, unmodified" is
+        /// the mistake this avoids, and it is why the words come from the rule rather than from
+        /// prose written here.
+        public string FlightRuleText()
+        {
+            var tech = FlightRule.Decide(SimulatedFlight, TunedFlight, true, false, FlightDebugModeName(), AlwaysUseSelectedEngine);
+            var swing = FlightRule.Decide(SimulatedFlight, TunedFlight, false, false, FlightDebugModeName(), AlwaysUseSelectedEngine);
+            var putt = FlightRule.Decide(SimulatedFlight, TunedFlight, false, true, FlightDebugModeName(), AlwaysUseSelectedEngine);
+            var t = new System.Text.StringBuilder();
+            t.Append("which engine flies which disc: your Tech Disc throw - ").Append(FlightRule.Name(tech.Engine));
+            t.Append("; a throw made with the in-game controls - ").Append(FlightRule.Name(swing.Engine));
+            t.Append("; a putt - ").Append(FlightRule.Name(putt.Engine));
+            t.Append("; and from the moment the disc touches anything, whatever was flying it stops and the game's " +
+                     "own engine, unmodified, flies the rest of the flight");
+            var measuring = FlightDebugModeName();
+            if (!string.IsNullOrEmpty(measuring))
+                t.Append(". This session is measuring flights (" + measuring + "), so the selected engine flies " +
+                         "every throw of it however it was thrown");
+            if (AlwaysUseSelectedEngine)
+                t.Append(". TechDisc.AlwaysUseSelectedEngine is on, so the selected engine flies every disc however " +
+                         "it was thrown");
+            return t.ToString();
         }
 
         /// What the game folder holds, said as the state it is in - the panel's "game folder files"

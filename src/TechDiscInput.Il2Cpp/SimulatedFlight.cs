@@ -34,8 +34,12 @@
 // so a torque has nothing to turn, and a lift delta pushed on top of a path that already balances
 // gravity climbs the disc out of it (WindDrift's header does that arithmetic). The option is off
 // by default, and off asks for nothing and adds nothing.
-// The disc it flies is the throw's flightNumbers, not the hole's mold, and its distance is
-// the path's carry while the game scores the roll to the final lie.
+// The disc it flies is the one the game is throwing - its mold's four flight numbers are what
+// the request asks for, with the throw record's own numbers as the fallback when no disc can be
+// read - and its distance is the path's carry while the game scores the roll to the final lie.
+// Asking for a path computed for the disc the Tech Disc was thrown with and playing it onto a
+// different mold is a flight for a disc that is not there, which is why the flying disc's
+// numbers are the ones sent.
 //
 // The frame mapping, the quaternion rule and the reason for both are written out in
 // TechDiscFlight.cs, next to the code that does the arithmetic.
@@ -47,8 +51,16 @@
 // aerodynamics still push the disc while this component overwrites its pose every frame: the
 // pose stays the simulation's, and what drifts is the velocity the game is handed at the
 // handback. That is written in the log rather than assumed away.
+//
+// Who this component takes a disc from is FlightRule's call, not this file's: the path is flown
+// for a disc thrown with a Tech Disc throw, and - with the override box off and no measurement
+// run armed - not for a disc thrown with the in-game controls and not for a putt. Those fly the
+// game's own aerodynamics untouched, exactly as they would with this option off. And the disc
+// touching anything ends the path mid-flight: the game's engine flies the rest. See
+// FlightEngine.cs for the keys that bend the rule, and NoteContact below for the handback.
 
 using System;
+using System.Collections.Generic;
 using Il2CppInterop.Runtime.Injection;
 using Dgm;
 using UnityEngine;
@@ -147,6 +159,14 @@ namespace TechDiscInput
         private Rigidbody _rb;
         private FlightAxes _axes;
 
+        // The disc the request was built from, and why this throw's disc was or was not taken
+        // over by the path. `_askedNumbers` is what the path on hand was computed for; the check
+        // at the release compares it with the mold about to fly.
+        private Dictionary<string, object> _askedNumbers;
+        private string _askedDisc = "";
+        /// The rule's sentence when it refused this throw's disc, null when it let it fly.
+        private string _ruleRefused;
+
         // What the wind is applied to: the disc's own area and mass, the curve asset its drag is
         // read from, and the velocity the wind has taken away from the path so far. These are the
         // numbers the shipped step would have used had its aerodynamics been running.
@@ -190,9 +210,11 @@ namespace TechDiscInput
             _said = true;
             TechDiscInputPlugin.Log.LogInfo("simulated flight (TechDisc.SimulatedFlight): " +
                                  (FlightOption != null && FlightOption.Value
-                                     ? "ON - a Tech Disc throw's disc flies on the path the TechDisc simulation computed, " +
+                                     ? "ON - a disc thrown with a Tech Disc throw flies on the path the TechDisc simulation computed, " +
                                        "which is a still-air path (the flight request carries no wind), handed back to the game at the " +
-                                       "real ground or when the path runs out"
+                                       "real ground or when the path runs out. A disc thrown with the in-game controls and every putt " +
+                                       "fly the game's own physics engine unmodified, and so does a disc from the moment it touches " +
+                                       "anything; TechDisc.AlwaysUseSelectedEngine flies the selected engine however the disc was thrown"
                                      : "off - the game's own physics engine flies every disc, and no flight request is sent"));
             TechDiscInputPlugin.Log.LogInfo("PATH WIND: " + WindStartupText());
         }
@@ -235,6 +257,8 @@ namespace TechDiscInput
             c._path = null;
             c._pathThrowId = null;
             c._whyNoPath = null;
+            c._askedNumbers = null;
+            c._askedDisc = "";
 
             if (string.IsNullOrEmpty(throwId) || t == null)
             {
@@ -243,7 +267,16 @@ namespace TechDiscInput
             }
 
             var drop = c.DropMetres();
-            var body = FlightRequest.Build(t, drop, out var whyNot);
+            // Which disc this path is asked for. A measurement row names its own disc in its
+            // `flightNumbers` column - that disc is the condition being measured - and every
+            // other throw is flown on the disc the game is about to throw, because that is the
+            // disc the path gets played back onto.
+            Dictionary<string, object> flying = null;
+            string flyingLabel = null;
+            bool rowNamedItsDisc = throwId != null && throwId.StartsWith("script-",
+                                                                            StringComparison.OrdinalIgnoreCase);
+            if (!rowNamedItsDisc) flying = c.GameDiscNumbers(out flyingLabel);
+            var body = FlightRequest.Build(t, drop, flying, out var whyNot, out var usedNumbers);
             if (body == null)
             {
                 c._whyNoPath = whyNot;
@@ -273,9 +306,18 @@ namespace TechDiscInput
                 req.timeout = timeout;
                 c._req = req;
                 c._op = req.SendWebRequest();
+                c._askedNumbers = usedNumbers;
+                c._askedDisc = usedNumbers == flying
+                    ? (flyingLabel ?? "the disc the game throws")
+                    : "the disc the throw was made with" +
+                      (flyingLabel == null ? "" : " (" + flyingLabel + ")");
+                var discNote = $"disc {FlightRequest.DiscNumbers(usedNumbers)} from {c._askedDisc}" +
+                    (usedNumbers == flying && t.FlightNumbers != null && !FlightRule.Matches(usedNumbers, t.FlightNumbers)
+                        ? $"; the throw itself was made with a disc of {FlightRequest.DiscNumbers(t)}"
+                        : "");
                 TechDiscInputPlugin.Log.LogInfo($"simulated flight: asking for throw {throwId} " +
                                      $"({Fmt(t.SpeedMph, "0.0")} mph, spin {Fmt(t.SpinRpm, "0")}, launch {Fmt(t.LaunchDeg, "0.#")}, " +
-                                     $"disc {FlightRequest.DiscNumbers(t)}, drop {drop:0.#} m)");
+                                     $"{discNote}, drop {drop:0.#} m)");
             }
             catch (Exception e)
             {
@@ -294,10 +336,33 @@ namespace TechDiscInput
             var c = _current;
             if (c == null || !OptionOn || disc == null || t == null) return;
 
+            // Whether this disc is one the option may take over at all. FlightRule is the single
+            // answer both engines get, so a throw cannot fly a path and a tuning at once, and a
+            // disc thrown with the mouse or thrown as a putt flies the game's own aerodynamics
+            // exactly as it would with the option off.
+            var decision = FlightEngine.DecideForThrow(t.isPutt);
+            c._ruleRefused = decision.Engine == FlightEngineKind.SimulatedPath ? null : decision.Why;
+            if (decision.Engine != FlightEngineKind.SimulatedPath)
+            {
+                TechDiscInputPlugin.Log.LogInfo($"game physics: this disc flies on the game's own physics " +
+                                     $"engine ({decision.Why})");
+                return;
+            }
+
             if (c._path == null)
             {
+                // The rule can name a path for a swing the person made with the mouse - the
+                // override box or a measurement run says so - but a path is only ever asked for a
+                // throw that arrived from the Tech Disc, or for a harness row that armed itself.
+                // With no throw to simulate there is nothing to fly, and the game's own engine
+                // does, which is said here rather than left as "the request has not answered".
+                var nothingToSimulate = TechDiscLink.ArmedThrowId == null && !FlightEngine.ThrownByTechDisc();
                 TechDiscInputPlugin.Log.LogInfo($"game physics: this throw flies on the game's own physics" +
-                                     $" (no simulated path: {c._whyNoPath ?? "the request has not answered yet"})");
+                                     $" (no simulated path: {c._whyNoPath ?? (nothingToSimulate
+                                         ? "this swing is not a Tech Disc throw, and a path is asked for a throw that " +
+                                           "arrives from your Tech Disc or for a harness row - a swing of your own has " +
+                                           "no flight for the servers to compute"
+                                         : "the request has not answered yet")})");
                 return;
             }
 
@@ -306,6 +371,41 @@ namespace TechDiscInput
                 TechDiscInputPlugin.Log.LogInfo($"game physics: the path on hand belongs to throw {c._pathThrowId}, " +
                                      $"this throw is {TechDiscLink.ArmedThrowId}; the game's own physics flies it");
                 return;
+            }
+
+            // The path is a flight computed for one disc. It is flown only when that disc is the
+            // disc leaving: playing a Bolt's path onto an Explorer is a flight for a disc that is
+            // not in the scene, and the game's own engine is the honest answer to a disc the path
+            // was not computed for. A measurement run is the exception it always has been: a row
+            // names a disc of its own on purpose, and it is the release state, not the mold, that
+            // such a row is comparing.
+            var flyingMold = t.disc == null ? null : t.disc.Mold;
+            if (flyingMold != null && c._askedNumbers != null && !FlightEngine.DebugMode(out _))
+            {
+                var moldOk = FlightRule.TryMoldNumbers(flyingMold.speed, flyingMold.glide, flyingMold.turn,
+                                                       flyingMold.mass, out _, out var moldWhy);
+                if (!moldOk)
+                {
+                    // Nothing is known about this disc in the endpoint's terms - a mold outside its
+                    // weight range, say - so there is no disagreement to refuse. The path on hand is
+                    // flown on the numbers it was asked for, and the line says the disc behind those
+                    // numbers is not this one.
+                    TechDiscInputPlugin.Log.LogInfo($"simulated flight: this disc is " +
+                                         $"{flyingMold.moldName} {flyingMold.speed}/{flyingMold.glide}/{flyingMold.turn} " +
+                                         $"at {flyingMold.mass * 1000.0:0} g, which the simulator does not fly " +
+                                         $"({moldWhy}), so the path is flown on the numbers it was asked for " +
+                                         $"({FlightRule.NumbersAsText(c._askedNumbers)}, {c._askedDisc})");
+                }
+                else if (!FlightRule.NumbersMatch(c._askedNumbers, flyingMold.speed, flyingMold.glide,
+                                                  flyingMold.turn, flyingMold.mass))
+                {
+                    TechDiscInputPlugin.Log.LogInfo($"game physics: the path on hand was computed for a disc of " +
+                                         $"{FlightRule.NumbersAsText(c._askedNumbers)} ({c._askedDisc}) and this disc is " +
+                                         $"{flyingMold.moldName} {flyingMold.speed}/{flyingMold.glide}/{flyingMold.turn} " +
+                                         $"at {flyingMold.mass * 1000.0:0} g, so the game's own physics engine flies it");
+                    c._ruleRefused = "the path on hand was computed for a different disc than the one thrown";
+                    return;
+                }
             }
 
             c._disc = disc;
@@ -383,10 +483,11 @@ namespace TechDiscInput
 
             TechDiscInputPlugin.Log.LogInfo($"simulated flight: throw {c._flyThrowId ?? "?"} drives the disc " +
                                  $"({c._flying.Summary()}; hyzer {c._throw.initialHyzerAngle:0.#} deg at the release; " +
+                                 $"flown on a path asked for {c._askedDisc}: {FlightRequest.DiscNumbers(c._askedNumbers)}; " +
                                  (WindOn
                                      ? $"wind term on at strength {WindStrength():0.##}, so the wind the game samples moves it"
                                      : "no wind term on, so it flies the still-air path whatever the hole's wind is") +
-                                 "; its flat ground sits below the hole's)");
+                                 "; its flat ground sits below the hole's; " + decision.Why + ")");
         }
 
         /// <summary>True when this flight behaviour belongs to the disc the simulation is driving.
@@ -470,6 +571,27 @@ namespace TechDiscInput
         }
 
         /// <summary>
+        /// The disc came into contact with something. The path stops flying it here and the game's
+        /// own unmodified aerodynamics take the rest of the flight - the rule FlightRule states,
+        /// and the widening of what used to be only "the disc touched the real ground".
+        ///
+        /// The first fraction of a second after the release is not a contact: the disc is put down
+        /// at the hand it was thrown from, inside the player's own collider, and the game enables
+        /// the disc's collider as it leaves. A contact read there would end every driven flight at
+        /// its first frame.
+        /// </summary>
+        internal static void NoteContact(Rigidbody rb, string what)
+        {
+            var c = _current;
+            if (c == null || !c._driving) return;
+            if (c._clock < FlightEngine.ReleaseContactGuardSec) return;
+            // Null says "whatever met the foliage": the foliage sweep reports no body. Anything
+            // else has to be the disc this component is holding.
+            if (rb != null && c._rb != null && rb != c._rb) return;
+            c.Detach(FlightRule.ContactRevertSentence(FlightEngineKind.SimulatedPath, what));
+        }
+
+        /// <summary>
         /// Hold the game's release of this throw until its flight path is on hand, so that a Tech
         /// Disc throw thrown while the option is on actually flies the path rather than arriving
         /// a frame before it. Only while the option is on, and only while a path could still
@@ -520,6 +642,10 @@ namespace TechDiscInput
             if (!OptionOn) return "game physics";
             if (c._driving) return $"simulated path (throw {c._flyThrowId ?? "?"}, {c._flying.Count} samples, {c._flying.EndSec:0.##} s" +
                                    (WindOn ? $"; wind term on at strength {WindStrength():0.##}" : "; no wind term") + ")";
+            // The rule refused this disc before the path was even looked at: said first, because
+            // "no path" would read as a request that failed when the throw was never meant to
+            // take a path.
+            if (c._ruleRefused != null) return $"game physics ({c._ruleRefused})";
             // Here the option is on and this disc is not on a path, so AttachTo said why it is
             // not; each case is named rather than left as "no path", because these lines are how
             // a flight is read back afterwards.
@@ -528,6 +654,52 @@ namespace TechDiscInput
             if (c._req != null) return "simulated path still arriving";
             if (TechDiscLink.ArmedThrowId == null) return "game physics (no Tech Disc throw has arrived, so nothing was asked)";
             return $"game physics ({c._whyNoPath ?? $"the flight was asked for throw {TechDiscLink.ArmedThrowId}, not for this disc"})";
+        }
+
+        /// <summary>
+        /// The four numbers of the disc the game is about to throw, which is the disc the path is
+        /// played back onto. A pinned mold of a measurement run first - that run flies one mold on
+        /// purpose - then the disc in the player's hand. Null with a label saying why: a throw whose
+        /// disc cannot be read asks for the throw's own numbers rather than for a flight on numbers
+        /// nobody has.
+        /// </summary>
+        private Dictionary<string, object> GameDiscNumbers(out string label)
+        {
+            label = null;
+            try
+            {
+                var mold = DiscHarness.PinnedMold();
+                var whence = "the mold this run pins (Debug.FixDisc)";
+                if (mold == null)
+                {
+                    if (_player == null) _player = UnityEngine.Object.FindAnyObjectByType<PlayerBehaviour>();
+                    var db = _player == null ? null : _player.GetCurrentDisc();
+                    var disc = db == null ? null : db.disc;
+                    mold = disc == null ? null : disc.Mold;
+                    whence = "the disc the game throws";
+                }
+                if (mold == null)
+                {
+                    label = "no disc readable, so the throw's own numbers are asked for";
+                    return null;
+                }
+                var moldText = $"{mold.moldName} {mold.speed:0.##}/{mold.glide:0.##}/{mold.turn:0.##}" +
+                               $" at {mold.mass * 1000.0:0} g";
+                if (!FlightRule.TryMoldNumbers(mold.speed, mold.glide, mold.turn, mold.mass,
+                                               out var numbers, out var whyNot))
+                {
+                    label = $"{moldText} is not a disc the simulator flies ({whyNot}), so the throw's own numbers are asked for";
+                    return null;
+                }
+                label = $"{moldText} ({whence})";
+                return numbers;
+            }
+            catch (Exception e)
+            {
+                label = "the disc in hand could not be read (" + e.GetType().Name + "), " +
+                        "so the throw's own numbers are asked for";
+                return null;
+            }
         }
 
         /// <summary>A number the API may not have reported: its own value in the format asked

@@ -19,7 +19,12 @@
 # What the plugin's config still decides is which numbers go onto which disc (Launch.Enabled
 # and the Launch.* values, and the TechDisc keys), and LaunchOverride.Writes is the rule that
 # says whether a throw is written at all: nothing armed - no Tech Disc throw and Launch.Enabled
-# off - and the game's own swing throws.
+# off - and the game's own swing throws. Which ENGINE flies a disc is a second rule, in
+# FlightRule.cs: a disc thrown with the game's own controls, and a putt, fly the game's own
+# physics engine unmodified, a Tech Disc throw flies whatever TechDisc.SimulatedFlight and
+# TechDisc.TunedFlight select, and a disc comes back to the game's engine at the first contact.
+# TechDisc.AlwaysUseSelectedEngine is the box that overrides it, and Debug.TestFlightEngine is
+# the key that says the session is measuring an engine rather than playing.
 #
 # What install changes in the game folder is one line's worth of text in
 # doorstop_config.ini, so an install needs no rebuild, no Steam verify and no deploy folder
@@ -164,7 +169,7 @@ function Plugin-Config-Notes {
     # Option C: the flight itself. Off is normal play, so only the ON case is worth a line.
     if ($t -match '(?ms)\[TechDisc\].*?^\s*SimulatedFlight\s*=\s*(\w+)') {
         if ($Matches[1] -eq 'true') {
-            $notes += 'TechDisc.SimulatedFlight is ON: a Tech Disc throw flies a path the TechDisc simulation computed, in still air (that request carries no wind) and handed back to the game at the real ground. tools\mod.cmd play-normal writes it off'
+            $notes += "TechDisc.SimulatedFlight is ON: a Tech Disc throw flies a path the TechDisc simulation computed, in still air (that request carries no wind) and handed back to the game at the real ground or at anything else it touches. It is put on a Tech Disc throw only: a disc thrown with the game's own controls, and a putt, fly the game's engine unmodified unless TechDisc.AlwaysUseSelectedEngine is on or a measurement run is armed. tools\mod.cmd play-normal writes it off"
         }
     }
     # The wind on a disc flying a path. It is the one thing the path cannot have come from the
@@ -178,7 +183,21 @@ function Plugin-Config-Notes {
     # play, so only the ON case and a tuning file named by hand are worth a line.
     if ($t -match '(?ms)\[TechDisc\].*?^\s*TunedFlight\s*=\s*(\w+)') {
         if ($Matches[1] -eq 'true') {
-            $notes += "TechDisc.TunedFlight is ON: the game itself flies every disc, with the fitted numbers from tuned-flight.cfg put on the disc lift, drag, moment, angle of attack, spin bleed, transverse drag, inertia and turn/fade. tools\mod.cmd play-normal writes it off; dotnet run --project src\TechDiscPhysics -- fit writes the numbers"
+            $notes += "TechDisc.TunedFlight is ON: a disc thrown with your Tech Disc flies the game's own engine, with the fitted numbers from tuned-flight.cfg put on the disc lift, drag, moment, angle of attack, spin bleed, transverse drag, inertia and turn/fade. Your own swings and putts fly the game's aerodynamics unmodified unless TechDisc.AlwaysUseSelectedEngine is on or a measurement run is armed, and a disc comes back to unmodified numbers the moment it touches anything. tools\mod.cmd play-normal writes it off; dotnet run --project src\TechDiscPhysics -- fit writes the numbers"
+        }
+    }
+    # The override on the rule that says which discs a flight option may be put on. Off is
+    # normal play and says nothing; on is a play change worth a line.
+    if ($t -match '(?ms)\[TechDisc\].*?^\s*AlwaysUseSelectedEngine\s*=\s*(\w+)') {
+        if ($Matches[1] -eq 'true') {
+            $notes += "TechDisc.AlwaysUseSelectedEngine is ON: the engine TechDisc.SimulatedFlight and TechDisc.TunedFlight select flies every disc however it was thrown, the game's own swings and putts included. A disc still comes back to the game's unmodified engine the moment it touches anything. tools\mod.cmd play-normal writes it off"
+        }
+    }
+    # A session that says it is testing an engine: the flight options then apply to every throw
+    # of it, which is the difference between a measurement and a game of disc golf.
+    if ($t -match '(?ms)\[Debug\].*?^\s*TestFlightEngine\s*=\s*(\w+)') {
+        if ($Matches[1] -eq 'true') {
+            $notes += 'Debug.TestFlightEngine is ON: this session is measuring a flight engine, so the selected engine flies every throw however it was thrown. Debug.NoWind, Debug.WindOverride, Debug.RecordFlight, Debug.ThrowScriptFile and Debug.FixDisc say the same thing. tools\mod.cmd play-normal writes them off'
         }
     }
     if ($t -match '(?ms)\[TechDisc\].*?^\s*TunedFlightFile[ \t]*=[ \t]*([^\r\n]*)') {
@@ -210,10 +229,16 @@ function Plugin-Config-Notes {
             if ($Matches[1] -eq 'true') { $notes += "Debug.$k is ON (measurement harness: a throw is not the game's own)" }
         }
     }
-    foreach ($k in @('ThrowScriptFile', 'FlightLogFile', 'WindOverride')) {
-        if ($t -match ("(?ms)\[Debug\].*?^\s*" + $k + '\s*=\s*([^\r\n]+)')) {
-            $v = $Matches[1].Trim()
-            if ($v) { $notes += "Debug.$k is $v - a measurement run is armed, and tools\mod.cmd play-normal clears it" }
+    # Read line by line, as the Lefty keys below are: BepInEx writes a description comment above
+    # every key, so an empty value line matches nothing and a regex that may cross a newline
+    # reads the next key's description as this key's value - which then says a measurement run is
+    # armed when nothing is. Only a line that starts with the key is its value.
+    foreach ($line in ($t -split "`r?`n")) {
+        if ($line -match '^\s*(ThrowScriptFile|FlightLogFile|WindOverride)\s*=\s*(.*)$') {
+            $v = $Matches[2].Trim()
+            if ($v -and -not $v.StartsWith('#')) {
+                $notes += "Debug.$($Matches[1]) is $v - a measurement run is armed, and tools\mod.cmd play-normal clears it"
+            }
         }
     }
     # The lefty harness. LeftyProbe only ever logs; LeftyMode moves the player's own throwing

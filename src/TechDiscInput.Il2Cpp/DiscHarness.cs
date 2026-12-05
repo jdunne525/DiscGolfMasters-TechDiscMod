@@ -55,6 +55,12 @@ namespace TechDiscInput
             return $"pinned to {m.moldName} {m.speed}/{m.glide}/{m.turn}/{m.fade}";
         }
 
+        /// <summary>The mold this run pins, or null when nothing is pinned. A simulated flight
+        /// asks for it before it asks the game for the disc in hand: a run that pins a mold is
+        /// flying that mold on purpose, so the disc the servers are asked to fly is that one,
+        /// whether or not the game has put it in the player's hand yet.</summary>
+        internal static DiscMold PinnedMold() => Fix ? (_fixed == null ? null : _fixed.Mold) : null;
+
         /// Replace the disc the player holds with the fixed one. Called from a prefix on
         /// PlayerBehaviour.ThrowDisc, before the game builds the Throw from it.
         internal static void Apply(PlayerBehaviour player)

@@ -42,6 +42,16 @@
 // On this IL2CPP build a patch on a MonoBehaviour's own message is the one kind measured to load
 // and never run, which is why every patch here counts the frames it fired and StartupText says
 // the count: a tuned flight that never fired would look like a disc that simply flies badly.
+//
+// Which discs the tuning is put on is FlightRule's call, not this file's: the tuning goes on a
+// disc thrown with a Tech Disc throw, and on nothing else while the override box is off and no
+// measurement run is armed. A disc thrown with the in-game controls and a putt fly the game's own
+// aerodynamics unmodified, because the ten numbers here are a correction fitted against Tech Disc
+// flights and they know drive-shaped throws - putting one of those on the game's own swing, or on
+// a putt, is the same mistake the launch numbers were made for. The measurement runs are the
+// exception the task names: they throw with the game's own controls on purpose, and the engine
+// under test is what they are throwing. And a disc that touches something stops being tuned for
+// the rest of that flight - NoteContact below.
 
 using System;
 using System.Collections.Generic;
@@ -114,6 +124,25 @@ namespace TechDiscInput
         /// aerodynamics, not the fitted numbers laid on top of them.</summary>
         internal static bool AssetRead;
 
+        // Which disc the tuning is on, and for how long.
+        //
+        // This is the tuning's share of the rule FlightRule states: the tuning goes on a disc
+        // thrown with a Tech Disc throw, and on no other disc while TechDisc.AlwaysUseSelectedEngine
+        // is off and no measurement run is armed. A disc thrown with the game's own controls and a
+        // putt fly the game's aerodynamics exactly as installed: every flight patch returns early
+        // for them, which is this option being off for that throw.
+        //
+        // The tuning is a whole-flight edit rather than a pose the disc is handed, so it does not
+        // stop a disc mid-flight the way a path does: it changes the numbers the game's own
+        // integrator works with, and the game owns the disc every frame. What a contact ends is the
+        // edited numbers - NoteContact turns them off, and from that frame the flight is the game's
+        // own aerodynamics again.
+        private static bool _onCurrentDisc;
+        private static string _whyOn = "";
+        private static string _contactEnd;
+        private static float _thrownAt = -1f;
+        private static Rigidbody _rbOn;
+
         /// The curves instance the game last read its coefficients from. A fallback for the probe:
         /// `DiscFlightBehaviour` has no field named `flightCurves`, so the flying disc's curves are
         /// found by type (see `FindCurves`) and, failing that, from the instance the game itself
@@ -152,6 +181,11 @@ namespace TechDiscInput
         private static bool Applies(DiscFlightBehaviour f)
         {
             if (Enabled == null || !Enabled.Value || Loaded == null) return false;
+            // FlightRule's answer for this throw: the tuning is only put on a disc thrown with a
+            // Tech Disc throw, unless the override box or a measurement run says otherwise. A disc
+            // thrown with the game's own controls, and every putt, return false here and fly the
+            // game's own curve asset, angles, spin and turn/fade force exactly as installed.
+            if (!_onCurrentDisc) return false;
             if (SimulatedFlight.Drives(f)) return false;
             return true;
         }
@@ -280,10 +314,39 @@ namespace TechDiscInput
         /// once per throw and then resets the counts.</summary>
         internal static void ThrowCompletePostfix()
         {
+            // The disc is done with: the tuning is off it, and so is the record of why it was on.
+            var ended = _contactEnd;
+            _contactEnd = null;
+            _onCurrentDisc = false;
+            _whyOn = "";
+            _thrownAt = -1f;
+            if (ended != null)
+                TechDiscInputPlugin.Log.LogInfo("tuned flight: " + ended);
             if (Enabled == null || !Enabled.Value || Loaded == null) return;
             if (CoefficientEdits + AngleEdits + SpinEdits + InertiaEdits + TurnFadeForces == 0) return;
             TechDiscInputPlugin.Log.LogInfo(FiredText());
             ResetCounts();
+        }
+
+        /// <summary>
+        /// The disc came into contact with something. The tuning stops being put on the disc for
+        /// the rest of that flight: from the next frame the game's own curve asset, the game's own
+        /// drag and lift, the game's own spin and the game's own turn/fade force fly it, unmodified.
+        ///
+        /// `rb` says which body met what, and a body that is not the tuned disc's is not listened
+        /// to. A contact inside the release guard is not a contact either - see FlightEngine's
+        /// guard: the disc is put down at the hand it was thrown from, where the player's own
+        /// collider is, and a contact read there would end every tuned flight at its first frame.
+        /// </summary>
+        internal static void NoteContact(Rigidbody rb, string what)
+        {
+            if (!_onCurrentDisc) return;
+            if (_thrownAt < 0f) return;
+            if (Time.unscaledTime - _thrownAt < FlightEngine.ReleaseContactGuardSec) return;
+            // Null says "whatever met the foliage": the foliage sweep reports no body.
+            if (rb != null && _rbOn != null && rb != _rbOn) return;
+            _onCurrentDisc = false;
+            _contactEnd = FlightRule.ContactRevertSentence(FlightEngineKind.TunedGameEngine, what);
         }
 
         internal static void ResetCounts()
@@ -450,10 +513,30 @@ namespace TechDiscInput
                 AeroProbe.NoteDisc(curves, thrownMold,
                                    __instance.rb == null ? float.NaN : __instance.rb.mass);
                 if (Enabled == null || !Enabled.Value || t == null) return;
+                // Which engine this throw was let fly, taken at the release from the same rule the
+                // simulated path is given. The tuning is the game's own engine with numbers laid on
+                // it, so when the rule hands this disc to the game unmodified every flight patch
+                // here returns early and the throw flies the game's aerodynamics as installed.
+                var decision = FlightEngine.DecideForThrow(t.isPutt);
+                _onCurrentDisc = decision.Engine == FlightEngineKind.TunedGameEngine;
+                _whyOn = decision.Why;
+                _contactEnd = null;
+                _thrownAt = Time.unscaledTime;
+                _rbOn = __instance.rb;
+                if (!_onCurrentDisc)
+                {
+                    _releases.Remove(__instance);
+                    // Said once per throw, because "the tuning is on and this disc flew like the
+                    // game's own" is the question a tuned session gets asked, and the answer is the
+                    // rule - which is not obvious from the two switches alone.
+                    TechDiscInputPlugin.Log.LogInfo("game physics: this disc flies the game's own aerodynamics " +
+                                         "unmodified, with no tuning on it (" + _whyOn + ")");
+                    return;
+                }
                 // A tuning written after the game launched is still read: a tuning run finishing
                 // while a session is open is the normal way a person tunes, not an edge case.
                 if (Loaded == null) Load();
-                if (Loaded == null) return;
+                if (Loaded == null) { _onCurrentDisc = false; return; }
                 // Which numbers this disc flies: its mold's section, or the base when the file has
                 // no section for it. Set here, at the throw, because the mold is known here and
                 // the coefficient reads that follow have no disc to ask.

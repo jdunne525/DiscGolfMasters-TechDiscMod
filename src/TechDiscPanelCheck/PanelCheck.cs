@@ -106,6 +106,10 @@ namespace TechDiscPanelCheck
             TheFlightPathReadsBack();
             TheFlightFrameAndTheSpin();
             TheWindTerms();
+            TheEngineFollowsHowTheDiscWasThrown();
+            TheOverrideAndTheMeasurementRun();
+            AContactEndsABorrowedEngine();
+            TheDiscNumbersAskedForAreTheFlyingDiscs();
 
             // --print: the block a complete throw produces, for reading against a
             // screenshot of the panel without running the game.
@@ -1457,6 +1461,164 @@ namespace TechDiscPanelCheck
                                        out var ox2, out var oy2, out var oz2, out var odeg) &&
                   Near(Math.Abs(ox2), 0) && Near(Math.Abs(oy2), 0) && Near(Math.Abs(oz2), 1, 1e-6) &&
                   Near(odeg, -160, 1e-6));
+        }
+
+        // ---- which engine flies the disc (FlightRule.cs) ---------------------------------
+        //
+        // The rule is the mod's whole answer to "did this disc fly the game's physics or the
+        // Tech Disc's", and it is decided from how the disc was thrown: a Tech Disc throw flies
+        // what the two switches select, a throw made with the game's own controls and every putt
+        // fly the game's engine unmodified, a measurement run flies the engine it is measuring,
+        // the override box flies the selected engine however it was thrown, and a contact hands
+        // the disc back. All of that is doubles and bools, so it is checked here rather than by
+        // throwing a disc and reading a log.
+
+        private static void TheEngineFollowsHowTheDiscWasThrown()
+        {
+            Check("with both flight switches off there is no selected engine at all",
+                  FlightRule.Selected(false, false) == FlightEngineKind.GameUnmodified);
+            Check("a path wins a tuning when both are on, because TunedFlight declines a driven disc",
+                  FlightRule.Selected(true, true) == FlightEngineKind.SimulatedPath);
+            Check("a tuning alone selects the tuned game engine",
+                  FlightRule.Selected(false, true) == FlightEngineKind.TunedGameEngine);
+
+            var tech = FlightRule.Decide(true, false, true, false, null, false);
+            Check("a disc thrown with a Tech Disc throw flies the engine the switches select",
+                  tech.Engine == FlightEngineKind.SimulatedPath);
+            Check("and the sentence says it was a Tech Disc throw", tech.Why.Contains("Tech Disc throw"));
+
+            var swing = FlightRule.Decide(true, false, false, false, null, false);
+            Check("a disc thrown with the in-game controls flies the game's engine unmodified, path switch or not",
+                  swing.Engine == FlightEngineKind.GameUnmodified);
+            Check("and it is said as the in-game controls rather than as a missing path",
+                  swing.Why.Contains("in-game controls"));
+            var swingTuned = FlightRule.Decide(false, true, false, false, null, false);
+            Check("the same swing does not take the tuning either",
+                  swingTuned.Engine == FlightEngineKind.GameUnmodified);
+
+            var putt = FlightRule.Decide(false, true, false, true, null, false);
+            Check("a putt flies the game's engine unmodified even with the tuning on",
+                  putt.Engine == FlightEngineKind.GameUnmodified);
+            Check("and its sentence names the putt", putt.Why.Contains("putt"));
+            var techPutt = FlightRule.Decide(true, true, true, true, null, false);
+            Check("a putt thrown while a Tech Disc throw is armed is still the game's own throw",
+                  techPutt.Engine == FlightEngineKind.GameUnmodified);
+        }
+
+        private static void TheOverrideAndTheMeasurementRun()
+        {
+            Check("the override box puts the selected engine on a swing made with the controls",
+                  FlightRule.Decide(false, true, false, false, null, true).Engine == FlightEngineKind.TunedGameEngine);
+            Check("and on a putt",
+                  FlightRule.Decide(true, false, false, true, null, true).Engine == FlightEngineKind.SimulatedPath);
+            Check("the override box cannot select an engine that is switched off",
+                  FlightRule.Decide(false, false, false, false, null, true).Engine == FlightEngineKind.GameUnmodified);
+            Check("and it says which box decided the flight",
+                  FlightRule.Decide(false, true, false, false, null, true).Why.Contains("AlwaysUseSelectedEngine"));
+
+            var run = FlightRule.Decide(false, true, false, false, "Debug.RecordFlight", false);
+            Check("a measurement run flies the engine under test on a throw of the game's own controls",
+                  run.Engine == FlightEngineKind.TunedGameEngine);
+            Check("and names the key that made it a run", run.Why.Contains("Debug.RecordFlight"));
+            Check("a run flies a putt too, because a run is measured on the throws it makes",
+                  FlightRule.Decide(true, false, false, true, "Debug.ThrowScriptFile", false).Engine == FlightEngineKind.SimulatedPath);
+            Check("and the override box is not needed for that",
+                  FlightRule.Decide(false, true, false, false, "Debug.NoWind", false).Engine == FlightEngineKind.TunedGameEngine);
+
+            Check("a switch key armed with true is a run",
+                  FlightRule.DebugMode((s, k) => s == "Debug" && k == "FixDisc" ? "true" : null, out var which) &&
+                  which == "Debug.FixDisc");
+            Check("a string key armed with something is a run",
+                  FlightRule.DebugMode((s, k) => s == "Debug" && k == "WindOverride" ? "-5/0/0" : null, out var w2) &&
+                  w2 == "Debug.WindOverride");
+            Check("an empty string key is not a run", !FlightRule.DebugMode((s, k) => "", out _));
+            Check("a switch that says false, and a string that says nothing, are not a run",
+                  !FlightRule.DebugMode((s, k) =>
+                  {
+                      foreach (var d in FlightRule.DebugKeys)
+                          if (d.Key == k) return d.ArmedWhenNonEmpty ? "" : "false";
+                      return null;
+                  }, out _));
+            Check("and a config that holds none of them is not a run", !FlightRule.DebugMode((s, k) => null, out _));
+            Check("the first key that arms it is the one named",
+                  FlightRule.DebugMode((s, k) => k == "TestFlightEngine" || k == "FixDisc" ? "true" : null, out var first) &&
+                  first == "Debug.TestFlightEngine");
+        }
+
+        private static void AContactEndsABorrowedEngine()
+        {
+            var s = FlightRule.ContactRevertSentence(FlightEngineKind.SimulatedPath, "TerrainTrees trunk");
+            Check("a contact names what the disc met", s.Contains("TerrainTrees trunk"));
+            Check("and hands the rest of the flight to the game's own engine, unmodified",
+                  s.Contains("unmodified") && s.Contains("game's own physics engine"));
+            Check("and says which engine stopped at it", s.Contains("simulated flight path"));
+            var t = FlightRule.ContactRevertSentence(FlightEngineKind.TunedGameEngine, "");
+            Check("a contact that reports nothing still reads as something touched the disc",
+                  t.Contains("something") && t.Contains("fitted tuning"));
+        }
+
+        /// <summary>Four numbers in the shape a flight request carries them.</summary>
+        private static Dictionary<string, object> Numbers(double speed, double glide, double turn, double weightG)
+        {
+            return new Dictionary<string, object>
+            {
+                { "speed", speed }, { "glide", glide }, { "turn", turn }, { "weight", weightG },
+            };
+        }
+
+        private static void TheDiscNumbersAskedForAreTheFlyingDiscs()
+        {
+            // A Bolt flying in game: 12.5/6/-1.5 at 145 g. The endpoint takes speed, glide, turn
+            // and weight in grams and has no field for fade, so a mold's four numbers are not the
+            // request's four numbers and the conversion is what this checks.
+            Check("a mold becomes a request's numbers", FlightRule.TryMoldNumbers(12.5, 6, -1.5, 0.145, out var bolt, out _));
+            Check("with its mass read as grams", Near(DNum(bolt, "weight"), 145));
+            Check("and no fade, which the endpoint has no field for", !bolt.ContainsKey("fade"));
+            Check("a mold whose speed the endpoint would refuse is said rather than sent",
+                  !FlightRule.TryMoldNumbers(20, 6, -1.5, 0.145, out _, out var whySpeed) && whySpeed.Contains("speed"));
+            Check("and a mold whose weight it would refuse the same way",
+                  !FlightRule.TryMoldNumbers(12.5, 6, -1.5, 0.130, out _, out var whyWeight) && whyWeight.Contains("weight"));
+            Check("a turn outside its range the same way",
+                  !FlightRule.TryMoldNumbers(12.5, 6, 4.0, 0.145, out _, out _));
+            Check("a putter's mold is a disc the simulator flies",
+                  FlightRule.TryMoldNumbers(5, 6, -1, 0.175, out _, out _));
+
+            Check("a path asked for one disc does not match another", !FlightRule.NumbersMatch(bolt, 9, 5, -1, 0.175));
+            Check("and matches the disc it was asked for", FlightRule.NumbersMatch(bolt, 12.5, 6, -1.5, 0.145));
+            Check("a mold read through a kg conversion and rounded decimals is still the same disc",
+                  FlightRule.NumbersMatch(bolt, 12.49, 5.99, -1.49, 0.1451));
+            Check("a mold whose numbers are outside the ranges is not matched as the same disc",
+                  !FlightRule.NumbersMatch(bolt, 12.5, 6.5, -1.5, 0.145));
+            Check("a throw's own numbers pass the same check a mold's pass",
+                  FlightRule.ValidNumbers(Numbers(9, 5, -1, 175), out _));
+            Check("and the same ranges refuse them when they are out", !FlightRule.ValidNumbers(Numbers(9, 0.5, -1, 175), out _));
+
+            // The request itself: the disc the game throws is the disc the path is computed for,
+            // because the path is played back onto that disc.
+            var t = ThrowRecord.FromJson(MeasuredThrow);
+            var body = FlightRequest.Build(t, 12.0, Numbers(12.5, 6, -1.5, 145), out _, out var used);
+            Check("a throw asked for the flying disc's numbers is built", body != null);
+            var j = MiniJson.ParseObject(body);
+            var fn = MiniJson.Child(j, "flightNumbers");
+            Check("and the body carries the flying disc, not the throw's preset",
+                  fn != null && HasNumber(fn, "speed", 12.5) && HasNumber(fn, "glide", 6) &&
+                  HasNumber(fn, "turn", -1.5) && HasNumber(fn, "weight", 145));
+            Check("and the caller is told which set it flew with", Near(DNum(used, "speed"), 12.5));
+
+            var fallback = FlightRequest.Build(t, 12.0, Numbers(20, 6, -1.5, 145), out _, out var used2);
+            Check("a disc the endpoint would refuse falls back to the throw's own numbers",
+                  fallback != null && Near(DNum(used2, "speed"), 9) && Near(DNum(used2, "weight"), 175));
+            Check("and a caller with no disc reads the throw's numbers, as it always did",
+                  FlightRequest.Build(t, 12.0, null, out _, out var used3) != null && Near(DNum(used3, "speed"), 9));
+        }
+
+        private static double DNum(Dictionary<string, object> o, string key)
+        {
+            if (o == null) return double.NaN;
+            if (!o.TryGetValue(key, out var v)) return double.NaN;
+            if (v is double d) return d;
+            if (v is long l) return l;
+            return double.NaN;
         }
 
         // ---- the wind on a simulated path (TechDisc.SimulatedFlightWind) ------------------

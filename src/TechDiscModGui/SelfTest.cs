@@ -54,6 +54,7 @@ namespace TechDiscModGui
                 SettingsRoundTrip(scratch);
                 StateReportIsSafe();
                 FlightOptionState();
+                EngineRuleState();
                 BannerWithoutGame();
                 BannerWithLeftoverLoader();
                 SmallWindowWidths();
@@ -639,6 +640,64 @@ namespace TechDiscModGui
             var namedWind = new ModState { SimulatedFlight = true, SimulatedFlightWind = true, WindOverride = "-5/0/0" }.Report();
             Check("and says a named wind is armed", namedWind.Contains("Debug.WindOverride = -5/0/0"));
             Check("while the wind box off still says no wind in it", new ModState { SimulatedFlight = true }.Report().Contains("NO WIND in it"));
+        }
+
+        /// The rule about which engine flies which disc, read off the config file: a disc thrown
+        /// with the in-game controls and a putt are handed to the game's own engine, and only the
+        /// override box or an armed measurement run puts a Tech Disc engine on them. The panel's
+        /// words come from the plugin's own FlightRule, so a panel that says one engine and a log
+        /// that says another is not what these checks are guarding - they are that claim, run on
+        /// text rather than on a game.
+        /// </summary>
+        private static void EngineRuleState()
+        {
+            var describedOnly = "[TechDisc]\n# Always use the selected flight engine, however the disc was thrown.\n# Default value: false\nBaseUrl = https://api.techdisc.com\n";
+            var on = "[TechDisc]\n# Setting type: Boolean\n# Default value: false\nAlwaysUseSelectedEngine = true\n";
+            Check("the override box reads an on", IniFile.Read(on, "TechDisc", "AlwaysUseSelectedEngine") == "true");
+            Check("and a config that only describes it reads as off",
+                  IniFile.Read(describedOnly, "TechDisc", "AlwaysUseSelectedEngine") == null);
+            Check("written on it stays in its section",
+                  IniFile.Read(IniFile.Set(describedOnly, "TechDisc", "AlwaysUseSelectedEngine", "true"),
+                               "TechDisc", "AlwaysUseSelectedEngine") == "true");
+            Check("and the flight key survives that write",
+                  IniFile.Read(IniFile.Set(describedOnly, "TechDisc", "AlwaysUseSelectedEngine", "true"),
+                               "TechDisc", "SimulatedFlight") == null);
+
+            var path = new ModState { SimulatedFlight = true };
+            Check("a Tech Disc throw flies the engine the box selects",
+                  path.FlightRuleText().Contains("your Tech Disc throw - a Tech Disc simulated flight path"));
+            Check("a swing of the game's own controls is said as the game's own, unmodified",
+                  path.FlightRuleText().Contains("a throw made with the in-game controls - the game's own physics engine, unmodified"));
+            Check("and so is a putt",
+                  path.FlightRuleText().Contains("a putt - the game's own physics engine, unmodified"));
+            Check("and a contact is said as the end of whatever was flying it",
+                  path.FlightRuleText().Contains("touches anything") &&
+                  path.FlightRuleText().Contains("unmodified, flies the rest of the flight"));
+            Check("the report line carries those words", path.Report().Contains("which engine flies which disc"));
+            Check("the tuned engine is said the same way",
+                  new ModState { TunedFlight = true }.FlightRuleText()
+                      .Contains("your Tech Disc throw - the game's own physics engine with the fitted tuning on it"));
+            // The state a config that never mentions the box produces: the field stays false, so a
+            // swing of the game's own keeps the game's engine and nothing names the box.
+            Check("and a state with no override says nothing about the box",
+                  !path.AlwaysUseSelectedEngine && !path.FlightRuleText().Contains("AlwaysUseSelectedEngine"));
+
+            var forced = new ModState { SimulatedFlight = true, AlwaysUseSelectedEngine = true };
+            Check("the override box puts the selected engine on a swing of the game's own",
+                  forced.FlightRuleText().Contains("a throw made with the in-game controls - a Tech Disc simulated flight path"));
+            Check("and says the box is why", forced.FlightRuleText().Contains("TechDisc.AlwaysUseSelectedEngine is on"));
+
+            var measuring = new ModState { SimulatedFlight = true, TestFlightEngine = true };
+            Check("a session that says it is testing an engine flies it on every throw",
+                  measuring.FlightDebugModeName() == "Debug.TestFlightEngine" &&
+                  measuring.FlightRuleText().Contains("a throw made with the in-game controls - a Tech Disc simulated flight path") &&
+                  measuring.FlightRuleText().Contains("measuring flights (Debug.TestFlightEngine)"));
+            var harness = new ModState { SimulatedFlight = true, WindOverride = "-5/0/0" };
+            Check("a harness key says the same thing without that key",
+                  harness.FlightDebugModeName() == "Debug.WindOverride" &&
+                  harness.FlightRuleText().Contains("measuring flights (Debug.WindOverride)"));
+            Check("and an ordinary session names no measurement run",
+                  path.FlightDebugModeName() == "" && !path.FlightRuleText().Contains("measuring flights"));
         }
 
         private static void BannerWithoutGame()

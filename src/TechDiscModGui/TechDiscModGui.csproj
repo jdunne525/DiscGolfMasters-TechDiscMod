@@ -45,6 +45,11 @@
     <Compile Include="..\TechDiscInput.Il2Cpp\ServerClock.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscTokenStore.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscPayload.cs" />
+    <!-- FlightRule.cs is the rule about which engine flies a disc - the game's own, the tuned
+         game engine, or a Tech Disc path - stated as bools and numbers with nothing from Unity in
+         it. The panel notes and the status line are built from it rather than from prose written
+         here, so the panel cannot describe an engine the game is not about to fly. -->
+    <Compile Include="..\TechDiscInput.Il2Cpp\FlightRule.cs" />
     <Compile Include="..\TechDiscReader\TechDiscClient.cs" />
   </ItemGroup>
 

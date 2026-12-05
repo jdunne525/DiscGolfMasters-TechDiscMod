@@ -217,6 +217,14 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> _tunedFlight;
         internal static ConfigEntry<string> _tunedFlightFile;
 
+        // Which engine a disc is let fly on. FlightRule.cs states the rule - a disc thrown with a
+        // Tech Disc throw flies the engine the two switches select, a disc thrown with the game's
+        // own controls and a putt fly the game's engine unmodified, and a disc that touches
+        // anything goes back to it - and these are the only two keys that bend it: the override box
+        // the GUI shows, and the one key that says a session is measuring an engine on purpose.
+        internal static ConfigEntry<bool> _alwaysSelected;
+        internal static ConfigEntry<bool> _testEngine;
+
         // The side step: Z and X move the player sideways off the line they are throwing
         // along, one press one step, gradually, and the player stays where the step landed.
         // Its behaviour is in SideStep.cs; the keys are read in the frame loop below.
@@ -395,7 +403,7 @@ namespace TechDiscInput
             // state: with it off no flight request is sent and nothing in SimulatedFlight.cs
             // touches a disc, which is how every session has run until now.
             _techSimulatedFlight = Config.Bind("TechDisc", "SimulatedFlight", false,
-                "Fly the disc on a flight path the TechDisc simulation computed for the Tech Disc throw, instead of on the path the game's own physics engine gives it. Off by default: the game's physics engine flies every disc. On, the mod asks POST /v2/flights for the throw's path and drives the disc along it, and the game keeps the throw, the camera, the grounding, the lie and the scoring - the disc is handed back at the first touch of the real ground, or when the path runs out, with gravity back on. What it cannot do is wind: the flight request has no wind field in it, so the disc flies in still air whatever the hole's CourseCondition says, and its own ground is a flat plane below the release rather than this hole's terrain. The disc flown is the throw's flightNumbers, not the hole's mold, and the distance is the path's carry while the game scores the roll to the final lie. Turn it off to change nothing about how a throw flies: tools\\mod.cmd play-normal writes it off.");
+                "Fly the disc on a flight path the TechDisc simulation computed for the Tech Disc throw, instead of on the path the game's own physics engine gives it. Off by default: the game's physics engine flies every disc. On, the mod asks POST /v2/flights for the throw's path and drives the disc along it, and the game keeps the throw, the camera, the grounding, the lie and the scoring - the disc is handed back at the first touch of the real ground, or when the path runs out, with gravity back on. What it cannot do is wind: the flight request has no wind field in it, so the disc flies in still air whatever the hole's CourseCondition says, and its own ground is a flat plane below the release rather than this hole's terrain. The disc asked for is the one the game throws - that mold's own speed/glide/turn/weight go into the request, with the throw's numbers as the fallback when no disc can be read - so a path is not played onto a disc it was not computed for, and the distance is the path's carry while the game scores the roll to the final lie. A disc thrown with the game's own controls, and a putt, fly the game's own physics engine unmodified whatever this is set to; TechDisc.AlwaysUseSelectedEngine, or an armed measurement run, is the exception. Turn it off to change nothing about how a throw flies: tools\\mod.cmd play-normal writes it off.");
             _techFlightDropM = Config.Bind("TechDisc", "FlightMaxVerticalDropM", 5f,
                 "How far below the release the simulator's flat ground plane is asked for, in metres, before the hole's own drop from the player to the basket is added. The plane is not where the disc lands - the disc is handed back to the game at the real ground - so it only has to be deep enough that the path does not stop in the air. The simulator's own range is 0.5 to 1000 m.");
             _techFlightWaitSec = Config.Bind("TechDisc", "FlightWaitSec", 4f,
@@ -417,9 +425,35 @@ namespace TechDiscInput
             // nothing and the disc is still flown by the game's own DiscFlightBehaviour, wind
             // included, on this hole's own terrain.
             _tunedFlight = Config.Bind("TechDisc", "TunedFlight", false,
-                "Fly the disc on the game's own physics engine with a fitted tuning on top of it, so its flight lands where TechDisc's simulation says a throw lands. Off by default: the game's aerodynamics fly every disc exactly as installed. On, the game's DiscFlightBehaviour still flies the disc - its lift along the disc's own curve asset, its drag, its pitching moment, its spin bleed, its wind push, this hole's terrain and the game's scoring all as shipped - and the numbers from tuned-flight.cfg are put on those: the lift, drag and moment coefficients scaled, the angle they are read at shifted, the spin bled and the transverse spin damped per step, the mold's inertia tensor scaled, and the mold's turn and fade added as sideways acceleration in the shape TechDisc's model uses them. Nothing is requested from TechDisc for this, and it composes with Debug.NoWind for a measurement run. It is the alternative to TechDisc.SimulatedFlight, which flies a path the server computed instead; turn both off for normal play (tools\\mod.cmd play-normal writes both off).");
+                "Fly the disc on the game's own physics engine with a fitted tuning on top of it, so its flight lands where TechDisc's simulation says a throw lands. Off by default: the game's aerodynamics fly every disc exactly as installed. On, the game's DiscFlightBehaviour still flies the disc - its lift along the disc's own curve asset, its drag, its pitching moment, its spin bleed, its wind push, this hole's terrain and the game's scoring all as shipped - and the numbers from tuned-flight.cfg are put on those: the lift, drag and moment coefficients scaled, the angle they are read at shifted, the spin bled and the transverse spin damped per step, the mold's inertia tensor scaled, and the mold's turn and fade added as sideways acceleration in the shape TechDisc's model uses them. Nothing is requested from TechDisc for this, and it composes with Debug.NoWind for a measurement run. It is the alternative to TechDisc.SimulatedFlight, which flies a path the server computed instead; turn both off for normal play (tools\\mod.cmd play-normal writes both off). It is put on a disc thrown with your Tech Disc: a disc thrown with the game's own controls, and a putt, fly the game's aerodynamics unmodified while it is on, because the fitted numbers are a Tech Disc correction measured on drive-shaped throws. TechDisc.AlwaysUseSelectedEngine, or an armed measurement run, is the exception, and a disc comes back to the game's unmodified aerodynamics the moment it touches anything.");
             _tunedFlightFile = Config.Bind("TechDisc", "TunedFlightFile", "",
                 "Which tuning file TunedFlight reads. Empty looks for tuned-flight.cfg next to the mod's own files, then in the game's TechDiscInput data folder, then in analysis\\tuned-physics of the game's working folder - which is where dotnet run --project src\\TechDiscPhysics fit writes it. A bare name is looked for in those three places; a path with a separator in it is read as given. A file that cannot be read leaves the game's own aerodynamics alone and says so in the log.");
+            // The override box. Off is normal play: the two flight switches above are Tech Disc
+            // corrections, so they are used for a disc thrown with a Tech Disc throw, and a disc
+            // thrown with the mouse - or putted - flies the game's engine exactly as installed.
+            // On says "I know how this disc was thrown; fly the selected engine anyway".
+            _alwaysSelected = Config.Bind("TechDisc", "AlwaysUseSelectedEngine", false,
+                "Always use the selected flight engine, however the disc was thrown. Off (the default, and normal " +
+                "play): TechDisc.SimulatedFlight and TechDisc.TunedFlight apply to a disc thrown with your Tech " +
+                "Disc, and a disc thrown with the game's own controls or thrown as a putt flies the game's own " +
+                "physics engine unmodified. On: the engine those two switches select flies every disc, your own " +
+                "swings and putts included. Both settings hand the disc back to the game's unmodified engine the " +
+                "moment it comes into contact with anything - ground, a trunk, a chain, the basket, a bush - and a " +
+                "measurement run already flies the engine under test on every throw of it without this box, " +
+                "because comparing two engines is what such a run is for.");
+            // One key that says this session exists to test an engine, so the engine under test is
+            // flown on every throw of it - including the throws made with the game's own controls,
+            // which is how the runs that fitted the tuning were thrown.
+            _testEngine = Config.Bind("Debug", "TestFlightEngine", false,
+                "This session is testing a flight engine on purpose. On: the engine TechDisc.SimulatedFlight and " +
+                "TechDisc.TunedFlight select flies every throw however it was thrown - a throw made with the " +
+                "game's own controls and a putt included - so two engines can be compared on the same swings. Off " +
+                "(normal play): your own swings and putts fly the game's own physics engine unmodified. The " +
+                "measurement harness says the same thing without this key, through Debug.RecordFlight, " +
+                "Debug.ThrowScriptFile, Debug.FixDisc, Debug.NoWind, Debug.WindOverride, Debug.AeroProbeFile or " +
+                "Debug.AttitudeProbeFile. Either way a disc returns to the game's own engine the moment it comes " +
+                "into contact with anything, except foliage in a measurement run, where Debug.MaxFoliageHits " +
+                "decides what still counts as a clean flight.");
 
             TechDiscLink.BaseUrl = _techBaseUrl;
             TechDiscLink.TokenFile = _techTokenFile;
@@ -445,6 +479,19 @@ namespace TechDiscInput
             TunedFlight.Enabled = _tunedFlight;
             TunedFlight.CfgFile = _tunedFlightFile;
             TunedFlight.Load();
+            // Which engine a disc is let fly on. FlightRule.cs holds the rule; this hands it the two
+            // switches, the override box, and the harness keys that say a session is measuring.
+            FlightEngine.SimulatedFlightOption = _techSimulatedFlight;
+            FlightEngine.TunedFlightOption = _tunedFlight;
+            FlightEngine.AlwaysSelected = _alwaysSelected;
+            FlightEngine.TestEngine = _testEngine;
+            FlightEngine.NoWind = _noWind;
+            FlightEngine.WindOverride = _windOverride;
+            FlightEngine.RecordFlight = _recordFlight;
+            FlightEngine.FixDisc = _fixDisc;
+            FlightEngine.ThrowScriptFile = _throwScriptFile;
+            FlightEngine.AeroProbeFile = _aeroProbeFile;
+            FlightEngine.AttitudeProbeFile = _attitudeProbeFile;
 
             StatusHud.LaunchOn = _tuneOn;
             StatusHud.ShowHud = _showHud;
@@ -626,6 +673,10 @@ namespace TechDiscInput
             // flies differently from every other run of this mod is the wrong conclusion if a
             // fitted tuning was loaded and nobody said it was.
             Log.LogInfo("FLIGHT TUNING: " + TunedFlight.StartupText());
+            // Which engine flies which disc, and what bends that rule, said at Awake next to the two
+            // switches it comes from: "this disc flew like the game's own although a flight option was
+            // on" is the wrong conclusion when the rule - or the override box - is what decided it.
+            Log.LogInfo("WHICH ENGINE FLIES A DISC: " + FlightEngine.StartupText());
             // Whether a disc flying a simulated path is given a wind. It is the one thing the
             // path cannot have come from the servers, so a flight that lands short of the same
             // throw's other run is the wrong conclusion if a wind term was armed and unsaid.
@@ -886,7 +937,7 @@ namespace TechDiscInput
         internal static class CollisionProbe
         {
             [HarmonyPatch(typeof(DiscCollision), "OnCollisionEnter")]
-            internal static void Prefix(UnityEngine.Collision collision)
+            internal static void Prefix(DiscCollision __instance, UnityEngine.Collision collision)
             {
                 if (collision == null) return;
                 try
@@ -900,6 +951,18 @@ namespace TechDiscInput
                         ? collision.contacts[0].point
                         : (_disc() == null ? UnityEngine.Vector3.zero : _disc().transform.position);
                     FlightRecorder.NoteCollision(string.IsNullOrEmpty(layer) ? "(no layer)" : layer, name, point);
+                    // The same contact is the end of a borrowed engine: a disc flying a simulated
+                    // path is handed back, a disc flying the tuned numbers stops being tuned, and
+                    // from this frame the game's own unmodified aerodynamics fly the rest of the
+                    // flight. Which body met it comes from the component that was called - the
+                    // collision's other side is terrain or a tree, which has no body to name the
+                    // disc by - so a disc that is not the one flying, another player's disc or a
+                    // throw's collisions after its flight ended, changes nothing, and each engine
+                    // holds its own guard against the overlap at the hand the disc left.
+                    var rb = __instance == null ? null
+                        : __instance.rb != null ? __instance.rb : __instance.GetComponent<UnityEngine.Rigidbody>();
+                    FlightEngine.NoteContact(rb,
+                        (string.IsNullOrEmpty(layer) ? "(no layer)" : layer) + " " + name);
                 }
                 catch (Exception e)
                 {
@@ -920,8 +983,14 @@ namespace TechDiscInput
         internal static class FoliageProbe
         {
             [HarmonyPatch(typeof(FoliageImpactSystem), nameof(FoliageImpactSystem.Register))]
-            internal static void Prefix(UnityEngine.Vector3 worldPos, float speed) =>
+            internal static void Prefix(UnityEngine.Vector3 worldPos, float speed)
+            {
                 FlightRecorder.NoteFoliage(worldPos, speed);
+                // A branch banks the disc off, and no collision callback says so, so this is the
+                // other half of "the disc touched something". In a measurement run it is not: see
+                // FlightEngine.NoteFoliageContact.
+                FlightEngine.NoteFoliageContact(speed);
+            }
         }
 
         /// <summary>

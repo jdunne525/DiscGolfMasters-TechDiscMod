@@ -61,6 +61,13 @@
     <Compile Include="..\TechDiscInput.Il2Cpp\ArmStyleRule.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscFlight.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\WindDrift.cs" />
+    <!-- FlightRule.cs is which engine flies a disc - the game's own unmodified, the tuned game
+         engine, or a Tech Disc path - decided from how the disc was thrown, plus the ranges the
+         flight request's four disc numbers have to sit inside. It is doubles and bools with no
+         Unity, no BepInEx and no game type in it, so the rule the game applies at the release -
+         including the putt, the in-game swing, the measurement run and the override box - is
+         checked here rather than by throwing a disc. -->
+    <Compile Include="..\TechDiscInput.Il2Cpp\FlightRule.cs" />
   </ItemGroup>
 
 </Project>

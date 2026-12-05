@@ -81,7 +81,7 @@ namespace TechDiscModGui
         private TextBox _keyBox;
         private TextBox _logBox;
         private CheckBox _chkShowKey;
-        private CheckBox _chkAutoThrow, _chkHud, _chkInvertNose, _chkSimulatedFlight, _chkTunedFlight, _chkSimWind;
+        private CheckBox _chkAutoThrow, _chkHud, _chkInvertNose, _chkSimulatedFlight, _chkTunedFlight, _chkSimWind, _chkAlwaysEngine;
         private TextBox _windBox;
 
         public MainForm()
@@ -540,6 +540,18 @@ namespace TechDiscModGui
                 Margin = new Padding(0, 4, 20, 4),
             };
             _chkSimWind.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "SimulatedFlightWind", _chkSimWind.Checked); };
+            // The override on the rule that says which discs a flight option may take. Off, a
+            // throw made with the mouse and every putt fly the game's own engine unmodified, which
+            // is the whole of normal play; on, the engine the two flight boxes select flies them
+            // too. It is its own box because it is a decision about the rule, not a third engine:
+            // ticking it changes which discs the boxes already ticked are put on.
+            _chkAlwaysEngine = new CheckBox
+            {
+                AutoSize = true,
+                Text = "Always use the selected engine, however the disc was thrown (TechDisc.AlwaysUseSelectedEngine)",
+                Margin = new Padding(0, 4, 20, 4),
+            };
+            _chkAlwaysEngine.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "AlwaysUseSelectedEngine", _chkAlwaysEngine.Checked); };
             _windBox = new TextBox
             {
                 AutoSize = false,
@@ -564,6 +576,7 @@ namespace TechDiscModGui
             checks.Controls.Add(_chkSimulatedFlight);
             checks.Controls.Add(_chkTunedFlight);
             checks.Controls.Add(_chkSimWind);
+            checks.Controls.Add(_chkAlwaysEngine);
             Span(t, checks);
 
             // The wind a test run throws: one box, because the point of a wind condition is that
@@ -611,6 +624,28 @@ namespace TechDiscModGui
                 "transverse drag, its inertia and its turn and fade. Those numbers come from a fitting " +
                 "done offline against the flights saved in this repo, and the box is off by default, " +
                 "which leaves the game's aerodynamics exactly as installed. " +
+                "Those two flight boxes are Tech Disc corrections, so they are put on a disc thrown " +
+                "with your Tech Disc and on nothing else: a disc thrown with the in-game controls " +
+                "flies the game's own physics engine exactly as installed, and so does every putt. " +
+                "Neither correction has anything to do with a swing made with the mouse - the tuning " +
+                "is numbers fitted against Tech Disc drives, and a simulated path is a Tech Disc " +
+                "flight - and a putt is neither: the game's putt swing throws a disc at speeds the " +
+                "tuning was never measured at. " +
+                "The override box says otherwise on purpose: ticked, the engine those two boxes select " +
+                "flies every disc however it was thrown, your own swings and putts included. An armed " +
+                "measurement run says the same thing without the box - Debug.TestFlightEngine, or a " +
+                "harness key (Debug.ThrowScriptFile, Debug.RecordFlight, Debug.FixDisc, Debug.NoWind, " +
+                "Debug.WindOverride, Debug.AeroProbeFile, Debug.AttitudeProbeFile) - because putting " +
+                "two engines side by side on the same swings is what such a run is for, and the throws " +
+                "it makes are made with the game's own controls. " +
+                "Whatever the boxes say, a disc that comes into contact with anything goes back to the " +
+                "game's own unmodified engine for the rest of that flight: ground, a trunk, a chain, " +
+                "the basket, a brush of grass. The engine that was flying it stops at the contact and " +
+                "says so in the game's log, which is also how a simulated path has always ended at the " +
+                "real ground. " +
+                "The `disc flight` line in the log pane says which engine flies which disc as the " +
+                "config stands, in the plugin's own words - the same rule the game applies at the " +
+                "release, so the panel cannot say one engine and the log another. " +
                 "The wind box is the third thing, and it only means anything with the flight box on: " +
                 "the flight request carries no wind, so the path that comes back is a still-air path and " +
                 "no wind flight can be asked for. What can be done - and what this box does - is put the " +
@@ -818,6 +853,7 @@ namespace TechDiscModGui
                 _chkSimulatedFlight.Checked = st.SimulatedFlight;
                 _chkTunedFlight.Checked = st.TunedFlight;
                 _chkSimWind.Checked = st.SimulatedFlightWind;
+                _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine;
                 _windBox.Text = st.WindOverride ?? "";
 
                 _lKeyState.Text = st.TokenPresent
@@ -978,7 +1014,7 @@ namespace TechDiscModGui
         private void Revert(ModState st)
         {
             _suppress = true;
-            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; _chkSimulatedFlight.Checked = st.SimulatedFlight; _chkTunedFlight.Checked = st.TunedFlight; _chkSimWind.Checked = st.SimulatedFlightWind; _windBox.Text = st.WindOverride ?? ""; }
+            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; _chkSimulatedFlight.Checked = st.SimulatedFlight; _chkTunedFlight.Checked = st.TunedFlight; _chkSimWind.Checked = st.SimulatedFlightWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _windBox.Text = st.WindOverride ?? ""; }
             _suppress = false;
         }
 

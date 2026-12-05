@@ -167,11 +167,64 @@ did not come from your Tech Disc.
 What that simulation does not have is **wind**. The flight request carries no wind field at all,
 so the disc flies in still air however much breeze the hole has; and its own ground is a flat
 plane below the release rather than this hole's terrain, which is why the disc is handed back
-above the real ground instead of flown down to that plane. The disc it flies is the one your
-throw reported - its four flight numbers - not the mold the hole gave the game. So a simulated
-flight lands where the simulation says it does, which is usually shorter than the same throw
-flown by the game into a breeze, and its drift is the throw's own lean rather than the hole's
-wind.
+above the real ground instead of flown down to that plane. So a simulated flight lands where the
+simulation says it does, which is usually shorter than the same throw flown by the game into a
+breeze, and its drift is the throw's own lean rather than the hole's wind.
+
+**The disc the path is computed for is the disc that flies.** A path is a flight for one disc, and
+the game plays it back onto the disc it is throwing, so the request asks for that disc's own
+numbers: the mold in the player's hand - its `speed`, `glide` and `turn`, and its mass in
+kilograms sent as the endpoint's `weight` in grams, since the endpoint has no field for fade.
+A throw whose disc cannot be read falls back to the four numbers the throw itself reported, and
+that fallback is checked at the release: if the path on hand was computed for a different disc
+than the one leaving, the game's own engine flies it and the log says so. Asking for a Bolt's
+path and flying it onto an Explorer is a flight for a disc that is not in the scene. A mold the
+endpoint cannot fly at all - a mass outside its 135..180 g range - is not a disagreement, only a
+disc nothing can be compared against: that path is flown on the numbers it was asked for, and the
+line says which disc those numbers came from. The launch
+line and the request line both name the disc the numbers came from, so a flight read back
+afterwards says which disc was simulated.
+
+
+### Which engine flies which disc
+
+Three engines are in this mod: the game's own physics engine exactly as installed, that engine
+with `TechDisc.TunedFlight`'s fitted numbers on it, and a Tech Disc path with
+`TechDisc.SimulatedFlight`. Which of them flies a disc is a rule, stated once in
+`src/TechDiscInput.Il2Cpp/FlightRule.cs` and checked without the game by
+`tools/panel-test.cmd`:
+
+* a disc thrown with your **Tech Disc** flies the engine the two boxes select;
+* a disc thrown with **Disc Golf Masters' own controls** flies the game's engine **unmodified** -
+  not tuned, not a path. Both boxes are Tech Disc corrections: the tuning is numbers fitted
+  against Tech Disc flights, and a path is a Tech Disc flight. Neither has anything to do with a
+  swing made with the mouse, so putting one on it is the mistake the launch numbers were already
+  made for;
+* a **putt** flies the game's engine **unmodified** for the same reason, and because the tuning
+  knows drive-shaped throws (40 to 65 mph) and a putt is not one. The game putting is read two
+  ways - the throw's own `isPutt`, and the game's putting style being what the player is throwing
+  with (`InputHandler.IsPuttingStyleActive`, the crosshair on screen) - and either one is enough;
+* a **measurement run** flies the selected engine on every throw of it, however it was thrown -
+  that is what a comparison between two engines is made of, and the throws such a run makes are
+  made with the game's own controls. The keys that say so are `Debug.TestFlightEngine` and the
+  harness (`Debug.ThrowScriptFile`, `Debug.RecordFlight`, `Debug.FixDisc`, `Debug.NoWind`,
+  `Debug.WindOverride`, `Debug.AeroProbeFile`, `Debug.AttitudeProbeFile`);
+* `TechDisc.AlwaysUseSelectedEngine` - the panel's **"always use the selected engine, however the
+  disc was thrown"** box - says the same thing on purpose: the selected engine flies every disc,
+  your own swings and putts included;
+* and **the moment the disc comes into contact with anything** - ground, a trunk, a chain, the
+  basket, a brush of grass - the borrowed engine is done with it: from that frame the game's
+  unmodified aerodynamics fly the rest of the flight. A simulated path is handed back; the tuned
+  numbers come off the disc. The game's collision callback and the foliage sweep both feed this,
+  and each says in the log what the disc met. A contact in the first quarter-second after the
+  release is the disc leaving the hand rather than a hit, and a foliage brush in a measurement run
+  is not a revert either, because such a run decides what still counts as clean with
+  `Debug.MaxFoliageHits`.
+
+Every throw says which engine flew it: the launch line's `flight=` part, and the lines
+`game physics:` / `simulated flight:` in `BepInEx/LogOutput.log`. The panel's `disc flight` line
+says the same rule from the config, in the plugin's own words - it calls the same
+`FlightRule.Decide` the game calls at the release - and startup logs `WHICH ENGINE FLIES A DISC`.
 
 
 ### Flying the disc on the tuned game engine
@@ -182,6 +235,12 @@ flies the disc - its lift, drag, pitching moment, spin, this hole's wind, its te
 handful of numbers moved on top of that step. The panel's
 `Fly the disc on the tuned game engine (TechDisc.TunedFlight)` box switches it, `tools\mod.cmd
 status` says which of the two flight options is on, and `tools\mod.cmd play-normal` writes it off.
+
+It is put on a disc thrown with your Tech Disc, like the path is: a disc thrown with the game's
+own controls, and a putt, fly the game's aerodynamics unmodified while the box is on, because the
+fitted numbers are a Tech Disc correction measured on drive-shaped throws. The override box and an
+armed measurement run are the exceptions, and a disc comes back to the unmodified numbers the
+moment it touches anything - which is *Which engine flies which disc* above.
 
 The numbers come from `analysis\tuned-physics\tuned-flight.cfg`, fitted by the tuner in
 `src\TechDiscPhysics` against the flights the measurement harness had already saved: the game's
