@@ -42,7 +42,10 @@ the four measured causes cost, while
 were thrown and [../analysis/tuned-physics/acceptance.md](../analysis/tuned-physics/acceptance.md)
 holds the metres per row. What is still open is on
 [todo-left-open.md](todo-left-open.md): item 7 - a tuned disc in a hole's breeze, and the discs
-outside the three molds the tuning knows.
+outside the three molds the tuning knows. Covering those discs is planned in
+[tuned-flight-every-disc.md](tuned-flight-every-disc.md): three throws per disc, class tables plus
+a law that turns a disc's own flight numbers into the two accelerations, a two-number automatic
+correction where the law misses, and a 10 m gate instead of 5 m.
 
 ## Since this file was written: the TechDisc API side
 
