@@ -1,0 +1,3 @@
+row_id,disc,mph,rpm,hyzer_deg,elev_deg,clean,discard_reason,game_carry,game_right,game_touch_below,touch_above_release,sim_carry,sim_right,sim_read_below,carry_error,right_error,result
+CAP-01,Captain,55.000,1118.000,0.000,8.000,1,,92.360,-13.439,0.951,-0.951,107.181,30.060,0.951,-14.821,-43.499,fail
+CAP-04,Captain,75.000,1525.000,0.000,8.000,0,9 foliage hit(s); penalized,135.976,-33.108,-0.066,0.066,98.422,24.840,-0.066,37.554,-57.948,fail

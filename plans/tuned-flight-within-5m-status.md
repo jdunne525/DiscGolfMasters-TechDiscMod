@@ -129,7 +129,40 @@ round 5.
    judge, and a round is ~65 min for three discs.
 5. **Rounds 1-4's score CSVs are committed on purpose.** They are the record of a correction that
    made things worse; a future session that "improves" the harness should read them before
-   re-deriving that loop.
+   re-deriving that loop. What those scores were scored from is committed beside them - the
+   telemetry rows (`data\acc-<disc>-r1..r4.csv`), the touch depths their TechDisc paths were read
+   at (`data\acc-depths-r1..r4.csv`), the harness rows thrown (`rows-acc-<disc>-r1..r4.csv`) and
+   the target files each refit was fitted to (`data\techdisc-targets-r1..r4.csv`, and the
+   `data\techdisc-targets-adjusted-r1..r3.csv` the target-moving loop produced). The r99 set is the
+   harness's first smoke round, the one `AttitudeTrail.cs` cites.
+
+## Re-checked end to end (attempt 5, 2026-12-05)
+
+Nothing in the model, the plugin or the tuning changed; what was checked is that the record above
+is reproducible from what is in git, because the claim is a number a reader cannot re-measure
+without the game.
+
+* `fit --curves analysis\tuned-physics\curve-capture.csv --game-bias analysis\tuned-physics\game-transfer-r5.csv
+  --restarts 20` (5 min) writes `tuned-flight.cfg`, `model-calibration.cfg`, `model-combined.cfg`,
+  `calibration.cfg`, `simulated-throws.csv`, `residuals.csv` and `report.md` byte for byte into a
+  scratch folder - the tuning the game flew is what the committed inputs and code produce.
+* `predict --tuning analysis\tuned-physics\tuned-flight.cfg --curves analysis\tuned-physics\curve-capture.csv
+  --depths analysis\flight-comparison\data\acc-depths-r6.csv` reproduces
+  `model-predictions-r6.csv` byte for byte, and `transfer --scores acceptance-r6-acc-*.csv
+  --predictions model-predictions-r6.csv` reproduces `game-transfer.csv`; the same pair on round 5
+  reproduces `game-transfer-r5.csv`. The older `model-predictions-r2..r5.csv` do not reproduce
+  against the committed tuning, and are kept as records rather than regenerated: each was flown
+  with the tuning its round was thrown with, and round 5's tuning file was overwritten by the refit
+  that fed round 6. `tuned-flight-r4.cfg` is a kept copy of a tuning of that era, but it is not the
+  one `model-predictions-r4.csv` flew - no committed file reproduces those rows, which is why they
+  are read as what those rounds said and not as a claim about the tuning now in force.
+* `eval --tuning analysis\tuned-physics\tuned-flight.cfg --curves analysis\tuned-physics\curve-capture.csv`
+  still answers the 5 m question *yes* (worst -3.98 m carry, -3.64 m sideways, exit 0), and
+  re-summing the committed round-6 score CSVs gives the table `acceptance.md` prints: 18/18 clean,
+  worst carry 3.99 m, worst sideways 2.98 m, every row `pass`.
+* Gates: `dotnet test tests\TechDiscPhysics.Tests -c Release` 70/70, `tools\panel-test.cmd` 321,
+  `tools\mod-gui.cmd --selftest` 178, `dotnet build -c Release src\TechDiscInput.Il2Cpp` clean with
+  the one known CS0472 warning.
 
 ## Machine notes
 

@@ -105,3 +105,7 @@ installer/TechDiscMod-Setup-*.exe
 
 # alternate deploy folder used by build-deploy-il2cpp.ps1 -DeployDir
 _deploy/
+
+# python bytecode the tools\*.py scripts leave behind; the .py files are the source
+__pycache__/
+*.pyc

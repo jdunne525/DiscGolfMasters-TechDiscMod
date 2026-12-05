@@ -1,0 +1,4 @@
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers
+1,CAP-01,game,55.000,1118,0.000,-0.000,8.000,136.000,13/5/-2/175
+2,CAP-04,game,75.000,1525,0.000,-0.000,8.000,136.000,13/5/-2/175
+3,CAP-04-retry1,game,75.000,1525,0.000,-0.000,8.000,16.000,13/5/-2/175
