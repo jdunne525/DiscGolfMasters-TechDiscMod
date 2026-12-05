@@ -12,10 +12,17 @@ section 4b there covers the shipped-build work in full.
 
 ## The plan this session is working from
 
-The tuned flight engine (`TechDisc.TunedFlight`, `X1.(main).45`) is built but its flights are not
-yet close enough to TechDisc's, and [tuned-flight-within-5m.md](tuned-flight-within-5m.md) is the
-plan for that: the acceptance test, the four measured causes of the miss, the order of work and
-the request budget for the TechDisc servers.
+**Closed 2026-12-05:** the tuned flight engine (`TechDisc.TunedFlight`) now lands within the
+5 m the plan set, measured in the shipped game on three discs with the wind off - worst row
+3.99 m of carry and 2.98 m sideways over eighteen clean throws. The option itself is
+`X1.(main).45`; the work that closed the gap is this session's commit, and
+[tuned-flight-within-5m.md](tuned-flight-within-5m.md) says what the test was and what each of
+the four measured causes cost, while
+[tuned-flight-within-5m-status.md](tuned-flight-within-5m-status.md) records the six rounds that
+were thrown and [../analysis/tuned-physics/acceptance.md](../analysis/tuned-physics/acceptance.md)
+holds the metres per row. What is still open is on
+[todo-left-open.md](todo-left-open.md): item 7 - a tuned disc in a hole's breeze, and the discs
+outside the three molds the tuning knows.
 
 ## Since this file was written: the TechDisc API side
 

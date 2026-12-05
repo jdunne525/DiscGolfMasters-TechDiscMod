@@ -10,8 +10,8 @@ simulation here; wind stays in the model, so a wind in game is still the same ar
 
 | side | files | rows read | clean rows | conditions fitted |
 |---|---|---|---|---|
-| game engine | `game-physics-windoff.csv`, `game-physics-disc-varied.csv`, `game-physics-explorer-minoka.csv` | 73 | 73 | 34 |
-| TechDisc | `simulated-path.csv`, `simulated-path-explorer.csv` | - | - | 17 |
+| game engine | `game-physics-windoff.csv`, `game-physics-disc-varied.csv`, `game-physics-explorer-minoka.csv` | 72 | 72 | 33 |
+| TechDisc | `techdisc-flights-targets.csv` | - | - | 36 |
 
 Only clean rows are fitted: a throw that met a tree is not a flight of its launch state, and
 the harness already said so in its `clean` column. Repeats of one release are averaged into
@@ -24,75 +24,98 @@ terrain, breeze and swing would move however the disc is flown.
 
 ## Stage 1: the model on the game's own flights
 
-Basis: the game's own aerodynamics (preset curves, game step).
+Basis: the shipped disc's own curve asset, the game's own aerodynamics.
 
 | number | game's own | fitted |
 |---|---|---|
-| liftScale | 1.000 | 0.724 |
-| dragScale | 1.000 | 0.946 |
-| momentScale | 1.000 | -0.496 |
-| momentOffset | 0.000 | -0.003 |
-| aoaOffsetDeg | 0.000 | 1.939 |
-| spinBleedRadPerStep | 0.020 | 0.060 |
-| transverseDragPerStep | 0.050 | 0.600 |
+| liftScale | 1.000 | 1.042 |
+| dragScale | 1.000 | 1.125 |
+| momentScale | 1.000 | 0.877 |
+| momentOffset | 0.000 | 0.000 |
+| aoaOffsetDeg | 0.000 | 0.427 |
+| spinBleedRadPerStep | 0.020 | 0.040 |
+| transverseDragPerStep | 0.050 | 0.050 |
 | inertiaScale | 1.000 | 1.000 |
-| turnAccelPerTurnNumber | 0.000 | -0.072 |
-| fadeAccelPerFadeNumber | 0.000 | 0.809 |
+| turnAccelPerTurnNumber | 0.000 | 0.000 |
+| fadeAccelPerFadeNumber | 0.000 | 0.000 |
 
 | metric | mean error before | mean error after |
 |---|---|---|
-| carry | 28.202 | 5.408 |
-| right | 8.517 | 2.348 |
-| apex | 1.426 | 0.637 |
-| airTime | 2.326 | 0.288 |
+| carry | 3.700 | 2.370 |
+| right | 2.725 | 2.082 |
+| apex | 0.303 | 0.440 |
+| airTime | 0.236 | 0.294 |
 
-Sum of squared normalised residuals: 44.829 before, 2.975 after, over 34 conditions.
+Sum of squared normalised residuals: 5.836 before, 2.812 after, over 33 conditions.
 
-* on the bounds: spinBleedRadPerStep at its upper 0.06, transverseDragPerStep at its upper 0.6
+* on the bounds: spinBleedRadPerStep at its upper 0.04
 * Levenberg-Marquardt, 1 iterations, Jacobian measured
-* starts tried: 13; costs 2.9753 2.9753 2.9753 3.3772 5.5641 5.5647 5.5648 5.5648
-* second best cost 2.9753, which is up to 1.27 times away on a single number
-* evaluations of the flights: 15249
-* bounds liftScale [0.2, 4]dragScale [0.2, 4]momentScale [-2, 2]momentOffset [-0.05, 0.05]aoaOffsetDeg [-14, 14]spinBleedRadPerStep [0, 0.06]transverseDragPerStep [0, 0.6]inertiaScale [0.25, 6]turnAccelPerTurnNumber [-2, 8]fadeAccelPerFadeNumber [-2, 8]
+* starts tried: 21; costs 2.8122 2.8123 2.8123 2.8123 2.8123 2.8123 2.8123 2.8123
+* second best cost 2.8123, which is up to 0.02 times away on a single number
+* evaluations of the flights: 12791
+* bounds liftScale [0.5, 2]dragScale [0.5, 2]momentScale [0, 2]momentOffset [-0.03, 0.03]aoaOffsetDeg [-8, 8]spinBleedRadPerStep [0, 0.04]
 * basis tuning: lift x1.000  drag x1.000  moment x1.000 + 0.0000  aoa +0.0 deg  spin bleed 0.020 rad/step  transverse drag 0.050/step  inertia x1.000  turn 0.000  fade 0.000 m/s2 per number
 
 ## Stage 2: the game's aero on TechDisc's flights
 
-Basis: the game's aerodynamics as calibrated on its own flights.
+Basis: the game's aerodynamics as calibrated on its own flights, asked for the landing the shipped game is measured to give.
 
 | number | game's own | fitted |
 |---|---|---|
-| liftScale | 0.724 | 0.878 |
-| dragScale | 0.946 | 1.146 |
-| momentScale | -0.496 | -0.333 |
-| momentOffset | -0.003 | -0.002 |
-| aoaOffsetDeg | 1.939 | 1.271 |
-| spinBleedRadPerStep | 0.060 | 0.000 |
-| transverseDragPerStep | 0.600 | 0.300 |
-| inertiaScale | 1.000 | 0.557 |
-| turnAccelPerTurnNumber | -0.072 | 2.144 |
-| fadeAccelPerFadeNumber | 0.809 | 1.118 |
+| liftScale | 1.042 | 1.799 |
+| dragScale | 1.125 | 1.279 |
+| momentScale | 0.877 | 1.562 |
+| momentOffset | 0.000 | 0.003 |
+| aoaOffsetDeg | 0.427 | -1.283 |
+| spinBleedRadPerStep | 0.040 | 0.050 |
+| transverseDragPerStep | 0.050 | 0.050 |
+| inertiaScale | 1.000 | 1.000 |
+| turnAccelPerTurnNumber | 0.000 | 0.621 |
+| fadeAccelPerFadeNumber | 0.000 | 0.562 |
 
 | metric | mean error before | mean error after |
 |---|---|---|
-| carry | 10.171 | 9.497 |
-| right | 15.565 | 6.903 |
-| apex | 0.724 | 0.665 |
-| airTime | 0.959 | 0.683 |
+| carry | 17.994 | 5.093 |
+| right | 19.283 | 4.368 |
+| apex | 1.398 | 1.015 |
+| airTime | 1.371 | 0.536 |
 
-Sum of squared normalised residuals: 47.469 before, 7.648 after, over 17 conditions.
+Sum of squared normalised residuals: 243.351 before, 11.652 after, over 36 conditions.
 
-* on the bounds: spinBleedRadPerStep at its lower 0, transverseDragPerStep at its upper 0.3
-* Levenberg-Marquardt, 60 iterations, Jacobian measured
-* starts tried: 13; costs 7.6532 7.6624 7.7539 7.7539 8.2881 8.2881 8.2881 8.2881
-* second best cost 7.6624, which is up to 2.37 times away on a single number
-* evaluations of the flights: 20188
-* bounds liftScale [0.4, 3]dragScale [0.4, 3]momentScale [-1.5, 2]momentOffset [-0.03, 0.03]aoaOffsetDeg [-10, 10]spinBleedRadPerStep [0, 0.05]transverseDragPerStep [0, 0.3]inertiaScale [0.5, 3]turnAccelPerTurnNumber [-4, 14]fadeAccelPerFadeNumber [-4, 14]
-* basis tuning: lift x0.724  drag x0.946  moment x-0.496 + -0.0028  aoa +1.9 deg  spin bleed 0.060 rad/step  transverse drag 0.600/step  inertia x1.000  turn -0.072  fade 0.809 m/s2 per number
+* on the bounds: spinBleedRadPerStep at its upper 0.05
+* Levenberg-Marquardt, 1 iterations, Jacobian measured
+* starts tried: 21; costs 11.6658 11.6678 11.6731 11.6757 11.6808 11.6843 13.4008 59.8271
+* second best cost 11.6678, which is up to 0.01 times away on a single number
+* evaluations of the flights: 21596
+* bounds liftScale [0.4, 3]dragScale [0.4, 3]momentScale [-1.5, 2]momentOffset [-0.03, 0.03]aoaOffsetDeg [-10, 10]spinBleedRadPerStep [0, 0.05]turnAccelPerTurnNumber [-4, 14]fadeAccelPerFadeNumber [-4, 14]
+* basis tuning: lift x1.042  drag x1.125  moment x0.877 + 0.0005  aoa +0.4 deg  spin bleed 0.040 rad/step  transverse drag 0.050/step  inertia x1.000  turn 0.000  fade 0.000 m/s2 per number
 
 ## What the game is given
 
-`analysis\tuned-physics\tuned-flight.cfg`, read when `TechDisc.TunedFlight` is on:
+## Per mold, fitted on flights of its own
+
+### DistanceDriver
+
+Calibrated on 21 of its own game flights: lift x1.210  drag x1.179  moment x1.389 + 0.0028  aoa -0.5 deg  spin bleed 0.003 rad/step  transverse drag 0.050/step  inertia x1.000  turn 0.000  fade 0.000 m/s2 per number
+Tuned on 18 of its own TechDisc flights. The section the game is given for it: lift x1.095  drag x1.024  moment x0.800 + -0.0049  aoa +0.5 deg  spin bleed 0.050 rad/step  transverse drag 0.050/step  inertia x1.000  turn 0.104  fade 0.205 m/s2 per number, which is lift x1.095  drag x1.024  moment x0.800 + -0.0049  aoa +0.5 deg  spin bleed 0.050 rad/step  transverse drag 0.050/step  inertia x1.000  turn 0.104  fade 0.205 m/s2 per number - that mold's calibration with its tune. The tune alone, without stage 1 under it, is lift x0.905  drag x0.868  moment x0.576 + -0.0065  aoa +1.0 deg  spin bleed 0.050 rad/step  transverse drag 0.050/step  inertia x1.000  turn 0.104  fade 0.205 m/s2 per number.
+
+Its TechDisc flights, flown with lift x1.095  drag x1.024  moment x0.800 + -0.0049  aoa +0.5 deg  spin bleed 0.050 rad/step  transverse drag 0.050/step  inertia x1.000  turn 0.104  fade 0.205 m/s2 per number: mean carry error 1.818 m, sideways 0.929 m, apex 0.140 m, air 0.228 s, over 18 conditions.
+
+### FairwayDriver
+
+Calibrated on 11 of its own game flights: lift x1.263  drag x1.241  moment x1.066 + 0.0014  aoa -0.7 deg  spin bleed 0.040 rad/step  transverse drag 0.050/step  inertia x1.000  turn 0.000  fade 0.000 m/s2 per number
+Tuned on 10 of its own TechDisc flights. The section the game is given for it: lift x1.155  drag x1.066  moment x0.830 + 0.0008  aoa +1.1 deg  spin bleed 0.050 rad/step  transverse drag 0.050/step  inertia x1.000  turn 2.048  fade -0.358 m/s2 per number, which is lift x1.155  drag x1.066  moment x0.830 + 0.0008  aoa +1.1 deg  spin bleed 0.050 rad/step  transverse drag 0.050/step  inertia x1.000  turn 2.048  fade -0.358 m/s2 per number - that mold's calibration with its tune. The tune alone, without stage 1 under it, is lift x0.915  drag x0.859  moment x0.778 + -0.0003  aoa +1.8 deg  spin bleed 0.050 rad/step  transverse drag 0.050/step  inertia x1.000  turn 2.048  fade -0.358 m/s2 per number.
+
+Its TechDisc flights, flown with lift x1.155  drag x1.066  moment x0.830 + 0.0008  aoa +1.1 deg  spin bleed 0.050 rad/step  transverse drag 0.050/step  inertia x1.000  turn 2.048  fade -0.358 m/s2 per number: mean carry error 2.128 m, sideways 0.822 m, apex 0.091 m, air 0.491 s, over 10 conditions.
+
+### Midrange
+
+No calibration of its own (1 game flights); the shared calibration is its basis: lift x1.042  drag x1.125  moment x0.877 + 0.0005  aoa +0.4 deg  spin bleed 0.040 rad/step  transverse drag 0.050/step  inertia x1.000  turn 0.000  fade 0.000 m/s2 per number
+Tuned on 8 of its own TechDisc flights. The section the game is given for it: lift x1.138  drag x0.840  moment x2.279 + 0.0019  aoa +1.4 deg  spin bleed 0.050 rad/step  transverse drag 0.050/step  inertia x1.000  turn 0.354  fade 2.604 m/s2 per number, which is lift x1.138  drag x0.840  moment x2.279 + 0.0019  aoa +1.4 deg  spin bleed 0.050 rad/step  transverse drag 0.050/step  inertia x1.000  turn 0.354  fade 2.604 m/s2 per number - that mold's calibration with its tune. The tune alone, without stage 1 under it, is lift x1.092  drag x0.746  moment x2.600 + 0.0007  aoa +0.9 deg  spin bleed 0.050 rad/step  transverse drag 0.050/step  inertia x1.000  turn 0.354  fade 2.604 m/s2 per number.
+
+Its TechDisc flights, flown with lift x1.138  drag x0.840  moment x2.279 + 0.0019  aoa +1.4 deg  spin bleed 0.050 rad/step  transverse drag 0.050/step  inertia x1.000  turn 0.354  fade 2.604 m/s2 per number: mean carry error 1.811 m, sideways 0.950 m, apex 0.924 m, air 0.098 s, over 8 conditions.
+
+`analysis\tuned-physics\tuned-flight.cfg`, read when `TechDisc.TunedFlight` is on. A mold with flights of its own is fitted on them and is given its own section; a mold without enough of them rides on the base numbers:
 
 ```
 # A tuning file - what the tuned flight engine puts on the game's aerodynamics.
@@ -100,138 +123,212 @@ Sum of squared normalised residuals: 47.469 before, 7.648 after, over 17 conditi
 # Read by TechDisc.TunedFlight when TechDisc.TunedFlight is on, and by the tuner.
 # Each value is what the flying disc's own curve asset and the game's own step are
 # multiplied or shifted by; 1 / 0 / the game's own amounts leave normal play alone.
-liftScale=1.213049
-dragScale=1.211168
-momentScale=0.670255
-momentOffset=0.000258
-aoaOffsetDeg=-0.668159
-spinBleedRadPerStep=0.000000
-transverseDragPerStep=0.300000
-inertiaScale=0.557129
-turnAccelPerTurnNumber=2.216036
-fadeAccelPerFadeNumber=0.309313
+#
+# Keys before any [Section] header are the base: the numbers a mold with no
+# section of its own is given. A [MoldType] header (the shipped DiscMold.moldType
+# name, or the class name Driver / Midrange / Putter) gives that mold the numbers
+# under it instead of the base - one set of ten numbers cannot hold a distance
+# driver, a fairway driver and a midrange inside 5 m of TechDisc's flight.
+liftScale=1.799371
+dragScale=1.278844
+momentScale=1.562462
+momentOffset=0.002662
+aoaOffsetDeg=-1.282771
+spinBleedRadPerStep=0.050000
+transverseDragPerStep=0.050000
+inertiaScale=1.000000
+turnAccelPerTurnNumber=0.620793
+fadeAccelPerFadeNumber=0.562008
+
+[DistanceDriver]
+liftScale=1.095498
+dragScale=1.023867
+momentScale=0.800349
+momentOffset=-0.004854
+aoaOffsetDeg=0.521661
+spinBleedRadPerStep=0.050000
+transverseDragPerStep=0.050000
+inertiaScale=1.000000
+turnAccelPerTurnNumber=0.104295
+fadeAccelPerFadeNumber=0.205170
+
+[FairwayDriver]
+liftScale=1.155340
+dragScale=1.066281
+momentScale=0.829506
+momentOffset=0.000768
+aoaOffsetDeg=1.087428
+spinBleedRadPerStep=0.050000
+transverseDragPerStep=0.050000
+inertiaScale=1.000000
+turnAccelPerTurnNumber=2.048035
+fadeAccelPerFadeNumber=-0.357817
+
+[Midrange]
+liftScale=1.138021
+dragScale=0.839796
+momentScale=2.279372
+momentOffset=0.001947
+aoaOffsetDeg=1.362526
+spinBleedRadPerStep=0.050000
+transverseDragPerStep=0.050000
+inertiaScale=1.000000
+turnAccelPerTurnNumber=0.353773
+fadeAccelPerFadeNumber=2.604045
 ```
 
-The model flies the TechDisc rows with the calibration and the tune together, which is
-how the fit was set up; the game gets only the tune, because the game's curves are the
-disc's own asset and stage 1 already accounts for the difference between that asset and
-the code presets the tuner had to start from.
+The file carries the **whole** edit: stage 1's calibration with stage 2's tune on top, per mold. Cause 1 of the plan is that a file carrying only the tune was a promise the game could not keep, because the tune had been fitted with the calibration under it. The plugin patches the same eight quantities the tuner moves - the lift, drag and moment curve reads, the angle of attack, the spin bleed, the inertia tensor, the turn and fade forces - so the game flying this file flies what the model flew, and `eval --game-bias analysis\tuned-physics\game-transfer.csv` on this file alone is the acceptance metric - the model's landing read at the ground the game's disc meets. What stage 1 contributes here is small: with the disc's own curve asset in the model and the attitude trails saying the rotational law is the game's, the calibration came back near identity and the flight it describes is within a few metres of the game's own (see analysis\tuned-physics\attitude-trails.md).
+
+`analysis\tuned-physics\model-calibration.cfg` carries stage 1 on its own, per mold, so the two halves of the edit can be read apart; `eval` also flies the game's own rows with that alone, which is the model standing for the game with the option off.
+
+Fitted on flights of their own: DistanceDriver, FairwayDriver, Midrange. Each of those molds has its own ten numbers; the rest are flown on the base.
+
+
+## What the game's disc costs the model
+
+The model's landing and the shipped game's first touch are not the same point: the game's
+disc meets this hole's ground a couple of metres short of where the model's flat plane is
+crossed, on every mold. Those metres are measured in the game, not fitted - the difference
+between a game throw and the model's flight of the same release - and stage 2 is scored on
+the landing the game has to reach rather than the one the model flies:
+
+* **DistanceDriver** - game = model + -2.451 m carry, -0.182 m sideways
+* **FairwayDriver** - game = model + -2.126 m carry, -0.630 m sideways
+* **Midrange** - game = model + -2.110 m carry, -0.207 m sideways
+
+`analysis/tuned-physics/game-transfer-r5.csv` is the file these came from; `transfer` measures them from an acceptance round's scores beside the model's predictions of the same releases, `fit --game-bias` asks stage 2 for that landing, and `eval --game-bias` reads the 5 m question the way the game answers it. They are one number per mold, so they carry the row-to-row spread of the round they were measured on as a mean and not as a law; each round's own measurement is kept beside it, and the file the game's option is read with is `analysis\tuned-physics\game-transfer.csv`, the latest measurement. [analysis\tuned-physics\acceptance.md](acceptance.md) is the per-row table they came from and the round that passed.
 
 ## Per condition, the tuned engine against the flight it was fitted to
 
 | side | condition | carry m | right m | apex m | air s |
 |---|---|---|---|---|---|
-| game | `B-r1` | 84.440 / 87.857 | -16.643 / -15.852 | 5.147 / 5.610 | 6.009 / 5.917 |
-| game | `B-r1` | 84.706 / 83.008 | -15.836 / -14.361 | 5.143 / 4.282 | 6.027 / 5.789 |
-| game | `B-r2` | 84.069 / 85.342 | -16.024 / -11.683 | 5.147 / 5.610 | 5.943 / 5.517 |
-| game | `H+12-fill1` | 74.681 / 72.817 | -23.085 / -17.199 | 4.150 / 4.327 | 4.774 / 4.425 |
-| game | `H+12-fill2-retry1` | 75.338 / 80.062 | -23.947 / -27.463 | 4.150 / 5.136 | 4.854 / 4.906 |
-| game | `H+12-r1` | 75.698 / 74.669 | -23.701 / -30.091 | 4.178 / 4.870 | 4.895 / 4.867 |
-| game | `H+12-r1` | 77.687 / 72.294 | -26.637 / -20.785 | 4.178 / 3.256 | 5.157 / 4.572 |
-| game | `H-12-fill2-retry1` | 85.422 / 99.175 | 11.605 / 11.913 | 4.155 / 4.148 | 5.665 / 6.333 |
-| game | `H-12-r1` | 86.590 / 94.637 | 11.537 / 11.387 | 4.155 / 4.148 | 5.787 / 6.159 |
-| game | `H-12-r1` | 85.489 / 88.783 | 12.723 / 11.903 | 4.114 / 3.424 | 5.665 / 6.033 |
-| game | `H-12-r1` | 88.005 / 94.560 | 11.392 / 13.023 | 4.155 / 2.503 | 5.937 / 5.711 |
-| game | `L14-r1` | 71.820 / 72.836 | -24.547 / -22.517 | 9.472 / 8.759 | 6.574 / 6.594 |
-| game | `L14-r1` | 71.635 / 78.570 | -23.956 / -26.112 | 9.475 / 10.685 | 6.444 / 6.438 |
-| game | `L14-r3` | 71.640 / 75.909 | -23.827 / -17.628 | 9.475 / 10.306 | 6.433 / 6.083 |
-| game | `L3-r1` | 84.263 / 76.765 | -5.641 / -4.667 | 1.458 / 0.734 | 4.925 / 4.350 |
-| game | `L3-r1` | 75.251 / 64.184 | -2.862 / -3.305 | 1.458 / 0.863 | 4.190 / 3.409 |
-| game | `L3-r1` | 79.675 / 87.627 | -4.803 / -4.742 | 1.460 / 1.339 | 4.543 / 4.828 |
-| game | `L3-r2` | 76.542 / 88.864 | -3.880 / -6.784 | 1.460 / 1.907 | 4.293 / 4.933 |
-| game | `P1650-r1` | 86.904 / 86.768 | -15.234 / -12.698 | 5.150 / 4.288 | 6.256 / 6.183 |
-| game | `P1650-r1` | 86.957 / 93.110 | -16.608 / -16.064 | 5.153 / 5.647 | 6.293 / 6.409 |
-| game | `P1650-r3` | 86.858 / 91.909 | -16.455 / -16.108 | 5.153 / 5.647 | 6.275 / 6.433 |
-| game | `P1650-retry2` | 85.300 / 97.742 | -14.317 / -21.406 | 5.153 / 6.709 | 6.018 / 6.833 |
-| game | `P560-r1` | 77.499 / 83.923 | -12.972 / -14.648 | 5.116 / 5.430 | 5.131 / 5.050 |
-| game | `P560-r1` | 79.841 / 74.997 | -15.610 / -15.493 | 5.111 / 4.283 | 5.470 / 4.983 |
-| game | `P560-retry1` | 78.547 / 78.453 | -14.500 / -12.181 | 5.116 / 5.513 | 5.285 / 4.975 |
-| game | `P560-retry2` | 78.066 / 79.921 | -13.770 / -13.238 | 5.116 / 4.916 | 5.213 / 4.706 |
-| game | `S40-r1` | 50.292 / 51.726 | -8.854 / -9.088 | 1.290 / 1.110 | 4.099 / 4.283 |
-| game | `S40-r2` | 42.139 / 46.143 | -4.190 / -7.464 | 1.289 / 1.582 | 3.146 / 3.395 |
-| game | `S53P1079H0N0L4.9` | 78.437 / 83.182 | -8.662 / -9.667 | 2.373 / 2.509 | 4.907 / 5.017 |
-| game | `S53P1079H0N0L5` | 74.778 / 82.234 | -6.753 / -12.179 | 2.427 / 3.013 | 4.565 / 4.667 |
-| game | `S53P1079H0N0L5.1` | 78.749 / 81.308 | -9.113 / -9.024 | 2.503 / 2.671 | 4.969 / 4.917 |
-| game | `S70-fill3` | 123.416 / 110.889 | -7.787 / -11.394 | 9.959 / 8.293 | 8.145 / 8.250 |
-| game | `S70-r3` | 103.923 / 96.604 | 3.417 / 7.603 | 6.682 / 4.890 | 6.864 / 6.533 |
-| game | `S53P1079H0N0L4.9` | 78.461 / 83.188 | -8.669 / -9.593 | 2.369 / 2.514 | 4.909 / 4.967 |
-| techdisc | `B-r1` | 94.010 / 120.559 | 15.507 / 31.946 | 4.955 / 5.686 | 7.440 / 8.825 |
-| techdisc | `B-r1` | 84.616 / 90.344 | -28.816 / -26.280 | 5.167 / 5.840 | 7.574 / 7.414 |
-| techdisc | `H+12-fill1` | 82.771 / 103.794 | -14.517 / -25.536 | 5.509 / 6.545 | 6.458 / 8.051 |
-| techdisc | `H+12-r1` | 80.465 / 83.147 | -42.458 / -38.449 | 4.381 / 4.444 | 6.630 / 6.242 |
-| techdisc | `H-12-r1` | 72.277 / 76.066 | 43.439 / 29.813 | 3.112 / 3.675 | 4.905 / 4.532 |
-| techdisc | `H-12-r1` | 96.351 / 108.394 | 13.450 / 11.125 | 3.991 / 4.588 | 7.569 / 8.251 |
-| techdisc | `L14-r1` | 78.836 / 96.444 | -1.645 / 3.442 | 9.247 / 10.699 | 7.742 / 8.455 |
-| techdisc | `L14-r1` | 64.152 / 70.828 | -34.772 / -27.330 | 9.393 / 10.289 | 7.622 / 7.239 |
-| techdisc | `L3-r1` | 96.187 / 96.350 | 30.863 / 25.304 | 1.451 / 1.637 | 6.436 / 5.583 |
-| techdisc | `L3-r1` | 98.655 / 104.214 | -15.682 / -18.589 | 1.551 / 1.716 | 7.018 / 7.068 |
-| techdisc | `P1650-r1` | 95.257 / 120.511 | 14.625 / 13.941 | 5.088 / 6.249 | 7.739 / 9.211 |
-| techdisc | `P1650-r1` | 86.438 / 93.709 | -31.797 / -25.836 | 5.183 / 5.869 | 7.998 / 7.962 |
-| techdisc | `P560-r1` | 82.392 / 84.392 | -21.427 / -24.961 | 5.044 / 5.720 | 6.787 / 6.402 |
-| techdisc | `P560-retry1` | 92.354 / 76.134 | 22.461 / 27.234 | 4.507 / 4.306 | 6.821 / 4.571 |
-| techdisc | `S40-r1` | 54.603 / 58.739 | -19.369 / -17.867 | 1.481 / 1.845 | 5.353 / 5.498 |
-| techdisc | `S40-r2` | 59.986 / 63.615 | 9.523 / -11.853 | 1.563 / 2.075 | 5.357 / 5.562 |
-| techdisc | `S70-fill3` | 122.739 / 123.862 | -14.296 / -22.870 | 9.029 / 10.365 | 9.717 / 9.182 |
+| game | `B-r1` | 88.011 / 87.857 | -15.815 / -15.852 | 6.028 / 5.610 | 5.907 / 5.917 |
+| game | `B-r1` | 82.237 / 83.008 | -14.758 / -14.361 | 4.493 / 4.282 | 6.064 / 5.789 |
+| game | `B-r2` | 87.707 / 85.342 | -15.343 / -11.683 | 6.028 / 5.610 | 5.863 / 5.517 |
+| game | `H+12-fill1` | 77.691 / 72.817 | -22.608 / -17.199 | 4.742 / 4.327 | 4.834 / 4.425 |
+| game | `H+12-fill2-retry1` | 78.187 / 80.062 | -23.271 / -27.463 | 4.742 / 5.136 | 4.892 / 4.906 |
+| game | `H+12-r1` | 69.595 / 74.669 | -18.919 / -30.091 | 3.431 / 4.870 | 4.480 / 4.867 |
+| game | `H+12-r1` | 71.778 / 72.294 | -21.548 / -20.785 | 3.431 / 3.256 | 4.746 / 4.572 |
+| game | `H-12-fill2-retry1` | 97.888 / 99.175 | 11.539 / 11.913 | 4.426 / 4.148 | 6.303 / 6.333 |
+| game | `H-12-r1` | 98.694 / 94.637 | 11.182 / 11.387 | 4.426 / 4.148 | 6.379 / 6.159 |
+| game | `H-12-r1` | 88.142 / 88.783 | 13.573 / 11.903 | 3.558 / 3.424 | 6.273 / 6.033 |
+| game | `H-12-r1` | 99.660 / 94.560 | 10.716 / 13.023 | 4.426 / 2.503 | 6.470 / 5.711 |
+| game | `L14-r1` | 70.548 / 72.836 | -23.110 / -22.517 | 8.966 / 8.759 | 6.880 / 6.594 |
+| game | `L14-r1` | 75.414 / 78.570 | -21.797 / -26.112 | 10.703 / 10.685 | 6.236 / 6.438 |
+| game | `L14-r3` | 75.401 / 75.909 | -21.698 / -17.628 | 10.703 / 10.306 | 6.228 / 6.083 |
+| game | `L3-r1` | 77.496 / 76.765 | -4.752 / -4.667 | 0.866 / 0.734 | 4.585 / 4.350 |
+| game | `L3-r1` | 66.635 / 64.184 | -1.979 / -3.305 | 0.866 / 0.863 | 3.705 / 3.409 |
+| game | `L3-r1` | 88.716 / 87.627 | -5.118 / -4.742 | 1.657 / 1.339 | 5.000 / 4.828 |
+| game | `L3-r2` | 86.497 / 88.864 | -4.152 / -6.784 | 1.657 / 1.907 | 4.825 / 4.933 |
+| game | `P1650-r1` | 85.878 / 86.768 | -13.390 / -12.698 | 4.525 / 4.288 | 6.521 / 6.183 |
+| game | `P1650-r1` | 92.716 / 93.110 | -17.687 / -16.064 | 6.121 / 5.647 | 6.535 / 6.409 |
+| game | `P1650-r3` | 92.650 / 91.909 | -17.564 / -16.108 | 6.121 / 5.647 | 6.523 / 6.433 |
+| game | `P1650-retry2` | 91.630 / 97.742 | -15.810 / -21.406 | 6.121 / 6.709 | 6.351 / 6.833 |
+| game | `P560-r1` | 78.897 / 83.923 | -10.500 / -14.648 | 5.758 / 5.430 | 4.847 / 5.050 |
+| game | `P560-r1` | 74.698 / 74.997 | -14.673 / -15.493 | 4.366 / 4.283 | 5.118 / 4.983 |
+| game | `P560-retry1` | 79.985 / 78.453 | -11.628 / -12.181 | 5.758 / 5.513 | 4.963 / 4.975 |
+| game | `P560-retry2` | 79.476 / 79.921 | -11.089 / -13.238 | 5.758 / 4.916 | 4.908 / 4.706 |
+| game | `S40-r1` | 53.445 / 51.726 | -10.447 / -9.088 | 1.376 / 1.110 | 4.651 / 4.283 |
+| game | `S40-r2` | 45.242 / 46.143 | -7.211 / -7.464 | 1.741 / 1.582 | 3.368 / 3.395 |
+| game | `S53P1079H0N0L4.9` | 83.430 / 83.182 | -9.916 / -9.667 | 2.900 / 2.509 | 5.067 / 5.017 |
+| game | `S53P1079H0N0L5` | 80.905 / 82.234 | -8.225 / -12.179 | 2.966 / 3.013 | 4.845 / 4.667 |
+| game | `S53P1079H0N0L5.1` | 83.497 / 81.308 | -10.320 / -9.024 | 3.057 / 2.671 | 5.105 / 4.917 |
+| game | `S70-fill3` | 114.729 / 110.889 | -12.707 / -11.394 | 8.119 / 8.293 | 7.860 / 8.250 |
+| game | `S70-r3` | 102.129 / 96.604 | 9.124 / 7.603 | 5.853 / 4.890 | 7.377 / 6.533 |
+| techdisc | `CAP-01` | 113.832 / 111.202 | 30.976 / 31.226 | 5.770 / 5.686 | 8.285 / 7.943 |
+| techdisc | `CAP-02` | 58.743 / 57.362 | -7.854 / -7.071 | 2.029 / 2.072 | 4.825 / 4.652 |
+| techdisc | `CAP-03` | 100.755 / 99.366 | 31.358 / 29.978 | 7.912 / 7.593 | 4.925 / 4.849 |
+| techdisc | `CAP-04` | 103.652 / 101.608 | 29.359 / 27.842 | 8.448 / 8.101 | 4.614 / 4.528 |
+| techdisc | `CAP-05` | 74.810 / 74.499 | 25.998 / 25.407 | 4.071 / 3.972 | 4.401 / 4.376 |
+| techdisc | `CAP-06` | 106.436 / 104.086 | -18.762 / -15.180 | 6.777 / 6.666 | 8.152 / 7.719 |
+| techdisc | `CAP-07` | 90.985 / 89.802 | 21.271 / 20.411 | 2.485 / 2.365 | 5.254 / 5.164 |
+| techdisc | `CAP-08` | 109.153 / 102.729 | 14.122 / 13.384 | 9.199 / 9.116 | 9.274 / 8.249 |
+| techdisc | `CAP-09` | 80.737 / 80.001 | 24.501 / 23.562 | 5.382 / 5.187 | 3.888 / 3.851 |
+| techdisc | `CAP-10` | 140.763 / 136.914 | 46.576 / 46.609 | 9.138 / 8.864 | 9.571 / 9.144 |
+| techdisc | `CAP-11` | 76.460 / 74.754 | -7.101 / -5.193 | 3.386 / 3.421 | 6.095 / 5.848 |
+| techdisc | `CAP-12` | 57.144 / 56.645 | 11.900 / 11.702 | 0.688 / 0.692 | 3.560 / 3.522 |
+| techdisc | `CAP-13` | 133.796 / 131.363 | 69.140 / 69.295 | 14.786 / 14.443 | 10.107 / 9.777 |
+| techdisc | `CAP-14` | 51.161 / 51.154 | -13.251 / -13.274 | 1.705 / 1.743 | 3.991 / 3.983 |
+| techdisc | `CAP-15` | 78.720 / 77.102 | 15.516 / 14.639 | 3.194 / 2.989 | 2.959 / 2.914 |
+| techdisc | `CAP-16` | 114.511 / 113.957 | 56.799 / 55.852 | 10.295 / 10.176 | 9.235 / 8.968 |
+| techdisc | `CAP-17` | 86.421 / 83.384 | 39.305 / 38.513 | 5.809 / 5.750 | 7.115 / 6.696 |
+| techdisc | `CAP-18` | 92.385 / 92.964 | -12.302 / -11.147 | 1.818 / 1.769 | 6.031 / 6.059 |
+| techdisc | `EXP-01` | 88.378 / 87.847 | -17.260 / -17.111 | 5.859 / 5.840 | 6.932 / 6.585 |
+| techdisc | `EXP-02` | 51.530 / 50.247 | -8.982 / -8.828 | 1.856 / 1.829 | 4.370 / 4.092 |
+| techdisc | `EXP-03` | 127.261 / 123.960 | -16.623 / -16.127 | 10.616 / 10.427 | 9.788 / 8.823 |
+| techdisc | `EXP-04` | 141.741 / 136.340 | -13.074 / -12.523 | 12.115 / 11.817 | 10.819 / 9.504 |
+| techdisc | `EXP-05` | 101.776 / 97.627 | 11.771 / 9.150 | 5.144 / 4.973 | 7.949 / 7.124 |
+| techdisc | `EXP-06` | 78.012 / 79.946 | -25.104 / -26.628 | 4.767 / 4.764 | 5.504 / 5.563 |
+| techdisc | `EXP-07` | 91.134 / 92.567 | -9.882 / -9.844 | 2.600 / 2.507 | 5.984 / 5.942 |
+| techdisc | `EXP-08` | 78.823 / 77.467 | -21.444 / -20.224 | 8.955 / 8.912 | 7.383 / 6.691 |
+| techdisc | `EXP-09` | 90.458 / 91.586 | -39.877 / -41.268 | 11.588 / 11.614 | 7.567 / 7.367 |
+| techdisc | `EXP-10` | 65.119 / 64.355 | 5.702 / 5.629 | 0.768 / 0.727 | 4.530 / 4.345 |
+| techdisc | `MID-01` | 96.196 / 93.102 | 4.672 / 6.487 | 5.158 / 5.854 | 7.285 / 7.370 |
+| techdisc | `MID-02` | 54.856 / 53.349 | -4.155 / -4.203 | 1.919 / 2.053 | 4.611 / 4.635 |
+| techdisc | `MID-03` | 119.710 / 117.236 | 47.354 / 45.503 | 7.637 / 9.185 | 8.579 / 8.496 |
+| techdisc | `MID-04` | 120.134 / 118.709 | 48.774 / 48.695 | 8.283 / 10.082 | 7.977 / 7.983 |
+| techdisc | `MID-05` | 78.335 / 77.944 | 29.052 / 28.831 | 3.629 / 4.450 | 5.405 / 5.513 |
+| techdisc | `MID-06` | 86.478 / 85.562 | -20.063 / -20.888 | 5.092 / 5.742 | 6.619 / 6.850 |
+| techdisc | `MID-07` | 94.356 / 92.880 | 13.921 / 12.736 | 1.864 / 2.719 | 6.244 / 6.293 |
+| techdisc | `MID-08` | 94.814 / 91.609 | -25.351 / -23.773 | 11.806 / 12.693 | 8.074 / 8.275 |
 
 Left of the slash is the tuned engine, right of it is the recorded flight.
 
 ## What the option does to a throw in the game
 
-With `TechDisc.TunedFlight` on, the game flies a release with the edit on top of its own
-aerodynamics: `Applied`, with no calibration, because the game needs no correction for
-being the game. The game-engine rows above are the same releases flown that way, and the
-model flies them with `Applied ∘ Calibrated` - the column below is that model. It is the
+With `TechDisc.TunedFlight` on, the game flies a release with that mold's tune on top of
+its own aerodynamics. The model stands for that flight by adding the calibration underneath,
+per mold - `Calibrated ∘ Applied` - and the column below is that model. It is the
 step between the option off and the option on, and where it points is the Tech Disc flight
 the release was asked for.
 
 | Release | Disc | Mold | MPH | RPM | Hyzer | Nose | Elev | Turn | Fade | Game carry | Tuned carry | Game right | Tuned right | Game air | Tuned air | Game apex | Tuned apex |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `B-r1` | Captain | DistanceDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 87.857 | 87.579 | -15.852 | 19.529 | 5.917 | 6.575 | 5.610 | 4.955 |
-| `B-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 8.000 | 0.000 | 2.000 | 83.008 | 82.155 | -14.361 | -15.548 | 5.789 | 6.368 | 4.282 | 5.167 |
-| `B-r2` | Captain | DistanceDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 85.342 | 86.911 | -11.683 | 19.759 | 5.517 | 6.492 | 5.610 | 4.955 |
-| `H+12-fill1` | Captain | DistanceDriver | 55.000 | 1118.000 | 12.000 | 0.000 | 8.000 | -2.000 | 2.000 | 72.817 | 78.707 | -17.199 | -7.162 | 4.425 | 5.675 | 4.327 | 5.509 |
-| `H+12-fill2-retry1` | Captain | DistanceDriver | 55.000 | 1118.000 | 12.000 | 0.000 | 8.000 | -2.000 | 2.000 | 80.062 | 79.129 | -27.463 | -7.724 | 4.906 | 5.742 | 5.136 | 5.509 |
-| `H+12-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | 12.000 | 0.000 | 8.000 | 0.000 | 2.000 | 74.669 | 75.223 | -30.091 | -26.044 | 4.867 | 5.325 | 4.870 | 4.381 |
-| `H+12-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | 12.000 | 0.000 | 8.000 | 0.000 | 2.000 | 72.294 | 76.822 | -20.785 | -29.301 | 4.572 | 5.610 | 3.256 | 4.381 |
-| `H-12-fill2-retry1` | Captain | DistanceDriver | 55.000 | 1118.000 | -12.000 | 0.000 | 8.000 | -2.000 | 2.000 | 99.175 | 60.936 | 11.913 | 26.912 | 6.333 | 3.671 | 4.148 | 3.112 |
-| `H-12-r1` | Captain | DistanceDriver | 55.000 | 1118.000 | -12.000 | 0.000 | 8.000 | -2.000 | 2.000 | 94.637 | 62.036 | 11.387 | 28.211 | 6.159 | 3.776 | 4.148 | 3.112 |
-| `H-12-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | -12.000 | 0.000 | 8.000 | 0.000 | 2.000 | 88.783 | 77.477 | 11.903 | 15.062 | 6.033 | 5.303 | 3.424 | 3.991 |
-| `H-12-r1` | Captain | DistanceDriver | 55.000 | 1118.000 | -12.000 | 0.000 | 8.000 | -2.000 | 2.000 | 94.560 | 63.359 | 13.023 | 29.849 | 5.711 | 3.906 | 2.503 | 3.112 |
-| `L14-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 14.000 | 0.000 | 2.000 | 72.836 | 67.075 | -22.517 | -26.217 | 6.594 | 6.903 | 8.759 | 9.393 |
-| `L14-r1` | Captain | DistanceDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 14.000 | -2.000 | 2.000 | 78.570 | 77.729 | -26.112 | 4.170 | 6.438 | 7.140 | 10.685 | 9.247 |
-| `L14-r3` | Captain | DistanceDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 14.000 | -2.000 | 2.000 | 75.909 | 77.687 | -17.628 | 4.297 | 6.083 | 7.126 | 10.306 | 9.247 |
-| `L3-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 3.000 | 0.000 | 2.000 | 76.765 | 83.028 | -4.667 | -3.584 | 4.350 | 5.170 | 0.734 | 1.551 |
-| `L3-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 3.000 | 0.000 | 2.000 | 64.184 | 74.170 | -3.305 | -1.185 | 3.409 | 4.364 | 0.863 | 1.551 |
-| `L3-r1` | Captain | DistanceDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 3.000 | -2.000 | 2.000 | 87.627 | 75.913 | -4.742 | 22.521 | 4.828 | 4.544 | 1.339 | 1.451 |
-| `L3-r2` | Captain | DistanceDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 3.000 | -2.000 | 2.000 | 88.864 | 72.120 | -6.784 | 20.542 | 4.933 | 4.221 | 1.907 | 1.451 |
-| `P1650-r1` | Explorer | FairwayDriver | 55.000 | 1650.000 | 0.000 | 0.000 | 8.000 | 0.000 | 2.000 | 86.768 | 83.384 | -12.698 | -16.281 | 6.183 | 6.522 | 4.288 | 5.183 |
-| `P1650-r1` | Captain | DistanceDriver | 55.000 | 1650.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 93.110 | 88.275 | -16.064 | 18.870 | 6.409 | 6.753 | 5.647 | 5.088 |
-| `P1650-r3` | Captain | DistanceDriver | 55.000 | 1650.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 91.909 | 88.114 | -16.108 | 18.923 | 6.433 | 6.732 | 5.647 | 5.088 |
-| `P1650-retry2` | Captain | DistanceDriver | 55.000 | 1650.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 97.742 | 85.731 | -21.406 | 19.521 | 6.833 | 6.424 | 6.709 | 5.088 |
-| `P560-r1` | Captain | DistanceDriver | 55.000 | 560.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 83.923 | 82.289 | -14.648 | 25.035 | 5.050 | 5.762 | 5.430 | 4.507 |
-| `P560-r1` | Explorer | FairwayDriver | 55.000 | 560.000 | 0.000 | 0.000 | 8.000 | 0.000 | 2.000 | 74.997 | 80.035 | -15.493 | -12.409 | 4.983 | 6.003 | 4.283 | 5.044 |
-| `P560-retry1` | Captain | DistanceDriver | 55.000 | 560.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 78.453 | 84.662 | -12.181 | 24.901 | 4.975 | 6.007 | 5.513 | 4.507 |
-| `P560-retry2` | Captain | DistanceDriver | 55.000 | 560.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 79.921 | 83.564 | -13.238 | 24.997 | 4.706 | 5.893 | 4.916 | 4.507 |
-| `S40-r1` | Explorer | FairwayDriver | 40.000 | 1118.000 | 0.000 | 0.000 | 8.000 | 0.000 | 2.000 | 51.726 | 50.355 | -9.088 | -10.731 | 4.283 | 4.395 | 1.110 | 1.481 |
-| `S40-r2` | Captain | DistanceDriver | 40.000 | 1118.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 46.143 | 48.366 | -7.464 | 11.243 | 3.395 | 3.931 | 1.582 | 1.563 |
-| `S53P1079H0N0L4.9` | Captain | DistanceDriver | 53.115 | 1079.297 | 0.000 | 0.000 | 4.944 | -2.000 | 2.000 | 83.182 | 80.505 | -9.667 | 22.675 | 5.017 | 5.403 | 2.509 | 2.412 |
-| `S53P1079H0N0L5` | Captain | DistanceDriver | 53.115 | 1079.297 | 0.000 | 0.000 | 5.025 | -2.000 | 2.000 | 82.234 | 75.986 | -12.179 | 21.325 | 4.667 | 4.964 | 3.013 | 2.465 |
-| `S53P1079H0N0L5.1` | Captain | DistanceDriver | 53.115 | 1079.297 | 0.000 | 0.000 | 5.137 | -2.000 | 2.000 | 81.308 | 80.994 | -9.024 | 22.570 | 4.917 | 5.483 | 2.671 | 2.539 |
-| `S70-fill3` | Explorer | FairwayDriver | 70.000 | 1118.000 | 0.000 | 0.000 | 8.000 | 0.000 | 2.000 | 110.889 | 116.954 | -11.394 | 1.243 | 8.250 | 8.134 | 8.293 | 9.029 |
-| `S70-r3` | Fuse | Midrange | 70.000 | 1118.000 | 0.000 | 0.000 | 8.000 | -1.000 | 0.000 | 96.604 | 93.945 | 7.603 | 20.291 | 6.533 | 6.608 | 4.890 | 5.829 |
-| `S53P1079H0N0L4.9` | Captain | DistanceDriver | 53.115 | 1079.297 | 0.000 | 0.000 | 4.938 | -2.000 | 2.000 | 83.188 | 80.533 | -9.593 | 22.688 | 4.967 | 5.405 | 2.514 | 2.408 |
+| `B-r1` | Captain | DistanceDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 87.857 | 111.147 | -15.852 | 30.413 | 5.917 | 8.012 | 5.610 | 5.770 |
+| `B-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 8.000 | 0.000 | 2.000 | 83.008 | 87.796 | -14.361 | -16.112 | 5.789 | 6.800 | 4.282 | 5.859 |
+| `B-r2` | Captain | DistanceDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 85.342 | 109.921 | -11.683 | 30.087 | 5.517 | 7.885 | 5.610 | 5.770 |
+| `H+12-fill1` | Captain | DistanceDriver | 55.000 | 1118.000 | 12.000 | 0.000 | 8.000 | -2.000 | 2.000 | 72.817 | 103.012 | -17.199 | -21.205 | 4.425 | 7.675 | 4.327 | 6.660 |
+| `H+12-fill2-retry1` | Captain | DistanceDriver | 55.000 | 1118.000 | 12.000 | 0.000 | 8.000 | -2.000 | 2.000 | 80.062 | 103.306 | -27.463 | -21.891 | 4.906 | 7.744 | 5.136 | 6.660 |
+| `H+12-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | 12.000 | 0.000 | 8.000 | 0.000 | 2.000 | 74.669 | 74.561 | -30.091 | -22.965 | 4.867 | 5.004 | 4.870 | 4.462 |
+| `H+12-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | 12.000 | 0.000 | 8.000 | 0.000 | 2.000 | 72.294 | 76.295 | -20.785 | -25.522 | 4.572 | 5.254 | 3.256 | 4.462 |
+| `H-12-fill2-retry1` | Captain | DistanceDriver | 55.000 | 1118.000 | -12.000 | 0.000 | 8.000 | -2.000 | 2.000 | 99.175 | 66.798 | 11.913 | 20.076 | 6.333 | 3.717 | 4.148 | 3.781 |
+| `H-12-r1` | Captain | DistanceDriver | 55.000 | 1118.000 | -12.000 | 0.000 | 8.000 | -2.000 | 2.000 | 94.637 | 67.712 | 11.387 | 20.902 | 6.159 | 3.790 | 4.148 | 3.781 |
+| `H-12-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | -12.000 | 0.000 | 8.000 | 0.000 | 2.000 | 88.783 | 97.626 | 11.903 | 20.449 | 6.033 | 7.327 | 3.424 | 4.781 |
+| `H-12-r1` | Captain | DistanceDriver | 55.000 | 1118.000 | -12.000 | 0.000 | 8.000 | -2.000 | 2.000 | 94.560 | 68.818 | 13.023 | 21.943 | 5.711 | 3.881 | 2.503 | 3.781 |
+| `L14-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 14.000 | 0.000 | 2.000 | 72.836 | 73.173 | -22.517 | -23.099 | 6.594 | 7.559 | 8.759 | 10.346 |
+| `L14-r1` | Captain | DistanceDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 14.000 | -2.000 | 2.000 | 78.570 | 102.575 | -26.112 | 7.782 | 6.438 | 9.399 | 10.685 | 10.816 |
+| `L14-r3` | Captain | DistanceDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 14.000 | -2.000 | 2.000 | 75.909 | 102.502 | -17.628 | 7.911 | 6.083 | 9.383 | 10.306 | 10.816 |
+| `L3-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 3.000 | 0.000 | 2.000 | 76.765 | 89.206 | -4.667 | -7.508 | 4.350 | 5.578 | 0.734 | 1.828 |
+| `L3-r1` | Explorer | FairwayDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 3.000 | 0.000 | 2.000 | 64.184 | 81.995 | -3.305 | -4.538 | 3.409 | 4.899 | 0.863 | 1.828 |
+| `L3-r1` | Captain | DistanceDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 3.000 | -2.000 | 2.000 | 87.627 | 79.691 | -4.742 | 14.200 | 4.828 | 4.278 | 1.339 | 1.768 |
+| `L3-r2` | Captain | DistanceDriver | 55.000 | 1118.000 | 0.000 | 0.000 | 3.000 | -2.000 | 2.000 | 88.864 | 76.700 | -6.784 | 12.651 | 4.933 | 4.066 | 1.907 | 1.768 |
+| `P1650-r1` | Explorer | FairwayDriver | 55.000 | 1650.000 | 0.000 | 0.000 | 8.000 | 0.000 | 2.000 | 86.768 | 92.281 | -12.698 | -13.173 | 6.183 | 7.364 | 4.288 | 5.915 |
+| `P1650-r1` | Captain | DistanceDriver | 55.000 | 1650.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 93.110 | 117.005 | -16.064 | 18.159 | 6.409 | 8.899 | 5.647 | 6.326 |
+| `P1650-r3` | Captain | DistanceDriver | 55.000 | 1650.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 91.909 | 116.788 | -16.108 | 18.200 | 6.433 | 8.872 | 5.647 | 6.326 |
+| `P1650-retry2` | Captain | DistanceDriver | 55.000 | 1650.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 97.742 | 113.581 | -21.406 | 18.582 | 6.833 | 8.490 | 6.709 | 6.326 |
+| `P560-r1` | Captain | DistanceDriver | 55.000 | 560.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 83.923 | 66.851 | -14.648 | 17.546 | 5.050 | 3.736 | 5.430 | 4.375 |
+| `P560-r1` | Explorer | FairwayDriver | 55.000 | 560.000 | 0.000 | 0.000 | 8.000 | 0.000 | 2.000 | 74.997 | 79.040 | -15.493 | -17.781 | 4.983 | 5.645 | 4.283 | 5.639 |
+| `P560-retry1` | Captain | DistanceDriver | 55.000 | 560.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 78.453 | 68.900 | -12.181 | 19.434 | 4.975 | 3.905 | 5.513 | 4.375 |
+| `P560-retry2` | Captain | DistanceDriver | 55.000 | 560.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 79.921 | 67.945 | -13.238 | 18.532 | 4.706 | 3.826 | 4.916 | 4.375 |
+| `S40-r1` | Explorer | FairwayDriver | 40.000 | 1118.000 | 0.000 | 0.000 | 8.000 | 0.000 | 2.000 | 51.726 | 56.927 | -9.088 | -10.453 | 4.283 | 5.127 | 1.110 | 1.881 |
+| `S40-r2` | Captain | DistanceDriver | 40.000 | 1118.000 | 0.000 | 0.000 | 8.000 | -2.000 | 2.000 | 46.143 | 57.285 | -7.464 | -4.582 | 3.395 | 4.601 | 1.582 | 2.035 |
+| `S53P1079H0N0L4.9` | Captain | DistanceDriver | 53.115 | 1079.297 | 0.000 | 0.000 | 4.944 | -2.000 | 2.000 | 83.182 | 94.664 | -9.667 | 20.459 | 5.017 | 5.923 | 2.509 | 2.936 |
+| `S53P1079H0N0L5` | Captain | DistanceDriver | 53.115 | 1079.297 | 0.000 | 0.000 | 5.025 | -2.000 | 2.000 | 82.234 | 88.948 | -12.179 | 17.607 | 4.667 | 5.427 | 3.013 | 2.998 |
+| `S53P1079H0N0L5.1` | Captain | DistanceDriver | 53.115 | 1079.297 | 0.000 | 0.000 | 5.137 | -2.000 | 2.000 | 81.308 | 96.249 | -9.024 | 21.106 | 4.917 | 6.102 | 2.671 | 3.085 |
+| `S70-fill3` | Explorer | FairwayDriver | 70.000 | 1118.000 | 0.000 | 0.000 | 8.000 | 0.000 | 2.000 | 110.889 | 122.801 | -11.394 | -13.949 | 8.250 | 8.889 | 8.293 | 10.585 |
+| `S70-r3` | Fuse | Midrange | 70.000 | 1118.000 | 0.000 | 0.000 | 8.000 | -1.000 | 0.000 | 96.604 | 107.692 | 7.603 | 40.291 | 6.533 | 6.973 | 4.890 | 7.072 |
 
-The tune moves the game's own flights by -4.068 m of carry and 19.016 m sideways on average, over 34 releases.
+The tune moves the game's own flights by 6.149 m of carry and 16.411 m sideways on average, over 33 releases.
 
 ## Reading the data
 
-* 2 rows carried a TechDisc path that another throw asked for (the recorder keeps the last request in its columns), so they were read as game-engine rows, not as TechDisc flights
 * 64 game rows the harness did not call clean were not fitted
-* 18 TechDisc rows were kept although the game's replay of that path met something: the path the server returned is the flight either way
+* curves captured from the shipped asset for 3 molds: DistanceDriver, FairwayDriver, Midrange; a mold not listed there is flown on the code presets
 
-* 2 rows carried a TechDisc path that another throw asked for (the recorder keeps the last request in its columns), so they were read as game-engine rows, not as TechDisc flights
+* stage 2 was scored on the landing the shipped game is measured to give: the model's flight with the transfer of 3 mold rows added (DistanceDriver -2.45/-0.18 m, FairwayDriver -2.13/-0.63 m, Midrange -2.11/-0.21 m). Its mean errors are therefore read as the game's, and tuned-flight.cfg is the edit that puts the shipped disc on TechDisc's flight.
+* molds fitted on flights of their own, each with its own section of the file: DistanceDriver, FairwayDriver, Midrange
 * 64 game rows the harness did not call clean were not fitted
-* 18 TechDisc rows were kept although the game's replay of that path met something: the path the server returned is the flight either way
+* curves captured from the shipped asset for 3 molds: DistanceDriver, FairwayDriver, Midrange; a mold not listed there is flown on the code presets
 
 Nothing here asked the TechDisc servers: every flight fitted is a row already saved in
 `analysis\flight-comparison`, pulled once by the measurement harness.

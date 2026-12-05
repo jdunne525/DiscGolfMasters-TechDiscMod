@@ -6,6 +6,8 @@
 // and a mold's turn and fade numbers lean a spinning disc sideways.
 
 using System;
+using System.Collections.Generic;
+using System.IO;
 using TechDiscPhysics;
 using Xunit;
 
@@ -36,6 +38,38 @@ namespace TechDiscPhysics.Tests
         private static FlightResult Fly(ThrowSetup t, AeroTuning tuning, Vec3 wind, double plane = 5)
         {
             return FlightEngine.Simulate(t, Driver(t.TurnNumber, t.FadeNumber), tuning, wind, plane);
+        }
+
+        /// <summary>The repository root, found by walking up from the test assembly: the captured
+        /// curve tables are in the repo, not copied next to the tests.</summary>
+        private static string RepoRoot()
+        {
+            DirectoryInfo d = new DirectoryInfo(AppContext.BaseDirectory);
+            while (d != null)
+            {
+                if (File.Exists(Path.Combine(d.FullName, "analysis", "tuned-physics", "curve-capture.csv")))
+                    return d.FullName;
+                d = d.Parent;
+            }
+            throw new InvalidOperationException("no analysis\\tuned-physics above " + AppContext.BaseDirectory);
+        }
+
+        /// <summary>The shipped disc's own coefficient tables, written by `Debug.AeroProbeFile`.
+        /// The three tables compiled into the code are a different disc - at a drive's angle of
+        /// attack the preset moment curve is the other sign from the asset's - so a claim about
+        /// which way the shipped disc rolls is only a claim when it is read on the asset's tables.
+        /// `analysis\tuned-physics\curve-capture.csv` is those tables.</summary>
+        private static DiscSpec Shipped()
+        {
+            string text = File.ReadAllText(Path.Combine(RepoRoot(), "analysis", "tuned-physics",
+                                                       "curve-capture.csv"));
+            DiscSpec d = Driver();
+            return CurveCapture.Apply(d, text, new List<string>());
+        }
+
+        private static FlightResult FlyShipped(ThrowSetup t, AeroTuning tuning, Vec3 wind, double plane = 5)
+        {
+            return FlightEngine.Simulate(t, Shipped(), tuning, wind, plane);
         }
 
         [Fact]
@@ -170,8 +204,10 @@ namespace TechDiscPhysics.Tests
         public void HyzerRollsTheDiscToTheThrowersLeftForARightHandBackhandThrow()
         {
             // The game's own initialHyzerAngle is positive for hyzer on a right-hand backhand
-            // throw, and a hyzer'd disc ends left of the aim.
-            FlightResult hyzer = Fly(Drive(hyzer: 12, launch: 4), AeroTuning.Identity(), Vec3.Zero, 2.0);
+            // throw, and a hyzer'd disc ends left of the aim. Read on the shipped curve tables: the
+            // roll comes from the pitching moment precessing under the spin, and the preset tables
+            // in the code carry the other sign of moment at a drive's angle of attack.
+            FlightResult hyzer = FlyShipped(Drive(hyzer: 12, launch: 4), AeroTuning.Identity(), Vec3.Zero, 2.0);
             Assert.True(hyzer.RightM < 0, "right " + hyzer.RightM);
         }
 

@@ -2,19 +2,37 @@
 //
 // The step is the shipped build's airborne step. DiscFlightBehaviour.FixedUpdate measures the
 // angle of attack, the airspeed and the three coefficients, pushes lift, drag and a pitching
-// moment onto the Rigidbody, bleeds the spin and drags the transverse spin; Huckit's own
-// simulation says what the pitching moment does to the disc's attitude - a gyroscopic precession
-// rate of -mom / (spin * (jxy - jz) * mass), written out by the developers in Huckit.cs line for
-// line - and that rate is the disc rolling over, which is the whole of turn and fade.
+// moment onto the Rigidbody, bleeds the spin and drags the transverse spin; this integrates the
+// same forces on the same step.
+//
+// The pitching moment turns the disc over, and how it does that is measured rather than assumed.
+// `Debug.AttitudeProbeFile` writes the shipped disc's attitude every frame of a throw; reading it
+// against the moment the shipped step must have been applying at that frame says the disc's axis
+// moves along the torque vector at the quasi-steady gyroscopic rate,
+//
+//     |du/dt| = |torque| / ((jz - jxy) * mass * |spin|)
+//
+// with the game's own transverse damping on it - Huckit's denominator, which is (jz - jxy) * mass
+// and not the rigid body's own (jz - jxy) * mass^2, so it is about 3 times the ideal symmetric-top
+// rate a PhysX tensor would give. The three captured trails are reproduced by that law with the
+// tuning at identity: carry within 3.3 m, roll within 2.7 deg, nose within 3.1 deg, and the model's
+// roll ends 2.0-2.5 deg short of the game's, which is left as a floor rather than fitted away
+// (analysis/tuned-physics/attitude-trails.md, `trail`).
+// Integrating the rigid body's Euler equations against its reported angular velocity instead - the
+// first thing to try, and tried - turns the axis tens of revolutions a second, because what PhysX
+// reports at 52 rad/s across the axis is a nutation its 0.02 s step states and does not integrate.
+// This model steps the measured rate, which is why its identity needs no momentScale to match the
+// game's own roll.
 //
 // What is left out, and said so in the tuner's report:
-//   - PhysX nutates the disc under the same torque; Huckit's rate is the quasi-steady part of it.
-//     TransverseDragPerStep is the knob the game's own AngularDragForce gives the mod, so the
-//     difference between the two is tunable rather than hidden.
 //   - the ground under a real hole is not a plane. A case carries the depth of its own ground
 //     below its own release, which is what the recorder measured at the first touch.
 //   - a disc below 0.1 m/s is not flown by the aerodynamics: the shipped step switches the
 //     rigid body's damping to 1 instead. The model drops the aerodynamics the same way.
+//   - the attitude rate is the quasi-steady precession, so a disc whose spin has bled to near
+//     zero is not flown: the shipped step's own MoveTowards leaves 0.02 rad per step, and the
+//     rate divides by the spin. Below 1 rad/s of spin the model stops moving the attitude, which
+//     is where a landed disc's tumbling begins and no comparison is being made anyway.
 //
 // Wind stays in. AirSpeed subtracts the wind along the airflow the same way the game does, and
 // WindPushForce is the shipped formula including its GroundDistance > 1 m gate, so a run with a
@@ -64,6 +82,14 @@ namespace TechDiscPhysics
         public double SpinRpm;
         public double AoaDeg;
         public double TiltDeg;
+        /// <summary>The attitude and the angular velocity, in the same signs
+        /// Debug.AttitudeProbeFile writes from the shipped disc, so a model path and a recorded
+        /// trail can be read line against line.</summary>
+        public double RollDeg;
+        public double NoseDeg;
+        public double OmegaAimRadPerSec;
+        public double OmegaRightRadPerSec;
+        public double OmegaUpRadPerSec;
     }
 
     /// <summary>What a flight did, read the way the recorder reads a real throw.</summary>
@@ -167,6 +193,10 @@ namespace TechDiscPhysics
         public double RollRad;
         public double NoseRad;
         public double SpinRadPerSec;
+        /// <summary>The rigid body's angular velocity in the ground frame. The shipped disc has
+        /// one of these and this model now holds it: the pitching moment pushes it, the game's
+        /// AngularDragForce damps it, and it is what turns the disc over.</summary>
+        public Vec3 OmegaGround;
         public double TimeSec;
         public double ApexM;
         public double LastAoaDeg;
@@ -235,6 +265,14 @@ namespace TechDiscPhysics
             double spinDir = (t.Forehand ? -1.0 : 1.0) * (t.Lefty ? -1.0 : 1.0);
             s.ArmSign = spinDir;
             s.SpinRadPerSec = RightHandBackhandSpinSign * spinDir * t.SpinRpm * 2.0 * Math.PI / 60.0;
+            // The shipped release is `rb.AddTorque(transform.up * rpmRad, ForceMode.VelocityChange)`:
+            // a velocity change, so the angular velocity is that vector and nothing else, and the
+            // disc starts with no transverse spin. The mirror on the spin number is the reflection
+            // between Unity's left-handed world and this frame - x along the aim, y to the
+            // thrower's left, z up is a right-handed frame - which is also why a right-hand
+            // backhand disc's angular velocity reads negative about its own axis here.
+            Vec3 releaseUp = new Vec3(g2d.M20, g2d.M21, g2d.M22);
+            s.OmegaGround = releaseUp * s.SpinRadPerSec;
             s.TimeSec = 0;
             s.ApexM = 0;
             s.ReleaseSpeedMps = speed > 1e-9 ? speed : 1e-9;
@@ -251,18 +289,19 @@ namespace TechDiscPhysics
             Mat3 g2d = Mat3.GroundDisc(s.RollRad, s.NoseRad, 0);
             Mat3 d2g = Mat3.DiscGround(s.RollRad, s.NoseRad, 0);
 
-            double iUp = disc.IUp;
-            double iTrans = disc.ITransverse;
+            double iPrecess = disc.PrecessionInertia;
 
-            // The spin about the disc's own axis is bled toward 0 by the game's AngularDragForce
-            // (MoveTowards the body frame's y toward 0 by 0.02 each step).
-            double spin = s.SpinRadPerSec;
-            double bleed = tuning.SpinBleedRadPerStep;
-            if (spin > 0) spin = Math.Max(spin - bleed, 0);
-            else if (spin < 0) spin = Math.Min(spin + bleed, 0);
+            // AngularDragForce: the component about the disc's own axis moved toward 0 by
+            // SpinBleedRadPerStep. The transverse components it also scales by (1 - 0.05) are the
+            // quasi-steady part of the precession, so they arrive as transverseDragPerStep on the
+            // drift rate below rather than as a second state the model would have to hold.
+            Vec3 discUp = new Vec3(g2d.M20, g2d.M21, g2d.M22);
+            double spin = MoveTowards(s.SpinRadPerSec, 0.0, tuning.SpinBleedRadPerStep);
+            double transverseDrag = 1.0 - tuning.TransverseDragPerStep;
+            if (transverseDrag < 0.0) transverseDrag = 0.0;
 
             Vec3 accel = new Vec3(0, 0, -Gravity);
-            Vec3 rotSlip = Vec3.Zero;
+            Vec3 attitudeRate = Vec3.Zero;
             double beta = 0;
             double aoa = s.LastAoaDeg;
 
@@ -273,16 +312,29 @@ namespace TechDiscPhysics
                 beta = -Math.Atan2(velDisc.Y, velDisc.X);
                 Mat3 d2s = Mat3.DiscSlip(beta);
                 Vec3 velSlip = d2s.Multiply(velDisc);
-                aoa = -Math.Atan2(velSlip.Z, velSlip.X) + tuning.AoaOffsetDeg * Math.PI / 180.0;
+                // The angle the disc really flies at, and the angle the three curves are read at.
+                // `aoaOffsetDeg` moves only the reading: the shipped step measures the angle of
+                // attack once and hands it to GetCl/GetCd/GetCm, and nothing else in the step uses
+                // it - the lift direction comes from the disc's own attitude and the airspeed from
+                // its velocity. The model used to fold the offset into the one angle it had, so the
+                // offset also swung the lift and drag frame by that angle and bought carry the game
+                // cannot buy. Measured against a tuned disc's own trail (`trail` on
+                // analysis\flight-comparison\data\attitude-capT.csv, the Captain of
+                // analysis\flight-comparison\data\attitude-cap.csv thrown with the tuning of
+                // analysis\tuned-physics\tuned-flight.cfg): the model's carry ran 4 to 17 m past the
+                // game's for an offset of 0.8 to 3.4 degrees, which is most of the distance the
+                // acceptance round found the tuned game short by.
+                aoa = -Math.Atan2(velSlip.Z, velSlip.X);
+                double aoaRead = aoa + tuning.AoaOffsetDeg * Math.PI / 180.0;
 
                 // AirSpeed: the wind's component along the airflow subtracted from the speed, and
                 // the forces the shipped step builds from it: 0.5 * airDensity * airspeed^2 * area.
                 double airspeed = speed - Vec3.Dot(wind, fwd);
                 double qDyn = 0.59 * airspeed * airspeed * disc.AreaM2;
 
-                double cl = tuning.LiftAt(aoa, disc.Lift);
-                double cd = tuning.DragAt(aoa, disc.Drag);
-                double cm = tuning.MomentAt(aoa, disc.Moment);
+                double cl = tuning.LiftAt(aoaRead, disc.Lift);
+                double cd = tuning.DragAt(aoaRead, disc.Drag);
+                double cm = tuning.MomentAt(aoaRead, disc.Moment);
 
                 double drag = qDyn * cd;
                 double lift = qDyn * cl;
@@ -298,16 +350,26 @@ namespace TechDiscPhysics
                 Vec3 accelSlip = Mat3.WindSlip(aoa).Multiply(accelWind);
                 accel = d2g.Multiply(Mat3.SlipDisc(beta).Multiply(accelSlip));
 
-                // The gyroscopic precession of the pitching moment into a roll about the flight
-                // direction. Huckit: rot_s.x = -mom / (spin * (jxy - jz) * mass). A positive rate
-                // rolls the disc's top toward the ground frame's +y, the thrower's left, which is
-                // more hyzer for a right-hand backhand throw - the fade. The game's transverse
-                // drag takes a fraction of that roll away each step.
-                double denom = spin * (iTrans - iUp);
-                double rollRate = Math.Abs(denom) > 1e-12
-                    ? -moment / denom * (1.0 - tuning.TransverseDragPerStep)
-                    : 0;
-                rotSlip = new Vec3(rollRate, 0, 0);
+                // The pitching moment's precession. The shipped step puts the torque
+                // `windCoordinateTransform.right * num * -1f` on the rigid body, with
+                // num = 0.59 * airspeed^2 * area * diameter * cm, and the trails say the disc's
+                // axis then moves along that torque vector at num / ((jz - jxy) * mass * spin).
+                // Unity's world is left-handed and this frame is its mirror, which flips both the
+                // spin and the torque, and the two flips leave the drift rate along the airflow's
+                // sideways axis with the sign written here: a nose-up disc banks toward hyzer,
+                // which is the fade a right-hand backhand throw drifts to the thrower's left.
+                // The rate itself carries the spin's sign, because that is what a gyroscopic axis
+                // answers with: dL/dt = torque with L along the disc's axis at I*spin, so the axis
+                // walks one way for a backhand and the other for a forehand. `ArmSign` is that
+                // mirror - the same one the turn and fade term below is multiplied by, and the
+                // reason `AForehandDiscDriftsTheOtherWayFromABackhandDisc` holds.
+                Vec3 vHat = s.Velocity.Normalized();
+                Vec3 windUp = (discUp - vHat * Vec3.Dot(discUp, vHat)).Normalized();
+                Vec3 windRight = Vec3.Cross(vHat, windUp);
+                double precess = Math.Abs(spin) > 1e-3 && iPrecess > 1e-12
+                    ? moment * transverseDrag / (iPrecess * Math.Abs(spin))
+                    : 0.0;
+                attitudeRate = windRight * (-precess * s.ArmSign);
 
                 // The mold's turn and fade, in the shape TechDisc's model uses them: turn while
                 // the disc is still fast, fade as it slows, both sideways along the aim line.
@@ -328,9 +390,18 @@ namespace TechDiscPhysics
             Vec3 pos = s.Position + s.Velocity * dt + accel * (0.5 * dt * dt);
             s.Velocity = s.Velocity + accel * dt;
 
-            Vec3 rotGround = d2g.Multiply(Mat3.SlipDisc(beta).Multiply(rotSlip));
-            s.RollRad += rotGround.X * dt;
-            s.NoseRad += rotGround.Y * dt;
+            // The attitude: the disc's axis walked along the precession rate for one step, and the
+            // two angles the model carries read back off it. Nothing here depends on the angle the
+            // disc has spun to, because a disc's aerodynamics do not either.
+            Vec3 up = (discUp + attitudeRate * dt).Normalized();
+            double nx = up.X;
+            if (nx > 1.0) nx = 1.0; else if (nx < -1.0) nx = -1.0;
+            s.NoseRad = -Math.Asin(nx);
+            s.RollRad = Math.Atan2(up.Y, up.Z);
+            // The angular velocity the rigid body would be holding to move its axis this way: the
+            // spin about the disc's axis plus the transverse part that carries the drift. Written
+            // out so a model path and a Debug.AttitudeProbeFile trail can be read line against line.
+            s.OmegaGround = up * spin - Vec3.Cross(attitudeRate, up);
 
             s.Position = pos;
             s.SpinRadPerSec = spin;
@@ -339,9 +410,17 @@ namespace TechDiscPhysics
 
             s.LastAoaDeg = aoa * 180.0 / Math.PI;
             s.LastSpeedMps = speed;
-            Vec3 up = new Vec3(g2d.M20, g2d.M21, g2d.M22);
             double d = Vec3.Dot(up, Vec3.Up);
             s.LastTiltDeg = Math.Acos(d > 1 ? 1 : d < -1 ? -1 : d) * 180.0 / Math.PI;
+        }
+
+        /// <summary>`Mathf.MoveTowards`, which is what the shipped AngularDragForce bleeds the
+        /// spin with: at most this much per step, and it does not overshoot 0.</summary>
+        private static double MoveTowards(double current, double target, double maxDelta)
+        {
+            if (maxDelta <= 0.0) return current;
+            if (Math.Abs(target - current) <= maxDelta) return target;
+            return current + Math.Sign(target - current) * maxDelta;
         }
 
         /// <summary>WindPushForce, as shipped: a fraction of the wind vector, the fraction built
@@ -426,9 +505,18 @@ namespace TechDiscPhysics
                 RightM = RightOf(s.Position),
                 HeightM = s.Position.Z,
                 SpeedMps = s.LastSpeedMps,
-                SpinRpm = s.SpinRpm,
+                SpinRpm = -s.SpinRadPerSec * 30.0 / Math.PI,
                 AoaDeg = s.LastAoaDeg,
                 TiltDeg = s.LastTiltDeg,
+                RollDeg = s.RollRad * 180.0 / Math.PI,
+                NoseDeg = s.NoseRad * 180.0 / Math.PI,
+                // The trail's omega columns are the rigid body's angular velocity read on the
+                // aim axes in Unity's left-handed world; this frame is its mirror, and an angular
+                // velocity is a pseudovector, so each component is negated on the way across
+                // (which is the same reflection as the mirrored spin).
+                OmegaAimRadPerSec = -s.OmegaGround.X,
+                OmegaRightRadPerSec = s.OmegaGround.Y,
+                OmegaUpRadPerSec = -s.OmegaGround.Z,
             });
         }
     }

@@ -80,6 +80,7 @@ namespace TechDiscInput
         {
             "tag", "seq", "row_id", "mode", "source", "flight", "course", "hole", "pin", "putt", "forehand", "lefty",
             "disc", "mold_type", "mold_speed", "mold_glide", "mold_turn", "mold_fade", "mold_mass_kg", "mold_dia_m",
+            "rb_mass_kg",
             "mph", "rpm", "hyzer_deg", "nose_deg", "oat_torque", "elev_deg", "aim_azimuth_deg", "aim_offset_deg",
             "start_x", "start_y", "start_z",
             "wind_off", "wind_course", "wind_samples_asked", "wind_samples_calm",
@@ -175,6 +176,7 @@ namespace TechDiscInput
             r._aimOffset = ThrowScript.AimOffsetDeg;
             r._flightNote = SimulatedFlight.FlightNote();
             ReadPlace(r);
+            AttitudeTrail.BeginThrow(t, disc, r._start, r._flatAim, r._right, r._t0);
         }
 
         /// The game's own collision callback on the disc, from a prefix in Plugin.cs. `layer`
@@ -207,6 +209,7 @@ namespace TechDiscInput
             HoleHarness.NoteThrowEnded();
             try { r.Write(t, endPosition, isInsideBasket); }
             catch (Exception e) { TechDiscInputPlugin.Log.LogWarning($"flight telemetry row failed: {e.Message}"); }
+            AttitudeTrail.End();
         }
 
         private void Update()
@@ -224,6 +227,7 @@ namespace TechDiscInput
 
             var speed = _rb.linearVelocity.magnitude;
             if (speed < _minSpeed) _minSpeed = speed;
+            AttitudeTrail.Sample(p, _rb.linearVelocity, _rb.rotation, _rb.angularVelocity, now);
 
             // A drop this sudden while still in the air is a collision, not aerodynamics: the
             // chain-collision cap (plans\game-physics-vs-techdisc.md R11) clamps to 10 m/s in
@@ -322,6 +326,13 @@ namespace TechDiscInput
             Add(sb, mold == null ? double.NaN : mold.fade);
             Add(sb, mold == null ? double.NaN : mold.mass);
             Add(sb, mold == null ? double.NaN : mold.diameter);
+            // The disc's own rigidbody mass, which is what the game divides its aerodynamic
+            // forces by and what SetInertiaTensor multiplied the mold's constants by. It is not
+            // the mold's listed mass: the tuned engine's turn and fade force is sent as an
+            // acceleration times this number, and src\TechDiscPhysics flies a disc on a mass, so
+            // the fit needs the one the flying disc actually has rather than the one its card
+            // prints.
+            Add(sb, _rb == null ? double.NaN : _rb.mass);
             Add(sb, t.launchSpeed);
             Add(sb, t.launchRPM);
             Add(sb, t.initialHyzerAngle);

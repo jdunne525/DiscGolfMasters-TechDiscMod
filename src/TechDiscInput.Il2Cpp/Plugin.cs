@@ -186,6 +186,8 @@ namespace TechDiscInput
         internal static ConfigEntry<int> _maxFoliageHits;
         internal static ConfigEntry<bool> _fixDisc;
         internal static ConfigEntry<string> _fixDiscMold;
+        internal static ConfigEntry<string> _aeroProbeFile;
+        internal static ConfigEntry<string> _attitudeProbeFile;
 
         // The TechDisc link. Its settings are here, its behaviour in TechDiscLink.cs. It is
         // always listening: there is no switch for the throw source any more.
@@ -303,6 +305,10 @@ namespace TechDiscInput
                 "Harness only, and off by default: the disc the player holds is replaced just before the game builds a throw, so every throw in a run is flown by the same mold. The round restart between throws deals a disc out, and the disc it deals is not the same disc each time - a session at one tee was recorded with a distance driver on one throw and mid-range discs on others - so a row that changed only its speed would also have changed its disc, and the aerodynamics read the mold's speed/glide/turn/fade, its mass and its diameter. With Debug.FixDiscMold naming a mold, the disc is built from the game's own prototype list and the run says which disc it flew; with no name, the first throw's disc is captured and pinned for the rest. Every telemetry row carries the mold, so this can be checked. tools\\mod.cmd play-normal writes false.");
             _fixDiscMold = Config.Bind("Debug", "FixDiscMold", "",
                 "A mold name to pin the throws to, matched case-insensitively against the game's disc prototypes (for example Captain). Only read while Debug.FixDisc is on. Empty pins to whatever disc the first throw was dealt.");
+            _aeroProbeFile = Config.Bind("Debug", "AeroProbeFile", "",
+                "Harness only, and empty by default: the flying disc's own coefficient curves are sampled over angle and appended to this CSV as curve,angleRadians,value,moldType,moldName rows - one block per mold, on that mold's first throw of the session. src\\TechDiscPhysics reads the file with fit --curves, which puts the shipped curve asset where its own preset coefficient sets stand, and plans\\tuned-flight-within-5m.md names that stand-in as the floor under every error above it. The sample reads the disc's AnimationCurve fields, not GetCl/GetCd/GetCm, so the tuned flight's own scales are not recorded as the asset. Empty writes nothing and samples nothing. The angles are radians, sampled -1.57 to 1.57 every 0.01, which is finer than the assets' own key spacing.");
+            _attitudeProbeFile = Config.Bind("Debug", "AttitudeProbeFile", "",
+                "Harness only, and empty by default: every frame of every throw is appended to this CSV - position along and across the aim line, height above the release, velocity, the rigid body's angular velocity resolved on the aim axes, the spin about the disc's own axis, and the disc's roll and nose angles. src\\TechDiscPhysics reads the file with `trail`, which flies the same release in the model and prints the two side by side, so the model's rotational law is checked against what PhysX did rather than against where the throw landed. plans\\tuned-flight-within-5m.md's step 1 is that check: a tune fitted on a model that rolls the disc at the wrong rate lands metres short in the game at one speed and metres long at another. Empty samples nothing and writes nothing. Needs Debug.RecordFlight on, because the trail is sampled by the same recorder.");
             _aimOffsetDeg = Config.Bind("Launch", "AimOffsetDeg", 0f,
                 "Turn the release direction this many degrees sideways, positive to the thrower's RIGHT, leaving the launch angle alone. The game's aim is what the mouse and the arrow keys hold and the harness cannot reach the mouse, so this is the one way a measurement run can move a throw off a tree it hit. A script row's own aimOffsetDeg is added to it. 0 changes nothing.");
 
@@ -349,6 +355,8 @@ namespace TechDiscInput
             FlightRecorder.MaxFoliageHits = _maxFoliageHits == null ? 0 : _maxFoliageHits.Value;
             DiscHarness.Fix = _fixDisc != null && _fixDisc.Value;
             DiscHarness.MoldName = _fixDiscMold == null ? "" : (_fixDiscMold.Value ?? "");
+            AeroProbe.FilePath = _aeroProbeFile == null ? "" : (_aeroProbeFile.Value ?? "");
+            AttitudeTrail.FilePath = _attitudeProbeFile == null ? "" : (_attitudeProbeFile.Value ?? "");
             FlightRecorder.RecordOn = _recordFlight;
             FlightRecorder.LogPath = _flightLogFile;
             FlightRecorder.SessionTag = _sessionTag;

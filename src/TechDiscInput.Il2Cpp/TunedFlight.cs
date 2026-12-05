@@ -58,9 +58,19 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> Enabled;
         internal static ConfigEntry<string> CfgFile;
 
-        /// <summary>The tuning the game is flying with. null means nothing is applied, which is
-        /// what a missing or unreadable file leaves: the game's own aerodynamics.</summary>
+        /// <summary>The file the game reads: a base set of numbers and, for the molds fitted on
+        /// flights of their own, a section each. null means nothing was read.</summary>
+        internal static TuningFile Loaded;
+
+        /// <summary>The tuning the disc in flight is given: the section of its mold where the file
+        /// has one, the base otherwise. One set of ten numbers cannot hold a distance driver, a
+        /// fairway driver and a midrange inside 5 m of TechDisc's flight - the measured fit put a
+        /// fast Captain drive 17 m short and a midrange 12 m long - so each disc flies its own
+        /// numbers and this is which. It is set at the throw, from the mold the disc left with.</summary>
         internal static AeroTuning Tuning;
+
+        /// The base, kept for a reader that wants to say what a disc with no section flies.
+        internal static AeroTuning Base { get { return Loaded == null ? null : Loaded.Base; } }
 
         /// <summary>Where the tuning came from, and what was wrong with it if anything was.</summary>
         internal static string SourcePath = "";
@@ -88,16 +98,64 @@ namespace TechDiscInput
 
         private static readonly FieldInfo _discField =
             AccessTools.Field(typeof(DiscFlightBehaviour), "disc");
-        private static readonly FieldInfo _curvesField =
-            AccessTools.Field(typeof(DiscFlightBehaviour), "flightCurves");
+
+        /// <summary>Whether the curve probe is sampling right now. While it is, the three
+        /// coefficient patches leave the game's own answer alone, so a capture written by
+        /// `Debug.AeroProbeFile` is the disc's curve asset and not the tuning on top of it.</summary>
+        internal static bool ProbeSampling;
+
+        /// The curves instance the game last read its coefficients from. A fallback for the probe:
+        /// `DiscFlightBehaviour` has no field named `flightCurves`, so the flying disc's curves are
+        /// found by type (see `FindCurves`) and, failing that, from the instance the game itself
+        /// called a getter on.
+        internal static DiscFlightCurves LastCurves;
+
+        /// <summary>The curve asset a flying disc reads its coefficients from, found by type rather
+        /// than by name: the shipped field names are not the ones the getters are named after.</summary>
+        private static DiscFlightCurves FindCurves(object holder)
+        {
+            if (holder == null) return null;
+            var t = holder.GetType();
+            try
+            {
+                foreach (FieldInfo f in t.GetFields(BindingFlags.Public |
+                                                    BindingFlags.NonPublic | BindingFlags.Instance))
+                {
+                    object v;
+                    try { v = f.GetValue(holder); } catch (Exception) { continue; }
+                    if (v is DiscFlightCurves) return (DiscFlightCurves)v;
+                }
+                foreach (PropertyInfo p in t.GetProperties(BindingFlags.Public |
+                                                           BindingFlags.NonPublic | BindingFlags.Instance))
+                {
+                    object v;
+                    try { v = p.GetValue(holder, null); } catch (Exception) { continue; }
+                    if (v is DiscFlightCurves) return (DiscFlightCurves)v;
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
 
         /// <summary>Whether the tuning is on for this disc right now: on by config, not while a
         /// simulated path is driving this disc, and not before a throw is flying.</summary>
         private static bool Applies(DiscFlightBehaviour f)
         {
-            if (Enabled == null || !Enabled.Value || Tuning == null) return false;
+            if (Enabled == null || !Enabled.Value || Loaded == null) return false;
             if (SimulatedFlight.Drives(f)) return false;
             return true;
+        }
+
+        /// <summary>The tuning the disc in flight is given, or null when nothing applies: every
+        /// patch reads its numbers through this, so a Captain flies the Captain section and a
+        /// putter flies the base rather than both flying whichever disc was thrown last.</summary>
+        private static AeroTuning Current
+        {
+            get
+            {
+                if (Enabled == null || !Enabled.Value || Loaded == null) return null;
+                return Tuning ?? Loaded.Base;
+            }
         }
 
         /// <summary>Read the tuning. Called at Awake and again whenever the game starts a throw
@@ -106,6 +164,7 @@ namespace TechDiscInput
         {
             Problems.Clear();
             SourcePath = "";
+            Loaded = null;
             Tuning = null;
 
             string wanted = CfgFile == null ? "" : (CfgFile.Value ?? "");
@@ -126,9 +185,10 @@ namespace TechDiscInput
                 return;
             }
             List<string> problems;
-            AeroTuning t = AeroTuning.FromCfg(text, out problems);
+            TuningFile f = TuningFile.FromCfg(text, out problems);
             Problems.AddRange(problems);
-            Tuning = t;
+            Loaded = f;
+            Tuning = f.Base;
         }
 
         /// <summary>An absolute path is used as given. A bare name, or nothing at all, is looked
@@ -183,12 +243,16 @@ namespace TechDiscInput
             if (Enabled == null || !Enabled.Value)
                 return "FLIGHT TUNING OFF - the game's own aerodynamics, exactly as installed, fly every disc " +
                        "(TechDisc.TunedFlight is off)";
-            if (Tuning == null)
+            if (Loaded == null)
                 return "FLIGHT TUNING ON but nothing was read, so the game's own aerodynamics fly every disc: " +
                        string.Join("; ", Problems.ToArray());
+            List<string> sections = Loaded.SectionNames();
             return "FLIGHT TUNING ON from " + SourcePath + " - the game's own DiscFlightBehaviour flies every " +
-                   "disc, wind included, with " + Tuning +
-                   (Tuning.IsIdentity() ? " (identity: these numbers change nothing)" : "") +
+                   "disc, wind included, with base " + Loaded.Base +
+                   (sections.Count > 0 ? " and a section per mold (" + string.Join(", ", sections.ToArray()) + ")"
+                                       : " - no sections, so every mold flies the base") +
+                   (Loaded.Changes("DistanceDriver") || Loaded.Changes("Midrange") || Loaded.Changes("Putter")
+                       ? "" : " (identity for every mold: these numbers change nothing)") +
                    "; fitted by src\\TechDiscPhysics against the saved flights, wind off";
         }
 
@@ -206,7 +270,7 @@ namespace TechDiscInput
         /// once per throw and then resets the counts.</summary>
         internal static void ThrowCompletePostfix()
         {
-            if (Enabled == null || !Enabled.Value || Tuning == null) return;
+            if (Enabled == null || !Enabled.Value || Loaded == null) return;
             if (CoefficientEdits + AngleEdits + SpinEdits + InertiaEdits + TurnFadeForces == 0) return;
             TechDiscInputPlugin.Log.LogInfo(FiredText());
             ResetCounts();
@@ -243,10 +307,12 @@ namespace TechDiscInput
             {
                 if (!_kept || !Applies(__instance)) return;
                 _kept = false;
+                AeroTuning cur = Current;
+                if (cur == null) return;
                 float factor = TimeStepFactor();
-                double transverse = 1.0 - Tuning.TransverseDragPerStep * factor;
+                double transverse = 1.0 - cur.TransverseDragPerStep * factor;
                 if (transverse < 0.0) transverse = 0.0;
-                float spin = MoveTowards(_before.y, 0f, (float)Tuning.SpinBleedRadPerStep);
+                float spin = MoveTowards(_before.y, 0f, (float)cur.SpinBleedRadPerStep);
                 Vector3 tuned = new Vector3(_before.x * (float)transverse, spin, _before.z * (float)transverse);
                 __instance.rb.angularVelocity = __instance.transform.TransformDirection(tuned);
                 SpinEdits++;
@@ -278,8 +344,9 @@ namespace TechDiscInput
         /// </summary>
         private static void ShiftAngleOfAttack(ref float aoa)
         {
-            if (Enabled == null || !Enabled.Value || Tuning == null || Tuning.AoaOffsetDeg == 0.0) return;
-            aoa += (float)(Tuning.AoaOffsetDeg * Math.PI / 180.0);
+            AeroTuning cur = Current;
+            if (cur == null || cur.AoaOffsetDeg == 0.0) return;
+            aoa += (float)(cur.AoaOffsetDeg * Math.PI / 180.0);
             AngleEdits++;
         }
 
@@ -289,12 +356,19 @@ namespace TechDiscInput
         [HarmonyPatch(typeof(DiscFlightCurves), "GetCl")]
         internal static class LiftCurvePatch
         {
-            internal static void Prefix(ref float AoA) { ShiftAngleOfAttack(ref AoA); }
+            internal static void Prefix(DiscFlightCurves __instance, ref float AoA)
+            {
+                LastCurves = __instance;
+                if (ProbeSampling) return;
+                ShiftAngleOfAttack(ref AoA);
+            }
 
             internal static void Postfix(ref float __result)
             {
-                if (Enabled == null || !Enabled.Value || Tuning == null || Tuning.LiftScale == 1.0) return;
-                __result *= (float)Tuning.LiftScale;
+                if (ProbeSampling) return;
+                AeroTuning cur = Current;
+                if (cur == null || cur.LiftScale == 1.0) return;
+                __result *= (float)cur.LiftScale;
                 CoefficientEdits++;
             }
         }
@@ -302,12 +376,19 @@ namespace TechDiscInput
         [HarmonyPatch(typeof(DiscFlightCurves), "GetCd")]
         internal static class DragCurvePatch
         {
-            internal static void Prefix(ref float AoA) { ShiftAngleOfAttack(ref AoA); }
+            internal static void Prefix(DiscFlightCurves __instance, ref float AoA)
+            {
+                LastCurves = __instance;
+                if (ProbeSampling) return;
+                ShiftAngleOfAttack(ref AoA);
+            }
 
             internal static void Postfix(ref float __result)
             {
-                if (Enabled == null || !Enabled.Value || Tuning == null || Tuning.DragScale == 1.0) return;
-                __result *= (float)Tuning.DragScale;
+                if (ProbeSampling) return;
+                AeroTuning cur = Current;
+                if (cur == null || cur.DragScale == 1.0) return;
+                __result *= (float)cur.DragScale;
                 CoefficientEdits++;
             }
         }
@@ -315,13 +396,20 @@ namespace TechDiscInput
         [HarmonyPatch(typeof(DiscFlightCurves), "GetCm")]
         internal static class MomentCurvePatch
         {
-            internal static void Prefix(ref float AoA) { ShiftAngleOfAttack(ref AoA); }
+            internal static void Prefix(DiscFlightCurves __instance, ref float AoA)
+            {
+                LastCurves = __instance;
+                if (ProbeSampling) return;
+                ShiftAngleOfAttack(ref AoA);
+            }
 
             internal static void Postfix(ref float __result)
             {
-                if (Enabled == null || !Enabled.Value || Tuning == null) return;
-                if (Tuning.MomentScale == 1.0 && Tuning.MomentOffset == 0.0) return;
-                __result = __result * (float)Tuning.MomentScale + (float)Tuning.MomentOffset;
+                if (ProbeSampling) return;
+                AeroTuning cur = Current;
+                if (cur == null) return;
+                if (cur.MomentScale == 1.0 && cur.MomentOffset == 0.0) return;
+                __result = __result * (float)cur.MomentScale + (float)cur.MomentOffset;
                 CoefficientEdits++;
             }
         }
@@ -333,11 +421,28 @@ namespace TechDiscInput
         {
             internal static void Postfix(DiscFlightBehaviour __instance, Throw t)
             {
+                // The disc's own curve asset, sampled, whether or not a tuning is on: the probe
+                // reads the AnimationCurve fields, so the tuning's scales cannot get into it, and
+                // a capture made on a session that flies tuned discs is still the asset. It is
+                // first here because a throw that ends with no tuning loaded still says what the
+                // disc it left with reads its curves at.
+                DiscMold thrownMold = _discField == null ? null : _discField.GetValue(__instance) as DiscMold;
+                if (thrownMold == null && t != null && t.disc != null) thrownMold = t.disc.Mold;
+                DiscFlightCurves curves = FindCurves(__instance);
+                if (curves == null && t != null) curves = FindCurves(t.disc);
+                if (curves == null) curves = FindCurves(thrownMold);
+                if (curves == null) curves = LastCurves;
+                AeroProbe.NoteDisc(curves, thrownMold,
+                                   __instance.rb == null ? float.NaN : __instance.rb.mass);
                 if (Enabled == null || !Enabled.Value || t == null) return;
                 // A tuning written after the game launched is still read: a tuning run finishing
                 // while a session is open is the normal way a person tunes, not an edge case.
-                if (Tuning == null) Load();
-                if (Tuning == null) return;
+                if (Loaded == null) Load();
+                if (Loaded == null) return;
+                // Which numbers this disc flies: its mold's section, or the base when the file has
+                // no section for it. Set here, at the throw, because the mold is known here and
+                // the coefficient reads that follow have no disc to ask.
+                Tuning = Loaded.For(thrownMold == null ? "DistanceDriver" : thrownMold.moldType.ToString());
                 Release r = new Release();
                 // The throw's own numbers, and what the disc actually left with when the throw
                 // carries none yet: UpdateThrowData back-fills launchRPM from the measured spin
@@ -363,7 +468,7 @@ namespace TechDiscInput
                 // a patch on its body would never run (measured: 0 times) and the tensor is scaled
                 // here instead, after Throw wrote it. It is the same lever the tuner fitted:
                 // jxy * mass and jz * mass, multiplied, which is what a pitching moment precesses.
-                if (Applies(__instance) && Tuning.InertiaScale != 1.0)
+                if (Applies(__instance) && Tuning != null && Tuning.InertiaScale != 1.0)
                 {
                     __instance.rb.inertiaTensor *= (float)Tuning.InertiaScale;
                     InertiaEdits++;
@@ -386,7 +491,9 @@ namespace TechDiscInput
             internal static void Postfix(DiscFlightBehaviour __instance)
             {
                 if (!Applies(__instance)) return;
-                if (Tuning.TurnAccelPerTurnNumber == 0.0 && Tuning.FadeAccelPerFadeNumber == 0.0) return;
+                AeroTuning cur = Current;
+                if (cur == null) return;
+                if (cur.TurnAccelPerTurnNumber == 0.0 && cur.FadeAccelPerFadeNumber == 0.0) return;
                 Rigidbody rb = __instance.rb;
                 float speed = rb.linearVelocity.magnitude;
                 if (speed <= 0.1f) return;
@@ -401,8 +508,8 @@ namespace TechDiscInput
                 double spinRatio = spin / r.SpinRadPerSec;
                 if (spinRatio > 1.0) spinRatio = 1.0;
 
-                double accel = -(r.Turn * Tuning.TurnAccelPerTurnNumber) * fraction * fraction
-                               - (r.Fade * Tuning.FadeAccelPerFadeNumber) * (1.0 - fraction);
+                double accel = -(r.Turn * cur.TurnAccelPerTurnNumber) * fraction * fraction
+                               - (r.Fade * cur.FadeAccelPerFadeNumber) * (1.0 - fraction);
                 accel *= spinRatio * r.ArmSign;
                 if (Math.Abs(accel) < 1e-6) return;
 

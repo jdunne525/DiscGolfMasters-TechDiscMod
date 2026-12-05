@@ -341,10 +341,13 @@ namespace TechDiscPhysics.Tests
         [Fact]
         public void ResidualsAreNormalisedByTheQuantityTheyMeasure()
         {
-            FlightCase c = Case();
-            // A 60 m carry error and a 15 m sideways error are asked for equally.
-            Assert.Equal(1.0, (c.Target.CarryM + 60 - c.Target.CarryM) / Residuals.Scale(FlightMetric.Carry), 9);
+            // A 15 m carry error and a 15 m sideways error are asked for equally. Carry used to be
+            // normalised by 60 and sideways by 15, which made a metre of carry a quarter of a metre
+            // sideways to the cost and let the fit spend carry to buy the line; the acceptance test
+            // (plans\tuned-flight-within-5m.md) asks for the same number of metres of each.
+            Assert.Equal(Residuals.Scale(FlightMetric.Right), Residuals.Scale(FlightMetric.Carry), 9);
             Assert.Equal(1.0, 15.0 / Residuals.Scale(FlightMetric.Right), 9);
+            Assert.Equal(1.0, 5.0 / Residuals.Scale(FlightMetric.Apex), 9);
         }
 
         [Fact]
@@ -375,6 +378,68 @@ namespace TechDiscPhysics.Tests
                 delegate(FlightCase x, AeroTuning t) { throw new InvalidOperationException("a bad tuning"); };
             double[] r = Residuals.Of(new[] { c }, AeroTuning.Identity(), sim, FlightMetrics.All);
             foreach (double v in r) Assert.Equal(Residuals.BadResidual, v, 6);
+        }
+
+        [Fact]
+        public void ATuningFileGivesEachMoldItsOwnSection()
+        {
+            // One set of ten numbers cannot hold a distance driver, a fairway driver and a
+            // midrange inside 5 m of TechDisc's flight, so tuned-flight.cfg carries a section per
+            // mold. A reader that took the last section would fly a Captain on the Midrange's
+            // numbers, which is the bug the tuner's `trail` and `throw` commands had.
+            List<string> problems;
+            TuningFile f = TuningFile.FromCfg(
+                "liftScale=1.5\n[DistanceDriver]\nliftScale=1.1\n[FairwayDriver]\nliftScale=1.2\n[Midrange]\nliftScale=1.3\n",
+                out problems);
+            Assert.Empty(problems);
+            Assert.Equal(3, f.Sections.Count);
+            Assert.Equal(1.5, f.Base.LiftScale, 9);
+            Assert.Equal(1.1, f.For("DistanceDriver").LiftScale, 9);
+            Assert.Equal(1.2, f.For("FairwayDriver").LiftScale, 9);
+            Assert.Equal(1.3, f.For("Midrange").LiftScale, 9);
+            // A mold with no section of its own takes the base.
+            Assert.Equal(1.5, f.For("UnknownMold").LiftScale, 9);
+            Assert.True(f.Changes("DistanceDriver"));
+            // A [Driver] header is the class, so a mold type nobody named by itself is still
+            // driven by the driver's numbers.
+            TuningFile byClass = TuningFile.FromCfg("liftScale=1.5\n[Driver]\nliftScale=1.1\n", out problems);
+            Assert.Empty(problems);
+            Assert.Equal(1.1, byClass.For("DistanceDriver").LiftScale, 9);
+            Assert.Equal(1.1, byClass.For("A Mold Nobody Named").LiftScale, 9);
+            Assert.Equal(1.5, byClass.For("Putter").LiftScale, 9);
+            Assert.False(TuningFile.FromCfg("liftScale=1\ndragScale=1\nmomentScale=1\nmomentOffset=0\naoaOffsetDeg=0\nspinBleedRadPerStep=0.02\ntransverseDragPerStep=0.05\ninertiaScale=1\nturnAccelPerTurnNumber=0\nfadeAccelPerFadeNumber=0\n",
+                                            out problems).Changes("DistanceDriver"));
+        }
+
+        [Fact]
+        public void TheGameTransferShiftsTheModelsLandingOntoTheGamesFirstTouch()
+        {
+            // The metres between the model's landing and the shipped disc's first touch, measured
+            // per mold (GameTransfer.cs). The game touching 2 m short of the model is a transfer of
+            // -2 m, and the model read as the game answers it lands 2 m shorter.
+            List<string> problems;
+            GameTransfer bias = GameTransfer.FromCsv(
+                "# comment\nmoldType,carryM,rightM\nDistanceDriver,-2.5,-0.2\nMidrange,-1.0,0.4\n",
+                out problems);
+            Assert.Empty(problems);
+            Assert.Equal(2, bias.Count);
+            Assert.Equal(-2.5, bias.For("DistanceDriver").CarryM, 9);
+            Assert.Equal(-0.2, bias.For("DistanceDriver").RightM, 9);
+            Assert.Equal(-1.0, bias.For("Midrange").CarryM, 9);
+            // A mold with no measurement of its own is left alone rather than given another
+            // mold's ground: a putter on a flat fairway is not a distance driver on this hole.
+            Assert.Equal(0.0, bias.For("Putter").CarryM, 9);
+            Assert.Equal(0.0, bias.For("Putter").RightM, 9);
+            Assert.True(new GameTransfer().IsEmpty());
+            Assert.False(bias.IsEmpty());
+
+            FlightCase c = Case();
+            Func<FlightCase, AeroTuning, FlightResult> sim =
+                delegate(FlightCase x, AeroTuning t) { return new FlightResult { CarryM = 90.0, RightM = 5.0, EndSec = 5.0 }; };
+            FlightResult shifted = Tuner.WithGameTransfer(sim, bias)(c, AeroTuning.Identity());
+            Assert.Equal(87.5, shifted.CarryM, 9);
+            Assert.Equal(4.8, shifted.RightM, 9);
+            Assert.Equal(5.0, shifted.EndSec, 9);
         }
 
         private static FlightCase Case()

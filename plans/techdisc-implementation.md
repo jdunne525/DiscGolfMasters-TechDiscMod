@@ -1213,6 +1213,8 @@ says if any is on. What was measured with them, and what it said, is
 | `Debug.FixDisc`, `Debug.FixDiscMold` | `false`, empty | a prefix on `PlayerBehaviour.ThrowDisc` replaces the disc in the player's hand just before the game builds the `Throw`. The round restart between throws deals a disc out and the disc it deals is not the same disc each time - one session came back with a distance driver on one throw and mid-range discs on others - so a row that changed only its speed would also have changed its mold, and the aerodynamics read the mold's speed/glide/turn/fade, its mass and its diameter. With a name, the disc is built from the game's own prototype list; without one, the first throw's disc is captured and pinned. Every row carries the mold, so the pin can be checked |
 | `Debug.RestartHoleAfterThrowSec`, `Debug.RestartIfThrowStallsSec` | `0` | the hole restart the task asked for, timed instead of clicked: the pause menu's own `RestartRound` is called on the game's object, because a loaded hole's button dump reports 0 buttons and injected pointer input does not reach Unity's mouse device on this machine. The second key covers a throw that never ends - an out-of-bounds dialog waits on a click the harness cannot make, and without it a run stops throwing and every later key press does nothing |
 | `Debug.MaxFoliageHits` | `0` | how many foliage contacts a throw may brush and still count as a clean row. A tree, an obstacle, the chains, a penalty or a one-frame speed loss always discards it; a wooded fairway clips leaves on the way down, so with `0` every fast or high release is discarded and the sweep never gets a number |
+| `Debug.AeroProbeFile` | empty | `AeroProbe`, an injected `MonoBehaviour`, samples the flying disc's own `DiscFlightCurves.GetCl/GetCd/GetCm` over angle in radians during a throw and writes `curve,angleRadians,value` rows, one mold per session (`Debug.FixDiscMold` pins which). This is the mold's real curve asset, which is not in this repo and which the tuner used to stand in for with the three presets compiled into `DiscFlightCurves`: `fit --curves analysis\tuned-physics\curve-capture.csv` flies those tables instead, and stage 1 of the fit came back near identity once they were in it |
+| `Debug.AttitudeProbeFile` | empty | `AttitudeTrail` writes the flying disc frame by frame - time, along/across/height, velocity, the three angular-velocity components, spin rpm, roll and nose, in the thrower's frame - so the tuner can be checked against a game throw as a *flight*, not only as a landing: `trail` compares the two at the first touch. A landing can be matched by a wrong rotational law that cancels at one speed, which is what this file exists to catch |
 | `Launch.AimOffsetDeg` | `0` | turns the release direction sideways, positive to the thrower's right, leaving the launch angle alone. The game's aim is what the mouse and the arrow keys hold and the harness cannot reach the mouse, so this is the only way a run can move a throw off the tree it hit. A script row's own `aimOffsetDeg` is added to it |
 
 **Recording what the disc hit, not just where it landed.** `CollisionProbe` prefixes
@@ -1336,6 +1338,22 @@ the right side, 6 m from it. The tuner's own model predicted this throw's tuned 
 terrain, so what is left there is the fairway the disc came down on. Carry is still 26 m short
 of the server's number: [../analysis/tuned-physics/README.md](../analysis/tuned-physics/README.md)
 says what that is made of, and what this tuning does not know.
+
+**That 26 m is closed, and it took more than one disc to say so.**
+[tuned-flight-within-5m.md](tuned-flight-within-5m.md) is the plan that chased it and
+[../analysis/tuned-physics/acceptance.md](../analysis/tuned-physics/acceptance.md) is the answer:
+on Minoka Springs YELLOW 1, wind off, eighteen clean throws over a Captain, an Explorer and a
+Fuse, the game's first touch within 3.99 m of the server flight's carry and 2.98 m of its
+sideways line on the worst row. Three things changed. `tuned-flight.cfg` now carries the **whole**
+edit - stage 1's calibration under stage 2's tune, because the tune was fitted with it - and it
+carries a `[MoldType]` section per mold, which the plugin resolves at the throw from the flying
+disc's `DiscMold.moldType`: one set of ten numbers does not hold a distance driver, a fairway
+driver and a midrange inside 5 m, and a mold with no section rides on the base. The model the fit
+runs flies the disc's own captured curve tables rather than the three presets in `DiscFlightCurves`,
+which the two harness switches below wrote. And the fit asks for the landing the **shipped game**
+is measured to give rather than the landing its own flat plane is crossed at, by the metres in
+`analysis\tuned-physics\game-transfer.csv` - about 2 m short of the model, on every mold, which is
+this hole's ground and not something a knob can buy back.
 
 **Nothing is fitted at load and nothing is asked of the network.** `TunedFlight.Load()` reads one
 small text file. It runs at `Awake` and again on the first throw of a session that found nothing,

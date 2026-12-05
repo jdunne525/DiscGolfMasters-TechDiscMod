@@ -333,13 +333,33 @@ namespace TechDiscPhysics
 
         public double AreaM2 { get { return Math.PI * 0.25 * DiameterM * DiameterM; } }
 
-        /// <summary>The inertias SetInertiaTensor writes onto the Rigidbody: jxy * rb.mass for
-        /// the two transverse axes and jz * rb.mass about the spin axis. jz * mass = 1.35e-3 for
-        /// a 175 g driver, which sits between a uniform disc's half-m-r^2 (9.6e-4) and a
-        /// rim-weighted one's m-r^2 (1.9e-3), so the mold's constants read as inertia per
-        /// kilogram and the tensor Unity is handed already carries the mass.</summary>
+        /// <summary>What the mold's constants mean on the Rigidbody. `DiscFlightBehaviour.SetInertiaTensor`
+        /// writes `new Vector3(jxy * rb.mass, jz * rb.mass, jxy * rb.mass)` into `rb.inertiaTensor`,
+        /// and these two are that tensor, scaled by `InertiaScale` - which is the same lever in game,
+        /// a postfix on `SetInertiaTensor` that scales the tensor the game just wrote.
+        ///
+        /// Unity's inertia tensor is mass-normalized, so what PhysX integrates rotation *with* is the
+        /// tensor times the mass again, j * mass^2. That is not what the shipped disc's attitude
+        /// divides by: `Debug.AttitudeProbeFile` trails
+        /// (analysis/flight-comparison/data/attitude-cap.csv, read by `trail`) measure the disc's
+        /// attitude drift rate directly, and it is |torque| / ((jz - jxy) * mass * spin) - about 3
+        /// times the ideal gyroscopic precession computed on j * mass^2, and exactly the denominator
+        /// Huckit's own tool writes. PhysX integrates rotation on a 0.02 s step, which is longer than
+        /// the nutation the Euler equations hold at a drive's spin, and what it settles into is the
+        /// slower rate; integrating the Euler equations against the reported angular velocity spins
+        /// the axis tens of revolutions a second (analysis/tuned-physics/attitude-trails.md).
+        ///
+        /// So the model integrates the measured rate, and the lever on that rate is the difference of
+        /// these two numbers - which is why `PrecessionInertia` is written as `IUp - ITransverse`
+        /// rather than as a third copy of the mold's constants.</summary>
         public double ITransverse { get { return Jxy * MassKg * InertiaScale; } }
         public double IUp { get { return Jz * MassKg * InertiaScale; } }
+
+        /// <summary>(jz - jxy) * mass, the denominator the measured attitude drift divides by.
+        /// Half the disc's axial inertia divided by the mass, which is Huckit's `(jxy - jz) * mass`.
+        /// `InertiaScale` is on it because it is the tensor's own scale, the same one the game's
+        /// `SetInertiaTensor` postfix multiplies.</summary>
+        public double PrecessionInertia { get { return IUp - ITransverse; } }
 
         /// <summary>Multiplier on both inertias. The game writes DiscMold's constants onto the
         /// tensor, so this is the same lever in game: a postfix on DiscFlightBehaviour's

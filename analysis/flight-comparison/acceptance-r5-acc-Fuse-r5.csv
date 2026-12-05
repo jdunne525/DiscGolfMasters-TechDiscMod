@@ -1,0 +1,7 @@
+row_id,disc,mph,rpm,hyzer_deg,elev_deg,clean,discard_reason,game_carry,game_right,game_touch_below,touch_above_release,sim_carry,sim_right,sim_read_below,carry_error,right_error,result
+MID-01,Fuse,55.000,1118.000,0.000,8.000,1,,89.306,5.090,0.794,-0.794,91.002,7.604,0.794,-1.696,-2.514,pass
+MID-02,Fuse,40.000,813.000,0.000,8.000,1,,53.004,-6.715,3.324,-3.324,55.446,-6.123,3.324,-2.442,-0.592,pass
+MID-05,Fuse,55.000,1118.000,-10.000,8.000,1,,72.516,24.595,1.015,-1.015,75.552,25.912,1.015,-3.036,-1.317,pass
+MID-06,Fuse,55.000,1118.000,10.000,8.000,1,,82.415,-18.220,1.466,-1.466,85.167,-19.909,1.466,-2.752,1.689,pass
+MID-07,Fuse,55.000,1118.000,0.000,4.000,1,"clean (brushed 3 foliage, at or under Debug.MaxFoliageHits)",84.104,11.729,0.824,-0.824,87.267,11.100,0.824,-3.163,0.629,pass
+MID-08,Fuse,65.000,1321.000,10.000,12.000,1,"clean (brushed 2 foliage, at or under Debug.MaxFoliageHits)",91.433,-22.182,1.065,-1.065,91.884,-22.558,1.065,-0.451,0.376,pass

@@ -191,7 +191,8 @@ namespace TechDiscPhysics
                 Lefty = Flag(f, col, "lefty") == true,
                 Disc = Str(f, col, "disc", "disc"),
                 MoldType = Str(f, col, "mold_type", "DistanceDriver"),
-                MassKg = OrDefault(Num(f, col, "mold_mass_kg"), 0.175),
+                MassKg = OrDefault(Num(f, col, "rb_mass_kg"),
+                                   OrDefault(Num(f, col, "mold_mass_kg"), DefaultMassKg)),
                 DiameterM = OrDefault(Num(f, col, "mold_dia_m"), 0.210),
                 TurnNumber = OrZero(Num(f, col, "mold_turn")),
                 FadeNumber = OrZero(Num(f, col, "mold_fade")),
@@ -243,6 +244,12 @@ namespace TechDiscPhysics
                 if (string.Equals(c.Origin, origin, StringComparison.OrdinalIgnoreCase)) outList.Add(c);
             return outList;
         }
+
+        /// <summary>The mass a row that states none flies on. A row can state the mold's listed
+        /// mass (mold_mass_kg, what the disc's card prints) or the rigidbody's own (rb_mass_kg,
+        /// what the game divides its aerodynamic forces by); a file from before the recorder wrote
+        /// the latter states the former, and a row that states neither is flown on this.</summary>
+        public const double DefaultMassKg = 0.175;
 
         public static string LabelOf(ThrowSetup t)
         {
@@ -368,15 +375,30 @@ namespace TechDiscPhysics
     }
 
     /// <summary>A curve table read in place of the code presets. Rows are `curve,angleRadians,value`
-    /// with curve one of cl, cd, cm, in the shape a capture of the flying disc's own AnimationCurve
-    /// keys has; the code presets stand in until someone writes one from the shipped asset.</summary>
+    /// with curve one of cl, cd, cm, and two columns the shipped probe adds behind them when it
+    /// sampled more than one mold: `curve,angleRadians,value,moldType,moldName`. The probe is
+    /// Debug.AeroProbeFile; before it existed these tables were written by hand out of
+    /// DiscFlightCurves' editor methods, and the code presets stand in for any mold no capture
+    /// covers.</summary>
     public static class CurveCapture
     {
         public static AeroCurve Read(string text, string which)
         {
+            return Read(text, which, null);
+        }
+
+        /// <summary>The table one curve of one mold flies on. A capture that names no mold is read
+        /// for every mold, which is what a hand-written table of one class means; a capture that
+        /// names molds is read for the mold it names, or for the class name it names - a table
+        /// tagged `Driver` is read for a DistanceDriver and for a FairwayDriver alike, because the
+        /// shipped presets are one set per class. Rows for other molds are not mixed in: three
+        /// molds' cl values on one angle axis would be an average of three discs.</summary>
+        public static AeroCurve Read(string text, string which, string moldType)
+        {
             List<double> angles = new List<double>();
             List<double> values = new List<double>();
             if (string.IsNullOrEmpty(text)) return null;
+            string want = (moldType ?? "").Trim();
             foreach (string raw in text.Replace("\r", "").Split('\n'))
             {
                 string line = raw.Trim();
@@ -384,6 +406,7 @@ namespace TechDiscPhysics
                 string[] f = line.Split(',');
                 if (f.Length < 3) continue;
                 if (!f[0].Trim().Equals(which, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!RowIsFor(f, want)) continue;
                 double a, v;
                 if (!double.TryParse(f[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out a)) continue;
                 if (!double.TryParse(f[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) continue;
@@ -398,6 +421,54 @@ namespace TechDiscPhysics
             return new AeroCurve(a2, v2);
         }
 
+        /// Whether a row is a row for this mold. `want` empty asks for the rows that name no mold,
+        /// which is the shape a single-mold capture has. A row naming a mold matches that mold's
+        /// own type or its class, so a `FairwayDriver` row is not read for a `DistanceDriver` but
+        /// a `Driver` row is read for both.
+        private static bool RowIsFor(string[] f, string want)
+        {
+            string tag = f.Length >= 4 ? f[3].Trim() : "";
+            if (want.Length == 0) return tag.Length == 0;
+            if (tag.Length == 0) return true;
+            if (tag.Equals(want, StringComparison.OrdinalIgnoreCase)) return true;
+            // A tag naming a class ("Driver") covers every mold of that class, which is how the
+            // shipped presets are built; a tag naming a mold type covers only that mold.
+            MoldClass tagClass = Molds.ClassOf(tag);
+            return tag.Equals(tagClass.ToString(), StringComparison.OrdinalIgnoreCase)
+                && tagClass == Molds.ClassOf(want);
+        }
+
+        /// Which mold types a capture has rows for, as written. A refit is told this so a reader
+        /// can see that a disc it fitted was flown on captured curves and a disc it did not was
+        /// flown on the presets.
+        public static List<string> MoldTypes(string text)        {
+            List<string> outList = new List<string>();
+            if (string.IsNullOrEmpty(text)) return outList;
+            foreach (string raw in text.Replace("\r", "").Split('\n'))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                string[] f = line.Split(',');
+                if (f.Length < 4) continue;
+                string tag = f[3].Trim();
+                if (tag.Length == 0) continue;
+                if (!outList.Contains(tag)) outList.Add(tag);
+            }
+            outList.Sort();
+            return outList;
+        }
+
+        /// <summary>Whether a capture holds tagged rows for this mold. Rows that name no mold are
+        /// not coverage: they are a hand-written table of one class, and reading them for a mold
+        /// nobody sampled would put one disc's curves on another. The simulator applies a capture
+        /// to a disc only when this says yes.</summary>
+        public static bool Covers(string text, string moldType)
+        {
+            foreach (string tag in MoldTypes(text))
+                if (RowIsFor(new[] { "cl", "0", "0", tag }, moldType)) return true;
+            return false;
+        }
+
         private static int[] SortedOrder(List<double> values)
         {
             int[] order = new int[values.Count];
@@ -406,18 +477,17 @@ namespace TechDiscPhysics
             return order;
         }
 
-        /// <summary>Read a captured set and put it on a disc. Returns null when the file holds no
-        /// usable table, so a caller keeps the presets rather than flying on an empty curve.</summary>
+        /// <summary>Read a captured set and put it on a disc. Returns the disc unchanged when the
+        /// file holds no usable table for its mold, so a caller keeps the presets rather than
+        /// flying on an empty curve. `problems` may be null: a caller that reads a capture per
+        /// disc, as the simulator does, says nothing about it each time.</summary>
         public static DiscSpec Apply(DiscSpec disc, string text, List<string> problems)
         {
-            AeroCurve cl = Read(text, "cl");
-            AeroCurve cd = Read(text, "cd");
-            AeroCurve cm = Read(text, "cm");
+            AeroCurve cl = Read(text, "cl", disc.MoldType);
+            AeroCurve cd = Read(text, "cd", disc.MoldType);
+            AeroCurve cm = Read(text, "cm", disc.MoldType);
             if (cl == null && cd == null && cm == null)
-            {
-                problems.Add("no cl, cd or cm key rows in the curve file; the code presets are used");
                 return disc;
-            }
             if (problems != null)
             {
                 problems.Add("curves read from the capture: cl " + (cl == null ? "missing, preset kept" : cl.KeyCount + " keys")

@@ -188,22 +188,25 @@ The numbers come from `analysis\tuned-physics\tuned-flight.cfg`, fitted by the t
 own recorded throws first, then the Tech Disc flights saved beside them, both with the wind off.
 Most of the difference those flights showed was sideways - a disc with turn -2 drifts to your
 LEFT in the game and to the RIGHT in a Tech Disc flight - and the tuning puts a turn-and-fade
-term into the game's step, which is the one thing its aerodynamics have no place for. Measured on
-Canon Park 1 with the wind off, the same 55 mph release: 89 m along the aim line and 16 m to the
-left of it as installed, 95 m along and 26 m to the right of it tuned, against the server's
-121 m and 32 m to the right. It is closer, and it is not the same flight: the tuning was fitted
-on 17 conditions of drive-shaped throws, so a putt, a roller or a disc far outside that set is
-outside what it knows.
+term into the game's step, which is the one thing its aerodynamics have no place for. It is
+measured where the throw happens: on Minoka Springs 1 with the wind off, eighteen throws over a
+Captain, an Explorer and a Fuse, the game's first touch came down within **3.99 m** of the Tech
+Disc flight's carry and **2.98 m** of its sideways line on the worst of them - the disc still
+lands a little short of the server's carry, and the 20 m of sideways disagreement is gone.
+[analysis/tuned-physics/acceptance.md](analysis/tuned-physics/acceptance.md) is that table, row
+by row. The tuning knows drive-shaped throws - 40 to 65 mph, three molds, hyzer -10 to +10 - so a
+putt, a roller or a disc far outside that set is outside what it was fitted to.
 
 **Wind keeps working.** The tuning was fitted in still air precisely so that it is not a wind
 correction, and the hole's breeze still pushes a tuned disc. That the two disagree in a breeze is
 the thing to play with next: a simulated path has no wind at all, and this engine does.
 
 To put your own tuning in: run `dotnet run --project src\TechDiscPhysics -- fit` (it reads the
-saved flights and writes `analysis\tuned-physics\tuned-flight.cfg`), then either leave the file
-there for a game run from this folder, copy it next to the mod's own files, or name it with
-`TechDisc.TunedFlightFile`. A file that cannot be read leaves the game's aerodynamics alone and
-says so in the log. [analysis/tuned-physics/README.md](analysis/tuned-physics/README.md) is the
+saved flights and writes `analysis\tuned-physics\tuned-flight.cfg`, one set of numbers per mold),
+then either leave the file there for a game run from this folder, copy it next to the mod's own
+files, or name it with `TechDisc.TunedFlightFile`. A file that cannot be read leaves the game's
+aerodynamics alone and says so in the log.
+[analysis/tuned-physics/README.md](analysis/tuned-physics/README.md) is the
 whole of it - the ten numbers, what each does, what the fit was fitted on and what it still gets
 wrong.
 
@@ -272,6 +275,7 @@ dotnet test tests\TechDiscPhysics.Tests
 | [plans/game-physics-vs-techdisc.md](plans/game-physics-vs-techdisc.md) | the game's flight physics read out of the decompiled game: why a disc can fly shorter in game than the TechDisc simulation says, what the two sides do not share, and what it would take to have the game fly a simulated path |
 | [analysis/flight-comparison/README.md](analysis/flight-comparison/README.md) | the same releases flown on both engines and measured: the throw matrix, the wind off, 80-plus telemetry columns per throw, and `flight-comparison-report.md` saying how far the two engines disagree and how far a repeat throw repeats |
 | [analysis/tuned-physics/README.md](analysis/tuned-physics/README.md) | the tuned flight engine's other half: the ten numbers it puts on the game's aerodynamics, how they were fitted against the saved Tech Disc flights with the wind off, what that leaves wrong, and how to re-fit |
+| [analysis/tuned-physics/acceptance.md](analysis/tuned-physics/acceptance.md) | the same option measured in the shipped game: eighteen throws, three discs, wind off, the game's first touch against the server's flight read at that throw's own touch height, and the metres per row |
 | [plans/handoff-next-session.md](plans/handoff-next-session.md) | established facts and measured numbers a next session should not re-derive |
 
 Studied against the shipped EA build: Steam app **2819400** (Spin Off Games / Bonus Stage

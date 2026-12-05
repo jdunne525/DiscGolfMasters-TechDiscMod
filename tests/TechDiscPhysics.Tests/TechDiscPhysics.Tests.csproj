@@ -41,6 +41,7 @@
     <Compile Include="..\..\src\TechDiscPhysics\FlightModel.cs" Link="FlightModel.cs" />
     <Compile Include="..\..\src\TechDiscPhysics\TelemetryTargets.cs" Link="TelemetryTargets.cs" />
     <Compile Include="..\..\src\TechDiscPhysics\Fitter.cs" Link="Fitter.cs" />
+    <Compile Include="..\..\src\TechDiscPhysics\GameTransfer.cs" Link="GameTransfer.cs" />
     <Compile Include="..\..\src\TechDiscPhysics\Tuner.cs" Link="Tuner.cs" />
     <Compile Include="..\..\src\TechDiscPhysics\Report.cs" Link="Report.cs" />
   </ItemGroup>

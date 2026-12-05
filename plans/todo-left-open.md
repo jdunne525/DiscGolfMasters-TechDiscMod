@@ -105,26 +105,31 @@ panel is what the installer is for".
    forehand/backhand stance" and "a throw's hand is read, reported, never moved".
 7. **The tuned flight engine is fitted in still air and was thrown in still air.**
    `TechDisc.TunedFlight` was fitted with `Debug.NoWind` - the task asks the wind to stay present
-   but be zero while the numbers are found - and the pair that checked the option in game ran the
-   same way, so what a tuned disc does in a hole's breeze, against the game as installed, has not
+   but be zero while the numbers are found - and the rounds that checked it in game ran the same
+   way, so what a tuned disc does in a hole's breeze, against the game as installed, has not
    been measured. It matters more than it looks: a Tech Disc flight has no wind in it at all, so a
    tuned disc with the hole's wind and a simulated path without it will disagree *more* in a
-   breeze, not less. One run at Canon Park 1 with `Debug.NoWind` off and the option both ways says
-   how much a breeze moves a tuned disc; after that the wind term can be fitted the same way the
-   rest of it was, with the tuner's `--wind` and rows flown in a named wind. What the tuning also
-   does not know: it is fitted on 17 conditions of drive-shaped throws over two molds, so a putt,
-   a roller, a forehand and a disc with turn outside the -2 to 0 range are outside the data, and
-   nothing has been measured with a tuning applied to them.
+   breeze, not less. One run with `Debug.NoWind` off and the option both ways says how much a
+   breeze moves a tuned disc; after that the wind term can be fitted the same way the rest of it
+   was, with the tuner's `--wind` and rows flown in a named wind. What the tuning also does not
+   know: it is fitted on 36 conditions of drive-shaped throws over three molds (Captain, Explorer,
+   Fuse) at 40-65 mph and hyzer -10 to +10, so a putt, a roller, a forehand, a disc with turn
+   outside the -2 to 0 range and a mold with no section of its own are outside the data, and
+   nothing has been measured with a tuning applied to them. The within-5 m answer itself is
+   measured and is in [../analysis/tuned-physics/acceptance.md](../analysis/tuned-physics/acceptance.md);
+   what is open here is only the wind and the discs outside that set.
    See [../analysis/tuned-physics/README.md](../analysis/tuned-physics/README.md), "What this
    tuning is not".
-8. **Nothing writes the curve table the tuner's `--curves` reads.** Stage 1 of the fit exists
-   because the tuner starts from the three coefficient sets `DiscFlightCurves` holds in code
-   (`SetAnimationCurvesDriver`, `...Mid`, `...Putter`) and a mold's real curve asset is not in this
-   repo: the model calibrated on the game's own flights ends 5.4 m off on carry, and that residual
-   is the floor under the tuning. A capture of the flying disc's own `AnimationCurve` keys - three
-   reads out of the disc's `flightCurves`, written as `curve,angleRadians,value` rows to a file the
-   harness names - would put the asset in place of the guess, and stage 1 would come back near
-   1 and 0. The reader is already there (`CurveCapture`, and `fit --curves <file>`); the writer is
-   not, and it is one plugin switch and one run. Item 7 and this one are the two causes of the
-   carry the tuning is still short by, and closing both is planned in
-   [tuned-flight-within-5m.md](tuned-flight-within-5m.md).
+8. **Closed 2026-12-05: the curve table the tuner's `--curves` reads now has a writer.**
+   Stage 1 of the fit existed because the tuner started from the three coefficient sets
+   `DiscFlightCurves` holds in code (`SetAnimationCurvesDriver`, `...Mid`, `...Putter`) and a
+   mold's real curve asset is not in this repo: the model calibrated on the game's own flights
+   ended 5.4 m off on carry, and that residual was the floor under the tuning. `Debug.AeroProbeFile`
+   (`src\TechDiscInput.Il2Cpp\AeroProbe.cs`) now samples a flying disc's own `GetCl/GetCd/GetCm`
+   over angle in radians and writes `curve,angleRadians,value` rows, and
+   `analysis\tuned-physics\curve-capture.csv` holds the three molds thrown through it. With that in
+   place stage 1 came back near identity and ends 2.14 m off on carry instead of 5.4 m, and the
+   tuning it sits under was accepted within 5 m in the shipped game.
+   What is left of the item: the capture covers DistanceDriver, FairwayDriver and Midrange, so a
+   putter's mold is still flown on the code's preset tables and on the base numbers, and no mold's
+   capture was taken at the angles a putt flies at. Item 7 is the other half of what is still open.

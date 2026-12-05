@@ -5,6 +5,32 @@ next session, and the acceptance test it has to pass. The option itself is built
 (`X1.(main).45`, `7ea94ed`); what it does is not yet close enough, and this file says by how much
 and what to change.
 
+**The test is met.** With `TechDisc.TunedFlight` on and the wind off, on Minoka Springs YELLOW 1,
+eighteen clean throws - six Captain, six Explorer, six Fuse - the game's first touch came down
+within **3.99 m** of the Tech Disc flight's carry and **2.98 m** of its sideways line on the worst
+of them ([../analysis/tuned-physics/acceptance.md](../analysis/tuned-physics/acceptance.md) is the
+row table and the five rounds it took to get there). Per mold the tuning now holds a section in
+`tuned-flight.cfg`, and read as the shipped game answers it the tuner says the same thing:
+worst 3.98 m carry, 3.64 m sideways over the 36 fetched flights
+(`eval --tuning analysis/tuned-physics/tuned-flight.cfg --curves analysis/tuned-physics/curve-capture.csv`,
+which prints both readings and answers the 5 m question with its exit code).
+
+Four causes, four changes: the file the game reads now carries the whole edit per mold (cause 1),
+the server's path is read back at the height the game's disc actually touched at (cause 2), the
+model flies the disc's own captured curve tables instead of the three presets in the code
+(`Debug.AeroProbeFile`, cause 3), and the release file states the mold's fade so a target row and
+a Captain row mean the same throw (cause 4). What this plan did **not** assume: the game's disc
+meets this hole's ground about 2 m short of where the model's flat plane is crossed, on every mold,
+which is measured rather than modelled (`analysis/tuned-physics/game-transfer.csv`,
+`fit --game-bias`) - and the harness's round-to-round target-moving loop, which this file's own
+first version left in `_sandbox\acceptance.py`, diverged for four rounds and was replaced by that
+measurement.
+
+**What of the order of work below is built, and what each round measured, is in
+[tuned-flight-within-5m-status.md](tuned-flight-within-5m-status.md).** Read it before re-running
+anything: the rounds it records are the state of the folder, and a refit is not the same tuning as
+the one that was thrown.
+
 Read first: [game-physics-vs-techdisc.md](game-physics-vs-techdisc.md) for the two flight engines
 and option D, [../analysis/tuned-physics/README.md](../analysis/tuned-physics/README.md) for what
 the fit was fitted on, and `G:\work\git\pithagoras\data\task-briefs\vcixpTMQc4u8\task-brief.md`
@@ -43,8 +69,10 @@ so the game runs the shorter half of the edit. Measured:
     sim: 17 conditions, mean |error| carry 17.368 m, right 18.298 m
 
 not the report's stage-2 9.5 m / 6.9 m. Fix: the file the game reads carries the whole edit, and
-`eval` on that file alone is the acceptance metric. The 5 m has to be true there before it is
-true in game.
+`eval` on that file alone is the acceptance metric - which was later read again, because the game's
+disc touches this hole's ground about 2 m short of where the model's flat plane is crossed, so the
+metric is `eval --game-bias analysis\tuned-physics\game-transfer.csv` and the tuner prints both
+readings. The 5 m has to be true there before it is true in game.
 
 **2 - the targets are said at the wrong height.** The saved `sim_*` rows end at the flat plane the
 request asked for, 5 m below the release; the game's disc meets this hole's fairway about 1 m
@@ -108,7 +136,7 @@ hyzer -10/0/+10, launch 4/8/12, spin from the measured ratio (55 mph came off at
 ## Commands
 
     dotnet build src/TechDiscPhysics -c Release
-    dotnet test tests/TechDiscPhysics.Tests -c Release --nologo   # 68 today
+    dotnet test tests/TechDiscPhysics.Tests -c Release --nologo   # 70 today
     dotnet run --project src/TechDiscPhysics -c Release -- fit --out analysis/tuned-physics
     dotnet run --project src/TechDiscPhysics -c Release -- eval --tuning analysis/tuned-physics/tuned-flight.cfg
     dotnet build -c Release src/TechDiscInput.Il2Cpp              # one known CS0472 warning

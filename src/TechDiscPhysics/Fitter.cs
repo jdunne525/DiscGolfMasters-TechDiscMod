@@ -131,6 +131,16 @@ namespace TechDiscPhysics
         }
 
         /// The ten numbers, with the game's own values as the starting point.
+        ///
+        /// `inertiaScale` and `transverseDragPerStep` are not here. The trails the shipped disc
+        /// leaves (`trail`, analysis\tuned-physics\attitude-trails.md) say its attitude drifts at
+        /// `torque / ((jz - jxy) * mass * spin) * (1 - 0.05)`, so those two numbers and
+        /// `momentScale` are one lever on the model and on the game alike: the torque, the tensor
+        /// the game writes, and the 5 percent the step shaves off the transverse spin all divide
+        /// the same drift. Fitting all three asks the fit to choose between answers that fly the
+        /// same disc, which is how a stage 1 came back with inertia 4.1 and transverse drag 0.6 on
+        /// a flight the model already reproduced. `momentScale` is the one kept, because it is the
+        /// coefficient's own number and the one the curve patches move.
         public static ParamSet Coarse()
         {
             return new ParamSet(
@@ -140,13 +150,28 @@ namespace TechDiscPhysics
                 new Param("momentOffset", -0.05, 0.05, 0.0),
                 new Param("aoaOffsetDeg", -14.0, 14.0, 0.0),
                 new Param("spinBleedRadPerStep", 0.0, 0.06, 0.02),
-                new Param("transverseDragPerStep", 0.0, 0.60, 0.05),
-                new Param("inertiaScale", 0.25, 6.0, 1.0),
                 new Param("turnAccelPerTurnNumber", -2.0, 8.0, 0.0),
                 new Param("fadeAccelPerFadeNumber", -2.0, 8.0, 0.0));
         }
 
-        /// The same ten held to a fine tune: what the tuned engine is allowed to move on top of
+        /// <summary>What stage 1 may move: the same eight without the turn and fade. The shipped
+        /// `DiscFlightBehaviour.FixedUpdate` has no turn or fade force in it - the mold's flight
+        /// numbers are read nowhere in that step - so a turn or fade number fitted on a game row is
+        /// the fit inventing a sideways drift to soak up a carry error, and the game would then be
+        /// handed its opposite. Stage 1 is the model becoming the game's step; only the numbers that
+        /// step has are its.</summary>
+        public static ParamSet Calibration()
+        {
+            return new ParamSet(
+                new Param("liftScale", 0.50, 2.0, 1.0),
+                new Param("dragScale", 0.50, 2.0, 1.0),
+                new Param("momentScale", 0.0, 2.0, 1.0),
+                new Param("momentOffset", -0.03, 0.03, 0.0),
+                new Param("aoaOffsetDeg", -8.0, 8.0, 0.0),
+                new Param("spinBleedRadPerStep", 0.0, 0.04, 0.02));
+        }
+
+        /// The same eight held to a fine tune: what the tuned engine is allowed to move on top of
         /// the game's own aerodynamics.
         public static ParamSet Fine()
         {
@@ -157,26 +182,80 @@ namespace TechDiscPhysics
                 new Param("momentOffset", -0.03, 0.03, 0.0),
                 new Param("aoaOffsetDeg", -10.0, 10.0, 0.0),
                 new Param("spinBleedRadPerStep", 0.0, 0.05, 0.02),
-                new Param("transverseDragPerStep", 0.0, 0.30, 0.05),
-                new Param("inertiaScale", 0.50, 3.0, 1.0),
                 new Param("turnAccelPerTurnNumber", -4.0, 14.0, 0.0),
                 new Param("fadeAccelPerFadeNumber", -4.0, 14.0, 0.0));
+        }
+
+        /// <summary>The eight numbers a mold may move on top of the shared tune: the curve and step
+        /// knobs, and its own turn and fade. Turn and fade are the one term the shipped aerodynamics
+        /// do not have at all, and their two numbers say how many metres per second squared a turn
+        /// or fade number is worth. Fitted once and shared they are a single property of the model's
+        /// mapping from a mold's flight numbers to a sideways force; fitted per mold with a loose
+        /// band they become a free sideways drift - a midrange on eight flights once came out at
+        /// 11 m/s^2 per fade number, three times what a driver's fade is worth, and the disc's line
+        /// was matched by that rather than by its curve. So the band is kept narrow, around the
+        /// shared answer's own size: a mold's fade is allowed to be worth more or less than another
+        /// mold's by about three times, which is what TechDisc's own flight numbers differ by, and
+        /// it is needed - at 45 mph and 10 degrees of anhyzer the sideways line and the carry move
+        /// together with lift, and one shared fade cannot pull an Explorer's line back while a
+        /// Captain's stays put.</summary>
+        public static ParamSet Mold()
+        {
+            return new ParamSet(
+                new Param("liftScale", 0.40, 3.0, 1.0),
+                new Param("dragScale", 0.40, 3.0, 1.0),
+                new Param("momentScale", -1.5, 2.0, 1.0),
+                new Param("momentOffset", -0.03, 0.03, 0.0),
+                new Param("aoaOffsetDeg", -10.0, 10.0, 0.0),
+                new Param("spinBleedRadPerStep", 0.0, 0.05, 0.02),
+                new Param("turnAccelPerTurnNumber", -2.0, 2.5, 0.0),
+                new Param("fadeAccelPerFadeNumber", -1.0, 2.5, 0.0));
         }
     }
 
     /// <summary>One residual per throw per metric, normalised by the size of the quantity, so
-    /// carry and air time are asked for equally rather than carry shouting.</summary>
+    /// carry and air time are asked for equally rather than carry shouting, then weighted by
+    /// whether the acceptance test reads that metric at all.</summary>
     public static class Residuals
     {
         public static double Scale(FlightMetric m)
         {
             switch (m)
             {
-                case FlightMetric.Carry: return 60.0;
+                // Carry and the sideways line share a scale, because the acceptance test
+                // (plans\tuned-flight-within-5m.md) asks for the same number of metres of each: a
+                // metre of carry and a metre sideways are equally wrong. Carry was normalised by
+                // 60 and sideways by 15, so to the cost a metre of carry was a quarter of a metre
+                // sideways and the fit spent carry to buy the line - the tuned Captain rows came
+                // out 5 to 15 m short while every sideways row sat inside 2 m.
+                case FlightMetric.Carry: return 15.0;
                 case FlightMetric.Right: return 15.0;
                 case FlightMetric.Apex: return 5.0;
                 case FlightMetric.AirTime: return 5.0;
                 case FlightMetric.EndSpin: return 300.0;
+                default: return 1.0;
+            }
+        }
+
+        /// <summary>How much a metric counts in the cost. plans\tuned-flight-within-5m.md judges the
+        /// tuned flight on carry and on the sideways line; apex and air time are reported and not
+        /// judged. They were weighted equally, and the fit bought apex with carry: every TechDisc
+        /// row ended up 5 to 8 m short while the apex sat within 0.2 m, because the apex's gradient
+        /// with respect to lift is far larger than carry's and a 0.2 m apex error is worth as much
+        /// as a 7 m carry error at these scales. TechDisc's flights hang about 0.4 s longer than
+        /// this step does at the same apex, and that is a difference between the two models' air,
+        /// not something ten numbers can buy back; it is said in the report rather than paid for in
+        /// the acceptance. Apex and air time are kept at a small weight so the fit cannot land a
+        /// disc by flattening the whole flight.</summary>
+        public static double Weight(FlightMetric m)
+        {
+            switch (m)
+            {
+                case FlightMetric.Carry: return 1.0;
+                case FlightMetric.Right: return 1.0;
+                case FlightMetric.Apex: return 0.12;
+                case FlightMetric.AirTime: return 0.12;
+                case FlightMetric.EndSpin: return 0.15;
                 default: return 1.0;
             }
         }
@@ -204,7 +283,7 @@ namespace TechDiscPhysics
                     if (double.IsNaN(v) || double.IsInfinity(v) || double.IsNaN(want))
                         r[i * metrics.Length + j] = BadResidual;
                     else
-                        r[i * metrics.Length + j] = (v - want) / Scale(metrics[j]);
+                        r[i * metrics.Length + j] = (v - want) / Scale(metrics[j]) * Math.Sqrt(Weight(metrics[j]));
                 }
             }
             return r;

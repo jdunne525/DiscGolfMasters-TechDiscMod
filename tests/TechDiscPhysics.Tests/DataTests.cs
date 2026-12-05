@@ -254,7 +254,22 @@ namespace TechDiscPhysics.Tests
             Path.Combine("analysis", "flight-comparison", "data", "game-physics-explorer-minoka.csv"),
         };
 
+        /// <summary>The TechDisc flights the tuning was fitted to: the servers' saved paths, each
+        /// read at the depth of the game throw it is paired with, so a target's carry is measured
+        /// to the ground the game's disc actually touched. `simulated-path.csv` and
+        /// `simulated-path-explorer.csv` are the same releases read at a dropped 5.0 and 7.5 m
+        /// instead - a flight asked for a ground its pair never reached - so holding the tuning to
+        /// those rows would test an ask the fit was never given.</summary>
         private static readonly string[] TechFiles =
+        {
+            Path.Combine("analysis", "flight-comparison", "data", "techdisc-flights-targets.csv"),
+        };
+
+        /// <summary>The server's flights of the game rows' own releases, saved before the depth
+        /// reading above existed. They are the pair the two engines were first compared on - the
+        /// same disc, speed, spin, hyzer, nose and launch, one flown by the game and one computed
+        /// by the server - which is what the disagreement below is about.</summary>
+        private static readonly string[] SimPairFiles =
         {
             Path.Combine("analysis", "flight-comparison", "data", "simulated-path.csv"),
             Path.Combine("analysis", "flight-comparison", "data", "simulated-path-explorer.csv"),
@@ -287,12 +302,82 @@ namespace TechDiscPhysics.Tests
             return cases;
         }
 
-        private static AeroTuning ReadCfg(string name)
+        /// <summary>The tuning file as the game and the tuner read it: a base and a section per
+        /// mold. `AeroTuning.FromCfg` reads one set of ten numbers and has nowhere to put a
+        /// section, so a test that read tuned-flight.cfg through it would fly a Captain on whatever
+        /// section the file happened to end with.</summary>
+        private static TuningFile ReadFile(string name)
         {
             List<string> problems;
-            AeroTuning t = AeroTuning.FromCfg(File.ReadAllText(At(Path.Combine("analysis", "tuned-physics", name))), out problems);
+            TuningFile f = TuningFile.FromCfg(File.ReadAllText(At(Path.Combine("analysis", "tuned-physics", name))),
+                                              out problems);
             Assert.Empty(problems);
-            return t;
+            Assert.NotEmpty(f.SectionNames());
+            return f;
+        }
+
+        /// <summary>The curve tables the fit flew on, read out of the shipped assets by
+        /// `Debug.AeroProbeFile`. The preset tables in the code are a different disc: a cfg fitted
+        /// on the captured tables is not read back against the presets.</summary>
+        private static string Curves()
+        {
+            return File.ReadAllText(At(Path.Combine("analysis", "tuned-physics", "curve-capture.csv")));
+        }
+
+        private static double MeanAbs(List<FlightCase> cases,
+                                      Func<FlightCase, AeroTuning, FlightResult> sim,
+                                      Func<string, AeroTuning> which, FlightMetric m)
+        {
+            double sum = 0;
+            int n = 0;
+            foreach (FlightCase c in cases)
+            {
+                FlightResult r = sim(c, which(c.Throw.MoldType));
+                double got = r.Get(m), want = c.Target.Get(m);
+                if (double.IsNaN(got) || double.IsNaN(want)) continue;
+                sum += Math.Abs(got - want);
+                n++;
+            }
+            return n > 0 ? sum / n : double.NaN;
+        }
+
+        /// <summary>The row furthest from its target on this metric, signed, across every mold's
+        /// own section - the worst row, which is what plans\tuned-flight-within-5m.md is judged on
+        /// rather than the mean.</summary>
+        private static double WorstAbs(List<FlightCase> cases,
+                                       Func<FlightCase, AeroTuning, FlightResult> sim,
+                                       Func<string, AeroTuning> which, FlightMetric m)
+        {
+            double worst = double.NaN;
+            foreach (FlightCase c in cases)
+            {
+                FlightResult r = sim(c, which(c.Throw.MoldType));
+                double got = r.Get(m), want = c.Target.Get(m);
+                if (double.IsNaN(got) || double.IsNaN(want)) continue;
+                if (double.IsNaN(worst) || Math.Abs(got - want) > Math.Abs(worst)) worst = got - want;
+            }
+            return worst;
+        }
+
+        /// <summary>The cost the fit minimized, read with a section per mold: the same normalized
+        /// residuals, mold by mold, added. A single tuning over rows of three molds is not the
+        /// thing that was fitted, so its cost is not comparable to the fit's.</summary>
+        private static double Cost(List<FlightCase> cases,
+                                   Func<FlightCase, AeroTuning, FlightResult> sim,
+                                   Func<string, AeroTuning> which)
+        {
+            Dictionary<string, List<FlightCase>> by = new Dictionary<string, List<FlightCase>>();
+            foreach (FlightCase c in cases)
+            {
+                string k = c.Throw.MoldType ?? "";
+                List<FlightCase> list;
+                if (!by.TryGetValue(k, out list)) { list = new List<FlightCase>(); by[k] = list; }
+                list.Add(c);
+            }
+            double sum = 0;
+            foreach (KeyValuePair<string, List<FlightCase>> kv in by)
+                sum += Residuals.CostOf(Residuals.Of(kv.Value, which(kv.Key), sim, FlightMetrics.All));
+            return sum;
         }
 
         [Fact]
@@ -317,7 +402,7 @@ namespace TechDiscPhysics.Tests
             // sideways line. The sides are not always mirror images across the whole set of discs,
             // so what is asserted is the size of the disagreement, not its sign.
             List<FlightCase> game = Load(GameFiles, "game");
-            List<FlightCase> tech = Load(TechFiles, "techdisc");
+            List<FlightCase> tech = Load(SimPairFiles, "techdisc");
             Dictionary<string, FlightCase> byKey = new Dictionary<string, FlightCase>();
             foreach (FlightCase c in tech) byKey[Key(c)] = c;
             int pairs = 0;
@@ -338,70 +423,105 @@ namespace TechDiscPhysics.Tests
         }
 
         [Fact]
-        public void TheCalibrationReproducesTheGamesOwnFlightsFromThePresetCurves()
+        public void TheCalibrationReproducesTheGamesOwnFlights()
         {
             // Stage 1's claim, checked on the rows it was fitted to: the tuner's model, corrected
             // by calibration, flies like the game. This is what makes stage 2's edit a step from
-            // the game rather than a step from a model nobody has measured.
+            // the game rather than a step from a model nobody has measured. It is read on the
+            // captured curve tables and with calibration's own section per mold, which is what the
+            // fit minimized and what the game applies.
             List<FlightCase> game = Load(GameFiles, "game");
             Func<FlightCase, AeroTuning, FlightResult> sim =
-                Tuner.MakeSimulator(null, Vec3.Zero, 20.0);
-            double before = MeanCarryError(game, sim, AeroTuning.Identity());
-            double after = MeanCarryError(game, sim, ReadCfg("calibration.cfg"));
-            Assert.True(after < before / 2.0, "calibration: " + after + " m vs identity " + before + " m");
-            Assert.True(after < 10.0, "calibration carry error " + after + " m");
+                Tuner.MakeSimulator(null, Vec3.Zero, 20.0, Curves());
+            TuningFile calibration = ReadFile("model-calibration.cfg");
+            AeroTuning identity = AeroTuning.Identity();
+            double before = MeanAbs(game, sim, delegate(string mold) { return identity; }, FlightMetric.Carry);
+            double after = MeanAbs(game, sim, delegate(string mold) { return calibration.For(mold); },
+                                   FlightMetric.Carry);
+            Assert.True(after < before, "calibration: " + after + " m vs identity " + before + " m");
+            // The captured tables are the shipped disc's own coefficients, so a model with no
+            // correction is already within a few metres of the game's flights. What the
+            // calibration buys is the rest of the step - the spin bleed and the attitude rate the
+            // shipped disc answers a torque with - and it holds the model to about 2 m of a game
+            // throw, which is what makes stage 2's edit a step from the game and not from a model
+            // nobody measured.
+            Assert.True(after < 3.0, "calibration carry error " + after + " m");
         }
 
         [Fact]
         public void TheTuningMovesTheGamesOwnFlightsOntoTechDiscsFlights()
         {
-            // Stage 2's claim: with the game-like side under it, the edit in tuned-flight.cfg
-            // lands closer to TechDisc's flights than the game-like side alone. In game that is
+            // Stage 2's claim: with the game-like side under it, the numbers in tuned-flight.cfg
+            // land closer to TechDisc's flights than the game-like side alone. In game that is
             // exactly the pair of flights a person sees: TechDisc.TunedFlight off, and on.
             List<FlightCase> tech = Load(TechFiles, "techdisc");
             Func<FlightCase, AeroTuning, FlightResult> sim =
-                Tuner.MakeSimulator(null, Vec3.Zero, 20.0);
-            AeroTuning gameLike = ReadCfg("calibration.cfg");
-            AeroTuning edit = ReadCfg("tuned-flight.cfg");
-            AeroTuning tuned = gameLike.ComposedWith(edit);
-            Assert.False(edit.IsIdentity());
+                Tuner.MakeSimulator(null, Vec3.Zero, 20.0, Curves());
+            TuningFile gameLike = ReadFile("model-calibration.cfg");
+            TuningFile edit = ReadFile("tuned-flight.cfg");
+            Func<string, AeroTuning> untuned = delegate(string mold) { return gameLike.For(mold); };
+            // tuned-flight.cfg is the whole edit - stage 1's correction with stage 2's tune on top
+            // of it - because the game flies this file alone and needs no second file.
+            Func<string, AeroTuning> tuned = delegate(string mold) { return edit.For(mold); };
+            foreach (string mold in new[] { "DistanceDriver", "FairwayDriver" })
+                Assert.False(edit.For(mold).IsIdentity());
 
-            double costBefore = Residuals.CostOf(Residuals.Of(tech, gameLike, sim, FlightMetrics.All));
-            double costAfter = Residuals.CostOf(Residuals.Of(tech, tuned, sim, FlightMetrics.All));
+            double costBefore = Cost(tech, sim, untuned);
+            double costAfter = Cost(tech, sim, tuned);
             Assert.True(costAfter < costBefore / 3.0,
                         "cost " + costAfter + " against untuned " + costBefore);
 
             foreach (FlightMetric m in new[] { FlightMetric.Carry, FlightMetric.Right, FlightMetric.Apex })
             {
-                double before = MeanAbs(tech, sim, gameLike, m);
+                double before = MeanAbs(tech, sim, untuned, m);
                 double after = MeanAbs(tech, sim, tuned, m);
                 Assert.True(after < before, FlightMetrics.Name(m) + ": tuned " + after + " not better than untuned " + before);
             }
             // Air time is the one the fit gives a little back: it is bought with the sideways
             // line, and a fit that traded nothing would not be a fit at all. Half a second is
             // the allowance this tuning is held to.
-            double airBefore = MeanAbs(tech, sim, gameLike, FlightMetric.AirTime);
+            double airBefore = MeanAbs(tech, sim, untuned, FlightMetric.AirTime);
             double airAfter = MeanAbs(tech, sim, tuned, FlightMetric.AirTime);
             Assert.True(airAfter < airBefore + 0.5, "air time " + airAfter + " against untuned " + airBefore);
 
             Assert.True(MeanAbs(tech, sim, tuned, FlightMetric.Carry) < 20.0);
             Assert.True(MeanAbs(tech, sim, tuned, FlightMetric.Right) < 15.0);
             Assert.True(MeanAbs(tech, sim, tuned, FlightMetric.Apex) < 2.0);
+            // What the option is for, at the scale the acceptance test asks for. The model flies
+            // its own landing; the shipped disc's first touch of this hole's ground is that landing
+            // plus the metres analysis\tuned-physics\game-transfer.csv measured between them
+            // (GameTransfer.cs), so the pair below is the plan's 5 m read in the tuner, and
+            // `_sandbox\acceptance.py` is the same read taken in the game.
+            List<string> biasProblems = new List<string>();
+            GameTransfer bias = GameTransfer.ReadFile(
+                At(Path.Combine("analysis", "tuned-physics", "game-transfer.csv")), out biasProblems);
+            Assert.Empty(biasProblems);
+            Assert.False(bias.IsEmpty());
+            Func<FlightCase, AeroTuning, FlightResult> asGame = Tuner.WithGameTransfer(sim, bias);
+            Assert.True(Math.Abs(WorstAbs(tech, asGame, tuned, FlightMetric.Carry)) < 5.0,
+                        "the game's worst carry row " + WorstAbs(tech, asGame, tuned, FlightMetric.Carry) + " m");
+            Assert.True(Math.Abs(WorstAbs(tech, asGame, tuned, FlightMetric.Right)) < 5.0,
+                        "the game's worst sideways row " + WorstAbs(tech, asGame, tuned, FlightMetric.Right) + " m");
         }
 
         [Fact]
         public void TheTuningTheGameIsGivenIsTheEditAlone()
         {
-            // tuned-flight.cfg must not carry stage 1's correction: the game needs no correction
-            // for being the game, and applying the calibration in game would correct a difference
-            // that only exists between the game and the tuner's reimplementation of it.
-            AeroTuning given = ReadCfg("tuned-flight.cfg");
-            AeroTuning calibration = ReadCfg("calibration.cfg");
-            Assert.NotEqual(given.LiftScale, calibration.LiftScale, 6);
-            Assert.NotEqual(given.MomentScale, calibration.MomentScale, 6);
+            // tuned-flight.cfg is the file the game reads, so it carries stage 1's correction with
+            // stage 2's tune on top of it: TechDisc.TunedFlight hands the game one set of numbers,
+            // not two. What it must not do is stand still - a file whose every mold is identity
+            // leaves the game flying its own aerodynamics, which is the option being off.
+            TuningFile given = ReadFile("tuned-flight.cfg");
+            TuningFile calibration = ReadFile("model-calibration.cfg");
+            foreach (string mold in new[] { "DistanceDriver", "FairwayDriver", "Midrange" })
+            {
+                Assert.False(given.For(mold).IsIdentity(), mold + " is given nothing");
+                Assert.NotEqual(given.For(mold).LiftScale, calibration.For(mold).LiftScale, 6);
+                Assert.NotEqual(given.For(mold).MomentScale, calibration.For(mold).MomentScale, 6);
+            }
             // Its step amounts replace the game's rather than being added to them, so a file with
             // them left out leaves the shipped amounts in place.
-            string cfg = given.ToCfg()
+            string cfg = given.Base.ToCfg()
                          .Replace("spinBleedRadPerStep=", "#spinBleedRadPerStep=")
                          .Replace("transverseDragPerStep=", "#transverseDragPerStep=");
             List<string> problems;
@@ -472,17 +592,10 @@ namespace TechDiscPhysics.Tests
         }
 
         private static double MeanCarryError(List<FlightCase> cases,
-                                             Func<FlightCase, AeroTuning, FlightResult> sim, AeroTuning t)
+                                             Func<FlightCase, AeroTuning, FlightResult> sim,
+                                             Func<string, AeroTuning> which)
         {
-            return MeanAbs(cases, sim, t, FlightMetric.Carry);
-        }
-
-        private static double MeanAbs(List<FlightCase> cases,
-                                      Func<FlightCase, AeroTuning, FlightResult> sim, AeroTuning t,
-                                      FlightMetric m)
-        {
-            Dictionary<string, double> errs = Tuner.MeanAbs(cases, sim, t);
-            return errs[FlightMetrics.Name(m)];
+            return MeanAbs(cases, sim, which, FlightMetric.Carry);
         }
     }
 }
