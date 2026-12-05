@@ -305,3 +305,100 @@ the roster; only the amount of data per disc changes.
   every class, some turn-0 discs, some fade-0 discs, some putters - rather than for brand variety.
 - `acceptance.py` moves from `_sandbox` (ignored) to `tools\`, because a round that judges a gate is a
   tool, not scratch.
+
+## Where it stopped, and what to pick up
+
+Paused mid-implementation so the game could be played. Nothing above this line changed, and no
+request was spent and no throw was thrown since the plan was committed.
+
+**Repository state at the pause.** `git status` clean at `X1.(main).50` (this plan). No source file
+was edited, so there is nothing stashed and nothing half-built: `git stash list` is empty. The
+working tree is the committed state, which is the state round 6 was accepted in.
+
+**The game is playable as left.** `tools\mod.cmd install` (BepInEx lives in
+`_sandbox\deploy-il2cpp`, the game folder only gets `winhttp.dll` + `doorstop_config.ini` pointing
+at it) then `tools\mod.cmd play-normal`, then a launch. Verified from
+`_sandbox\deploy-il2cpp\BepInEx\LogOutput.log`: `TechDiscInput v0.0.1 awake`, `frame loop running`,
+`techdisc: connected`, 11 disc presets, no error lines, and the menu drawn. The normal-play keys are
+the ones the plan depends on staying off - `TunedFlight = false`, `SimulatedFlight = false`,
+`NoWind = false`, `WindOverride` empty, `RecordFlight = false`, `ThrowScriptFile` empty, `FixDisc =
+false`, `RestartHoleAfterThrowSec = 0`, `MaxFoliageHits = 0`. `tools\mod.cmd uninstall` takes the two
+files out and the game starts exactly as shipped; `tools\mod.cmd play-normal` rewrites
+`_sandbox\deploy-il2cpp\BepInEx\config\com.techdisc.input.cfg` whole before any measurement run.
+One cosmetic thing in that command: its "still holding something" check reads `Debug.ThrowScriptFile`,
+`Debug.FlightLogFile` and `Debug.WindOverride` as the comment line above them (`# Setting type:
+String`) and reports them as armed when the baked file's values are empty. The file it wrote is the
+normal-play file; the checker is being fooled by its own header comments.
+
+**Code facts the implementation needs, now read rather than assumed.**
+
+- `src\TechDiscInput.Il2Cpp\TunedFlight.cs:460` looks a disc up by `mold.moldType.ToString()` alone,
+  and `:167` answers `Tuning ?? Loaded.Base`. So today every mold whose class has no section flies
+  `tuned-flight.cfg`'s base, which is the class tune - that is the `-29.34 m` no-section number this
+  plan measured. The lookup has to take the mold *name* first, then the type, then the law, and the
+  tier under the law is `AeroTuning.Identity()` plus the law's two accelerations, not `Base`: a
+  disc nobody threw should fly its own curve asset with a sideways correction, not another class's
+  coefficient scales.
+- `src\TechDiscPhysics\TelemetryTargets.cs:396` `CurveCapture.Read(text, which, moldType)` and
+  `:465` `Covers` match the `mold_type` column only, although the probe writes
+  `curve,angleRadians,value,moldType,moldName`. Both need the name, with the class as fallback; a
+  second disc of one class otherwise puts its values on the first disc's angle axis.
+- `src\TechDiscPhysics\Tuner.cs:313` `MinTechForMoldTune = 6` and `:385` `GroupsByMold` keys on
+  `MoldType`, so three rows cannot tune a disc and two discs of one class arrive as one group. Both
+  change: a per-disc group keyed on the name, and a 3-row path that fits only the two accelerations.
+- `src\TechDiscPhysics\Tuner.cs:190` caches the simulator on
+  `MoldType|MassKg|DiameterM|turn|fade`. Two discs of one class with the same mass, diameter and
+  numbers - which the curve capture says exist, since Captain and Explorer share mass, diameter,
+  `jxy` and `jz` and differ in their captured curves - would share one simulator and one curve
+  block. The disc name has to be in that key.
+- The law cannot be a function of speed, diameter or mass, however well those predict a flight:
+  `AeroTuning` reaches only the curve scales, the angle, the step amounts, the inertia scale and the
+  two accelerations, and `DiscMold` fields other than inertia cannot be written from the plugin.
+  So the law's inputs are `speed/turn/fade` numbers, the mold class and the mass, and its outputs are
+  only `turnAccelPerTurnNumber` and `fadeAccelPerFadeNumber`. A 10.75 g putter against a 175 g driver
+  is not reachable by a law and must show up in the report as an unmeasurable disc, not be fitted.
+
+**The one open question, answered for the run.** "Every disc I presently own" is not readable from
+anything in this repo or in the game's data: nothing outside Captain, Explorer and Fuse appears in
+any committed row, and the bag is built in code (`Dgm.DefaultBag`), not in a save file the repo can
+read. So the roster comes from the game, through `Debug.DiscListFile` over
+`DiscPrototype.prototypeList` plus the dealt bag from `PlayerBehaviour.DiscBag.Contents`, and the
+report states which list it was drawn from. If that list is longer than the 15 the request budget
+holds, the pick is one disc per class plus discs that open the identifiability gaps the plan names -
+some turn-0 discs, some fade-0 discs, some putters - and the discs left out are listed, not silently
+dropped.
+
+**What a full run costs, so the session that resumes can budget it.** 45 flight requests for 15 discs
+(3 each) plus 6 for stage 0, inside `--limit 50` at `--pause 30`, so roughly 25 minutes of requests
+minimum, plus retries. In-game, three clean throws per disc plus the disc-change and restart waits and
+the discarded rows round 6 ran at about one in five: near two hours of the game, uninterrupted, on
+Minoka Springs YELLOW 1 at aim +136 where the fairway is open for all three classes - the trees on
+that tee are why `MaxFoliageHits 8` exists, and a putter on that line is a short throw into a band
+that has to be checked per disc rather than assumed.
+
+**A record gap, noted so nobody re-derives it.** The per-disc acceptance write-ups of round 6
+(`acceptance-captain-r6.md`, `acceptance-explorer-r6.md`, `acceptance-fuse-r6.md`, `acceptance-all.md`,
+`tuned-captain.md`/`tuned-explorer.md`/`tuned-fuse.md`) are on neither disk nor in `git` at this
+pause; they were staged once and the tree was reset to the plan commit. Nothing in the committed docs
+links to them, so nothing dangles. What the roster needs from round 6 is present and tracked:
+`analysis\tuned-physics\acceptance.md` (the 18-row table), `analysis\flight-comparison\acceptance-r6-acc-*.csv`
+(per-disc score CSVs, r1-r6), `analysis\tuned-physics\game-transfer.csv` and `-r5.csv`,
+`curve-capture.csv`, `tuned-flight.cfg`, `model-predictions-r6.csv`. The raw telemetry rows
+`analysis\flight-comparison\data\acc-<disc>-rN.csv` and `data\acc-depths-r6.csv` are on disk but
+gitignored (`data\*.csv`), so a resumed run should re-commit them the way `X1.(main).48` committed
+rounds 1-4's.
+
+**Resume order.** 1. `Debug.DiscListFile` on `DiscHarness` + `Plugin.cs`, launch, dump the prototype
+and bag lists, commit them, choose the roster. 2. `tools\acceptance\roster\releases.csv` - 3 rows per
+disc, the three releases chosen above - and the fetch through `tools\techdisc-flights.py --releases ...
+--out ... --limit 50 --pause 30`, stage 0's three same-class discs first so the curve question is
+answered before the roster's requests are spent. 3. The four code changes (curve capture by name,
+simulator cache key, per-disc groups and the 3-row correction path, the law regression with
+leave-one-out) with their tests. 4. `fit` writing class tables + `[Law]` + `[DiscName]` corrections,
+`eval --tolerance 10` answering per disc. 5. `TunedFlight`'s tier lookup and the panel's tier line.
+6. `tools\acceptance\run-discs.py`, the in-game round, `--targets` with the round's own depths, `eval`,
+`analysis\tuned-physics\all-discs.md`.
+
+**What is running right now.** The game is open at its main menu with the mod loaded in normal-play
+state, ready to play. It is not a measurement session: nothing is recorded, nothing is scripted, and
+the tuned flight is off.

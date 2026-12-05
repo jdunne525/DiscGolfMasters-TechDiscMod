@@ -45,7 +45,10 @@ holds the metres per row. What is still open is on
 outside the three molds the tuning knows. Covering those discs is planned in
 [tuned-flight-every-disc.md](tuned-flight-every-disc.md): three throws per disc, class tables plus
 a law that turns a disc's own flight numbers into the two accelerations, a two-number automatic
-correction where the law misses, and a 10 m gate instead of 5 m.
+correction where the law misses, and a 10 m gate instead of 5 m. That plan was started and paused
+before any code moved; its "Where it stopped, and what to pick up" section holds the four code facts
+it needs, the roster question's answer, the costs, and the state the game was left in (installed, normal
+play, playable).
 
 ## Since this file was written: the TechDisc API side
 
