@@ -616,6 +616,29 @@ namespace TechDiscModGui
             Check("and that the hole's wind stays in the flight", tunedFlies.Contains("wind and terrain stay in the flight"));
             var bothFlies = new ModState { SimulatedFlight = true, TunedFlight = true }.Report();
             Check("and both on is said as both on, not as one", bothFlies.Contains("both flight options are on"));
+
+            // Wind on a disc flying a path is the third flight key, and off is the default: the
+            // flight request carries no wind, so a path that comes back is a still-air path and
+            // any wind on it is one put on here. The report must say which of the two a flight
+            // was flown under, because a windless path and a wind-driven one look the same in a
+            // log line and mean different things in a conclusion.
+            var windOn = "[TechDisc]\n# Setting type: Boolean\n# Default value: false\nSimulatedFlightWind = true\n";
+            Check("the wind box reads an on", IniFile.Read(windOn, "TechDisc", "SimulatedFlightWind") == "true");
+            Check("and a config that only describes it reads as off", IniFile.Read(described, "TechDisc", "SimulatedFlightWind") == null);
+            Check("written on it stays in its section", IniFile.Read(IniFile.Set(described, "TechDisc", "SimulatedFlightWind", "true"), "TechDisc", "SimulatedFlightWind") == "true");
+            Check("and the flight key survives that write", IniFile.Read(IniFile.Set(described, "TechDisc", "SimulatedFlightWind", "true"), "TechDisc", "SimulatedFlight") == null);
+            Check("a named wind is read back as it was written", IniFile.Read(IniFile.Set(described, "Debug", "WindOverride", "-5/0/0"), "Debug", "WindOverride") == "-5/0/0");
+            Check("and an empty box writes the hole's own wind back", IniFile.Read(IniFile.Set(described, "Debug", "WindOverride", "-5/0/0"), "Debug", "WindOverride") == "-5/0/0" &&
+                  IniFile.Read(IniFile.Set(IniFile.Set(described, "Debug", "WindOverride", "-5/0/0"), "Debug", "WindOverride", ""), "Debug", "WindOverride") == "");
+            var windy = new ModState { SimulatedFlight = true, SimulatedFlightWind = true }.Report();
+            Check("the report says a wind moves the disc off the still-air path", windy.Contains("wind moves the disc off the still-air path"));
+            Check("and the same words when the tuned engine is on beside it",
+                  new ModState { SimulatedFlight = true, TunedFlight = true, SimulatedFlightWind = true }.Report().Contains("with the game's own wind terms put on it"));
+            Check("and names the key", windy.Contains("TechDisc.SimulatedFlightWind = true"));
+            Check("and does not claim a wind the box does not name", !windy.Contains("Debug.WindOverride"));
+            var namedWind = new ModState { SimulatedFlight = true, SimulatedFlightWind = true, WindOverride = "-5/0/0" }.Report();
+            Check("and says a named wind is armed", namedWind.Contains("Debug.WindOverride = -5/0/0"));
+            Check("while the wind box off still says no wind in it", new ModState { SimulatedFlight = true }.Report().Contains("NO WIND in it"));
         }
 
         private static void BannerWithoutGame()

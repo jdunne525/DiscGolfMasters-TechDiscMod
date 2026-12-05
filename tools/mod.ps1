@@ -167,6 +167,13 @@ function Plugin-Config-Notes {
             $notes += 'TechDisc.SimulatedFlight is ON: a Tech Disc throw flies a path the TechDisc simulation computed, in still air (that request carries no wind) and handed back to the game at the real ground. tools\mod.cmd play-normal writes it off'
         }
     }
+    # The wind on a disc flying a path. It is the one thing the path cannot have come from the
+    # servers, so a status that does not say it is a flight read against the wrong air.
+    if ($t -match '(?ms)\[TechDisc\].*?^\s*SimulatedFlightWind\s*=\s*(\w+)') {
+        if ($Matches[1] -eq 'true') {
+            $notes += "TechDisc.SimulatedFlightWind is ON: a disc flying a simulated path is given the game's own wind terms (WindPushForce, and the drag the changed airspeed adds), so a wind moves it off the still-air path the servers returned. The wind's lift and moment halves cannot be applied - the pose is written from the path every frame. tools\mod.cmd play-normal writes it off"
+        }
+    }
     # The tuned flight: the game's own aerodynamics with a fitted tuning on top. Off is normal
     # play, so only the ON case and a tuning file named by hand are worth a line.
     if ($t -match '(?ms)\[TechDisc\].*?^\s*TunedFlight\s*=\s*(\w+)') {
@@ -203,7 +210,7 @@ function Plugin-Config-Notes {
             if ($Matches[1] -eq 'true') { $notes += "Debug.$k is ON (measurement harness: a throw is not the game's own)" }
         }
     }
-    foreach ($k in @('ThrowScriptFile', 'FlightLogFile')) {
+    foreach ($k in @('ThrowScriptFile', 'FlightLogFile', 'WindOverride')) {
         if ($t -match ("(?ms)\[Debug\].*?^\s*" + $k + '\s*=\s*([^\r\n]+)')) {
             $v = $Matches[1].Trim()
             if ($v) { $notes += "Debug.$k is $v - a measurement run is armed, and tools\mod.cmd play-normal clears it" }

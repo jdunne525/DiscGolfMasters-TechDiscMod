@@ -81,7 +81,8 @@ namespace TechDiscModGui
         private TextBox _keyBox;
         private TextBox _logBox;
         private CheckBox _chkShowKey;
-        private CheckBox _chkAutoThrow, _chkHud, _chkInvertNose, _chkSimulatedFlight, _chkTunedFlight;
+        private CheckBox _chkAutoThrow, _chkHud, _chkInvertNose, _chkSimulatedFlight, _chkTunedFlight, _chkSimWind;
+        private TextBox _windBox;
 
         public MainForm()
         {
@@ -528,6 +529,26 @@ namespace TechDiscModGui
                 Margin = new Padding(0, 4, 20, 4),
             };
             _chkTunedFlight.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "TunedFlight", _chkTunedFlight.Checked); };
+            // The wind on a disc flying a simulated path. It is a second box rather than part of
+            // the flight box because it is a thing the path cannot have come from the servers:
+            // the flight request has no wind field, so the only wind such a disc can fly is one
+            // put on it here, from the wind the game's own aerodynamics are handed.
+            _chkSimWind = new CheckBox
+            {
+                AutoSize = true,
+                Text = "Move a simulated-path disc with the wind (TechDisc.SimulatedFlightWind)",
+                Margin = new Padding(0, 4, 20, 4),
+            };
+            _chkSimWind.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "SimulatedFlightWind", _chkSimWind.Checked); };
+            _windBox = new TextBox
+            {
+                AutoSize = false,
+                Width = 220,
+                Height = 24,
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(0, 2, 8, 2),
+            };
+            var btnSaveWind = Button("Save wind", async (_, _) => await SetConfigStringAsync("Debug", "WindOverride", _windBox.Text));
 
             var checks = WrapAt(new FlowLayoutPanel
             {
@@ -542,7 +563,29 @@ namespace TechDiscModGui
             checks.Controls.Add(_chkInvertNose);
             checks.Controls.Add(_chkSimulatedFlight);
             checks.Controls.Add(_chkTunedFlight);
+            checks.Controls.Add(_chkSimWind);
             Span(t, checks);
+
+            // The wind a test run throws: one box, because the point of a wind condition is that
+            // several of them are thrown at the same tee in one session, and the box is the way
+            // to name the one every row of a file flies.
+            var windRow = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                Margin = new Padding(0, 2, 0, 2),
+            };
+            windRow.Controls.Add(new Label
+            {
+                AutoSize = true,
+                Text = "Debug.WindOverride (harness):",
+                Margin = new Padding(0, 4, 8, 4),
+                ForeColor = SystemColors.GrayText,
+            });
+            windRow.Controls.Add(_windBox);
+            windRow.Controls.Add(btnSaveWind);
+            Span(t, windRow);
 
             var note = Note(
                 "The Tech Disc is the throw source: there is no switch for it and no key that presses " +
@@ -568,6 +611,29 @@ namespace TechDiscModGui
                 "transverse drag, its inertia and its turn and fade. Those numbers come from a fitting " +
                 "done offline against the flights saved in this repo, and the box is off by default, " +
                 "which leaves the game's aerodynamics exactly as installed. " +
+                "The wind box is the third thing, and it only means anything with the flight box on: " +
+                "the flight request carries no wind, so the path that comes back is a still-air path and " +
+                "no wind flight can be asked for. What can be done - and what this box does - is put the " +
+                "game's own wind terms on the disc beside the path: its WindPushForce, the downwind push " +
+                "it applies above a metre off the ground, and the drag the changed airspeed adds, which " +
+                "is what makes a headwind shorten a flight and a crosswind drift it. The disc's pose " +
+                "comes from the path every frame, so the game's lift and pitching moment are NOT put " +
+                "back on it: a torque has nothing to turn, and the lift the wind would add is about four " +
+                "tenths of a g at a 5 m/s headwind, which climbs a disc out of its own path. " +
+                "Debug.WindOverride names the wind a run throws, as \"along/across/up\" metres per second " +
+                "against each throw's own aim - a headwind is a negative along number, so -5/0/0 is a " +
+                "5 m/s headwind and 0/5/0 a wind blowing to the thrower's right - steady, no gust, so a " +
+                "repeated row repeats. Empty leaves the hole's own wind, and a harness row's own wind " +
+                "column outranks the box. Both are harness switches: normal play leaves them off and " +
+                "empty. Two more keys in the file set how hard the wind pushes: TechDisc.WindStrength " +
+                "on both terms together (1 is the game's own accelerations) and TechDisc.WindDragFraction " +
+                "on the drag half alone, which is the half that does not transfer well - at Minoka Springs " +
+                "a 5 m/s crosswind moved the game's disc 13.1 m downwind and a disc flying the path 11.7 m, " +
+                "which matches, while a 5 m/s headwind cost the game's throw 14.1 m of carry and cost the " +
+                "same throw on the path 40.8 m, because the wind's extra lift and the pitching moment that " +
+                "settles it are the halves a path cannot take. 0.35 on that key lands the headwind at " +
+                "-14.4 m. analysis\\flight-comparison\\wind-minoka\\README.md is the " +
+                "measurement. " +
                 "These boxes write the plugin's config file; a running game rewrites that file when " +
                 "it exits, so change them while the game is closed.");
             Span(t, note);
@@ -751,6 +817,8 @@ namespace TechDiscModGui
                 _chkInvertNose.Checked = st.InvertNose;
                 _chkSimulatedFlight.Checked = st.SimulatedFlight;
                 _chkTunedFlight.Checked = st.TunedFlight;
+                _chkSimWind.Checked = st.SimulatedFlightWind;
+                _windBox.Text = st.WindOverride ?? "";
 
                 _lKeyState.Text = st.TokenPresent
                     ? $"{st.TokenDescribe} from {st.TokenSource}" +
@@ -910,8 +978,34 @@ namespace TechDiscModGui
         private void Revert(ModState st)
         {
             _suppress = true;
-            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; _chkSimulatedFlight.Checked = st.SimulatedFlight; _chkTunedFlight.Checked = st.TunedFlight; }
+            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; _chkSimulatedFlight.Checked = st.SimulatedFlight; _chkTunedFlight.Checked = st.TunedFlight; _chkSimWind.Checked = st.SimulatedFlightWind; _windBox.Text = st.WindOverride ?? ""; }
             _suppress = false;
+        }
+
+        /// <summary>Write a config key that holds text rather than a switch. Debug.WindOverride is
+        /// the only one this panel writes, and an empty box writes an empty value - which is the
+        /// switch off, the hole's own wind back in every flight.</summary>
+        private async Task SetConfigStringAsync(string section, string key, string value)
+        {
+            if (_suppress || _busy) return;
+            var path = _st?.ConfigPath;
+            if (string.IsNullOrEmpty(path))
+            {
+                Say("no mod folder to write a config to yet - install or rebuild first");
+                Revert(_st);
+                return;
+            }
+            var text = (value ?? "").Trim();
+            var wrote = await Task.Run(() => IniFile.TrySet(path, section, key, text));
+            if (!wrote)
+            {
+                Say($"could not write {key} to {path}");
+                Revert(_st);
+                return;
+            }
+            Say($"{section}.{key} = {(text.Length == 0 ? "(empty - the hole's own wind)" : text)} written to {path}" +
+                (_st.GameRunning ? "  - a running game rewrites its config when it exits, so write it while the game is closed" : "") +
+                ". It takes effect on the next launch.");
         }
 
         private async Task SaveKeyAsync()

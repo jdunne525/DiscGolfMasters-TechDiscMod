@@ -34,6 +34,10 @@
 //
 // Wind is untouched. WindPushForce and AirSpeed run as shipped, so a breeze on the hole still
 // moves a tuned disc; the tuning was fitted with Debug.NoWind so that wind is not baked into it.
+// A disc flown on a simulated path is the other case: its aerodynamics are skipped, and
+// TechDisc.SimulatedFlightWind puts two of the game's own wind terms back by hand - see
+// WindDrift.cs for which two, and for why the lift half of the airspeed term cannot be put back
+// on a path.
 //
 // On this IL2CPP build a patch on a MonoBehaviour's own message is the one kind measured to load
 // and never run, which is why every patch here counts the frames it fired and StartupText says
@@ -103,6 +107,12 @@ namespace TechDiscInput
         /// coefficient patches leave the game's own answer alone, so a capture written by
         /// `Debug.AeroProbeFile` is the disc's curve asset and not the tuning on top of it.</summary>
         internal static bool ProbeSampling;
+
+        /// <summary>Whether the mod itself is reading a coefficient and wants the asset's own
+        /// number. The wind term on a simulated path reads the disc's drag coefficient every
+        /// frame, and a tuning is not weather: what a wind does to a disc is the game's own
+        /// aerodynamics, not the fitted numbers laid on top of them.</summary>
+        internal static bool AssetRead;
 
         /// The curves instance the game last read its coefficients from. A fallback for the probe:
         /// `DiscFlightBehaviour` has no field named `flightCurves`, so the flying disc's curves are
@@ -341,9 +351,14 @@ namespace TechDiscInput
         /// Harmony replaced. GetCl, GetCd and GetCm are the three places the angle is actually
         /// used, and a prefix on each shifts what they are handed - which is the same thing a
         /// curve asset drawn at a shifted angle would be.
+        ///
+        /// A read made while the probe or the wind term is sampling is left as the asset's own:
+        /// those two ask what the disc's curve asset says, and a tuning would answer them with
+        /// something else.
         /// </summary>
         private static void ShiftAngleOfAttack(ref float aoa)
         {
+            if (ProbeSampling || AssetRead) return;
             AeroTuning cur = Current;
             if (cur == null || cur.AoaOffsetDeg == 0.0) return;
             aoa += (float)(cur.AoaOffsetDeg * Math.PI / 180.0);
@@ -359,13 +374,13 @@ namespace TechDiscInput
             internal static void Prefix(DiscFlightCurves __instance, ref float AoA)
             {
                 LastCurves = __instance;
-                if (ProbeSampling) return;
+                if (ProbeSampling || AssetRead) return;
                 ShiftAngleOfAttack(ref AoA);
             }
 
             internal static void Postfix(ref float __result)
             {
-                if (ProbeSampling) return;
+                if (ProbeSampling || AssetRead) return;
                 AeroTuning cur = Current;
                 if (cur == null || cur.LiftScale == 1.0) return;
                 __result *= (float)cur.LiftScale;
@@ -379,13 +394,13 @@ namespace TechDiscInput
             internal static void Prefix(DiscFlightCurves __instance, ref float AoA)
             {
                 LastCurves = __instance;
-                if (ProbeSampling) return;
+                if (ProbeSampling || AssetRead) return;
                 ShiftAngleOfAttack(ref AoA);
             }
 
             internal static void Postfix(ref float __result)
             {
-                if (ProbeSampling) return;
+                if (ProbeSampling || AssetRead) return;
                 AeroTuning cur = Current;
                 if (cur == null || cur.DragScale == 1.0) return;
                 __result *= (float)cur.DragScale;
@@ -399,13 +414,13 @@ namespace TechDiscInput
             internal static void Prefix(DiscFlightCurves __instance, ref float AoA)
             {
                 LastCurves = __instance;
-                if (ProbeSampling) return;
+                if (ProbeSampling || AssetRead) return;
                 ShiftAngleOfAttack(ref AoA);
             }
 
             internal static void Postfix(ref float __result)
             {
-                if (ProbeSampling) return;
+                if (ProbeSampling || AssetRead) return;
                 AeroTuning cur = Current;
                 if (cur == null) return;
                 if (cur.MomentScale == 1.0 && cur.MomentOffset == 0.0) return;

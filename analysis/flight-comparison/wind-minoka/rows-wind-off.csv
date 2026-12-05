@@ -1,0 +1,13 @@
+# The wind option OFF, with a named wind armed - the check that a switch off is off.
+#
+# Same tee, same Explorer release as rows-wind.csv, three sim rows, with
+# TechDisc.SimulatedFlightWind = false and Debug.WindOverride = -5/0/0 armed in the config. A
+# still-air path with a wind named and nothing to apply it with must fly exactly the calm path of
+# rows-wind.csv (88.5 m along, -17.9 m of the aim): the option off asks for nothing and adds
+# nothing, and a run that left the box on and the wind armed would show here as a flight 40 m
+# short. Row 3 names its own wind in the `wind` column, which the option off also ignores.
+#
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind
+1,Wo-s-calm,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,
+2,Wo-s-armed,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,
+3,Wo-s-head10,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,-10/0/0

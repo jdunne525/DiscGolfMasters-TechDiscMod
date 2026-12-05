@@ -15,8 +15,8 @@
 // there, and the record is built with the negation the shipping path applies. So the row and the
 // log line for the throw agree without a second thought about signs.
 //
-//   seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers
-//   1,B-g1,game,55,1100,0,0,8,0,10/5/-1/175
+//   seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind
+//   1,B-g1,game,55,1100,0,0,8,0,10/5/-1/175,-5/0/0
 //
 // `mode` is `game` or `sim`: `sim` asks POST /v2/flights for this row's path and flies the disc
 // along it (TechDisc.SimulatedFlight has to be on for that to mean anything, and the request is
@@ -25,6 +25,16 @@
 // game. `aimOffsetDeg` turns the release direction sideways by that many degrees in the game's
 // own sense - positive to the thrower's RIGHT - which is how a throw that met a tree is moved a
 // few degrees and tried again without touching the aim the mouse holds.
+//
+// `wind` is the last column and optional: "along/across/up" in metres per second, read against
+// this row's own aim, which is how one session throws calm, head, tail and crosswind at one tee
+// (Debug.WindOverride says the same thing for every row of a file; a row's own column outranks
+// it). A headwind is a NEGATIVE along number, because the column is the air's velocity and a
+// headwind is air moving at the thrower. The wind is steady for the length of the throw - no
+// gust, no perlin swing - so a repeat of the row repeats. A `game` row throws it through the
+// game's own aerodynamics, which is the reference; a `sim` row throws it through the wind term
+// TechDisc.SimulatedFlightWind puts on the path, which is the thing being compared. Row 1 above
+// is a 5 m/s headwind.
 //
 // Nothing here is a gameplay feature: `Debug.ThrowScriptFile` empty means no file is read, no
 // row is armed, no aim is turned, and a throw is the game's own swing or the Tech Disc throw the
@@ -66,11 +76,15 @@ namespace TechDiscInput
             public string Mode;
             public double Mph, Rpm, Hyzer, Nose, Launch, Offset;
             public string Numbers;
+            /// <summary>The row's own wind, "along/across/up" m/s against this row's aim, or empty
+            /// for the session's Debug.WindOverride or the hole's own wind.</summary>
+            public string Wind;
 
             public string Describe() =>
                 $"[{Seq}] {Id} {Mode}: {Mph.ToString("0.0", CultureInfo.InvariantCulture)} mph, " +
                 $"{Rpm.ToString("0", CultureInfo.InvariantCulture)} rpm, hyzer {Hyzer:0.#}, nose {Nose:0.#}, " +
                 $"launch {Launch:0.#}, aim {(Offset >= 0 ? "+" : "")}{Offset:0.#} deg right, disc {Numbers}" +
+                (string.IsNullOrWhiteSpace(Wind) ? "" : $", wind {Wind} along/across/up") +
                 $" (nose as the game signs it: positive is nose down)";
         }
 
@@ -102,6 +116,12 @@ namespace TechDiscInput
             RowId = row.Id;
             Mode = row.Mode;
             AimOffsetDeg = (float)row.Offset;
+            // The row's wind, armed before the release so the throw's own wind reading carries it.
+            // A wind that does not read is said rather than dropped: the row would otherwise fly
+            // the hole's own breeze and be read as the wind its column named.
+            if (!WindHarness.SetRowOverride(row.Wind) && !string.IsNullOrWhiteSpace(row.Wind))
+                TechDiscInputPlugin.Log.LogWarning($"measurement script row {row.Id}: wind {row.Wind} is not " +
+                                                   "\"along/across/up\" numbers, so this throw flies the hole's own wind");
 
             var record = ThrowRecord.FromJson(BuildJson(row));
             if (record == null)
@@ -184,6 +204,7 @@ namespace TechDiscInput
                         Launch = Num(f[7]),
                         Offset = Num(f[8]),
                         Numbers = f.Length > 9 && !string.IsNullOrWhiteSpace(f[9]) ? f[9].Trim() : DefaultNumbers,
+                        Wind = f.Length > 10 && !string.IsNullOrWhiteSpace(f[10]) ? f[10].Trim() : "",
                     };
                     if (double.IsNaN(r.Mph)) r.Mph = 55;
                     if (double.IsNaN(r.Rpm)) r.Rpm = r.Mph * 20.32;
@@ -259,7 +280,8 @@ namespace TechDiscInput
             Enabled
                 ? $"measurement script ON: rows come from {FilePath}; the next throw takes row {_armed + 1}, " +
                   "and each row's numbers are armed the way a Tech Disc throw's are. " +
-                  "Rows: seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers"
+                  "Rows: seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers[,wind] " +
+                  "- wind is along/across/up m/s against that row's aim, a headwind negative along"
                 : "measurement script off: no file of throws is read, and a throw is the game's swing or a Tech Disc throw's";
 
         /// The yaw a row asked for, applied to the release direction. Positive is the thrower's

@@ -39,6 +39,21 @@ the row still says what the hole's wind would have been (`wind_course`, e.g.
 `wind_samples_asked == wind_samples_calm`, which is the difference between "the patch was
 installed" and "this flight was actually flown in still air".
 
+`Debug.WindOverride` is the same two prefixes answering a wind a run *names* instead of calm -
+`"along/across/up"` metres per second against each throw's own aim, a headwind a negative along
+number, steady for the length of the throw with the gust factor zeroed so a repeated row repeats.
+A harness row can name its own in the optional `wind` column, which outranks the config key, and
+`Debug.NoWind` outranks both. That is what makes a wind condition testable at one tee: the game's
+own aerodynamics are handed the named vector every step, so a `game` row is the reference for what
+a wind does, and a `sim` row with `TechDisc.SimulatedFlightWind` on is the thing being compared -
+the wind term put on the path's velocity. `wind-minoka/README.md` is that measurement, on the open
+fairway of Minoka Springs YELLOW 1: the downwind push moves a path's disc about where it moves a
+disc of the game's own, and the drag the changed airspeed adds overshoots the game's carry by
+about three times because the wind's lift half and the moment that settles it cannot be applied to
+a pose the path overwrites every frame. Rows of these runs say which wind they flew
+(`wind_override`, in words) and what the term did (`wind_bias_along`, `wind_bias_right`,
+`wind_bias_up`, `wind_bias_samples`), and a `game` row leaves the four bias columns empty.
+
 ## The conditions
 
 One baseline, then one release number changed per condition, three throws each, every row at the

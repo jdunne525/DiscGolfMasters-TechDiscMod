@@ -1,0 +1,18 @@
+# Wind on Minoka Springs YELLOW 1 - the drag half turned down (TechDisc.WindDragFraction = 0.35).
+#
+# The same four sim throws of rows-wind.csv, same release, same named winds, flown on the same
+# path, with one number changed in the config: the fraction of the wind's drag term the disc is
+# given. rows-wind.csv measured that the whole drag term takes off far more carry than the game's
+# disc loses - a 5 m/s headwind cost the game's throw 14.4 m and cost a disc flying the path 40 m -
+# because the game's disc pitches up on the extra lift, climbs and stays airborne longer, and a
+# disc whose pose is written from a path every frame has none of that response. These rows say
+# where a damped drag lands against the game rows of rows-wind.csv. The push term is untouched,
+# since the crosswind of rows-wind.csv already matched the game at its whole value.
+#
+# `game` rows are not thrown here: the game side needs no damping, and its numbers are already in
+# ../data/wind-minoka.csv from the same session's tee.
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind
+1,Wd-s-calm,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+2,Wd-s-head5,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,-5/0/0
+3,Wd-s-cross5,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,0/5/0
+4,Wd-s-head10,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,-10/0/0

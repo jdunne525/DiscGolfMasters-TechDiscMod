@@ -176,6 +176,7 @@ namespace TechDiscInput
         // throws taken from a file of rows. Three harness keys, all off by default, so a normal
         // session reads no file, records no rows and flies in the hole's own wind.
         internal static ConfigEntry<bool> _noWind;
+        internal static ConfigEntry<string> _windOverride;
         internal static ConfigEntry<bool> _recordFlight;
         internal static ConfigEntry<string> _flightLogFile;
         internal static ConfigEntry<string> _sessionTag;
@@ -207,6 +208,9 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> _techSimulatedFlight;
         internal static ConfigEntry<float> _techFlightDropM;
         internal static ConfigEntry<float> _techFlightWaitSec;
+        internal static ConfigEntry<bool> _techSimWind;
+        internal static ConfigEntry<float> _techWindStrength;
+        internal static ConfigEntry<float> _techWindDragFraction;
         // The tuned flight: the game's own aerodynamics with the numbers src\TechDiscPhysics
         // fitted, read from tuned-flight.cfg. TunedFlight.cs holds the patches; the switch is
         // off by default and off changes nothing about how a disc flies.
@@ -285,6 +289,8 @@ namespace TechDiscInput
             // off or the aim was turned for a measurement run that nobody remembered.
             _noWind = Config.Bind("Debug", "NoWind", false,
                 "Harness only, and off by default: WeatherManager.GetWindAtPos answers Vector3.zero, so the game's aerodynamics fly the disc in still air. plans\\game-physics-vs-techdisc.md's R4 - a wind scales lift, drag and pitching moment together and swings 53 degrees with the gust - is why repeated throws at one tee do not repeat, and why a flight cannot be compared with a simulation that has no wind in it. Nothing else about the hole changes: its CourseCondition, its HUD label and its particles stay as they are, and the log says what the hole's wind would have been. tools\\mod.cmd play-normal writes it off.");
+            _windOverride = Config.Bind("Debug", "WindOverride", "",
+                "Harness only, and empty by default: WeatherManager.GetWindAtPos answers a wind the run names instead of the hole's, steady for the length of a throw - no gust, no perlin swing, so a repeated row repeats. Written as \"along/across/up\" in metres per second, read against each throw's own release direction: along is the air moving toward the target, so a HEADwind is a NEGATIVE along number (-5/0/0), a tailwind is 5/0/0 and a wind blowing to the thrower's right is 0/5/0. It is the in-game reference for a wind condition: the game's own aerodynamics are handed that vector every step, and TechDisc.SimulatedFlightWind applies the same vector to a simulated path, so one file of rows throws calm, head, tail and crosswind at one tee and both sides of the comparison mean the same weather. A harness row's own `wind` column outranks it. It is ignored while Debug.NoWind is on, because NoWind is the switch that makes a repeat repeatable. The hole's CourseCondition, HUD label and particles are untouched, and the log says both. tools\\mod.cmd play-normal writes it empty.");
             _recordFlight = Config.Bind("Debug", "RecordFlight", false,
                 "Harness only: record each throw to a CSV row - where it left from and along which aim, its apex above the release and above the ground, its first touch of the ground (when, how far along, how far to one side, how fast), the roll from that touch to the final lie, and what it hit. The game's own distance line is a 3-D line to the final lie with the roll inside it, which is not the quantity a simulated path ends at, so the comparison needs the touch and the roll apart. Off draws nothing and writes nothing.");
             _flightLogFile = Config.Bind("Debug", "FlightLogFile", "",
@@ -292,7 +298,7 @@ namespace TechDiscInput
             _sessionTag = Config.Bind("Debug", "SessionTag", "",
                 "A short name written into every telemetry row, so runs of throws from several sessions land in one file and stay told apart - for example game-physics or simulated-path.");
             _throwScriptFile = Config.Bind("Debug", "ThrowScriptFile", "",
-                "Harness only: a CSV file of throws, taken one per throw in order, instead of the Launch.* config values (which BepInEx reads once, at startup, so a sweep of them would be a restart per throw). Rows are: seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers - mode `sim` flies the disc on a POST /v2/flights path for that row, mode `game` writes the row onto the disc and leaves the flight to the game; noseDeg is in the game's sign (positive nose down) and aimOffsetDeg turns the release direction that many degrees to the thrower's right. The file is re-read on every throw, so a row appended during a run is the next throw's. Empty = off, and then a throw is the game's swing or a Tech Disc throw's.");
+                "Harness only: a CSV file of throws, taken one per throw in order, instead of the Launch.* config values (which BepInEx reads once, at startup, so a sweep of them would be a restart per throw). Rows are: seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers[,wind] - mode `sim` flies the disc on a POST /v2/flights path for that row, mode `game` writes the row onto the disc and leaves the flight to the game; noseDeg is in the game's sign (positive nose down) and aimOffsetDeg turns the release direction that many degrees to the thrower's right. `wind` is the optional eleventh column: \"along/across/up\" m/s against that row's own aim, so a headwind is a negative along number and one file throws calm, head, tail and crosswind at one tee; it outranks Debug.WindOverride for that throw. The file is re-read on every throw, so a row appended during a run is the next throw's. Empty = off, and then a throw is the game's swing or a Tech Disc throw's.");
             _scriptNumbers = Config.Bind("Debug", "ScriptFlightNumbers", "10/5/-1/175",
                 "The disc the script's rows fly when a row names none, as speed/glide/turn/weight - the four numbers the flight endpoint takes, weight in grams. Only read while Debug.ThrowScriptFile names a file.");
             _restartAfterThrowSec = Config.Bind("Debug", "RestartHoleAfterThrowSec", 0f,
@@ -348,6 +354,7 @@ namespace TechDiscInput
             LeftyHarness.Probe = _leftyProbe;
             LeftyHarness.Mode = _leftyMode;
             WindHarness.Off = _noWind != null && _noWind.Value;
+            WindHarness.SetOverride(_windOverride == null ? "" : _windOverride.Value);
             ThrowScript.FilePath = _throwScriptFile == null ? "" : (_throwScriptFile.Value ?? "");
             ThrowScript.DefaultNumbers = _scriptNumbers == null ? "10/5/-1/175" : (_scriptNumbers.Value ?? "10/5/-1/175");
             HoleHarness.RestartAfterSec = _restartAfterThrowSec == null ? 0f : _restartAfterThrowSec.Value;
@@ -393,6 +400,16 @@ namespace TechDiscInput
                 "How far below the release the simulator's flat ground plane is asked for, in metres, before the hole's own drop from the player to the basket is added. The plane is not where the disc lands - the disc is handed back to the game at the real ground - so it only has to be deep enough that the path does not stop in the air. The simulator's own range is 0.5 to 1000 m.");
             _techFlightWaitSec = Config.Bind("TechDisc", "FlightWaitSec", 4f,
                 "How long a Tech Disc throw's release may wait for its flight path to arrive, in seconds, before the game is told to release anyway. Only read while TechDisc.SimulatedFlight is on; with it off a throw releases as fast as it does today.");
+            // The wind, on a disc flying a path. The request the path comes back from has no wind
+            // field, so the path is a still-air path and no wind flight can be asked for; what can
+            // be done is the game's own two wind terms that need no aerodynamics to compute, put
+            // on the disc beside the path. WindDrift.cs states which two, and which two cannot be.
+            _techSimWind = Config.Bind("TechDisc", "SimulatedFlightWind", false,
+                "Off by default: a disc flying a TechDisc.SimulatedFlight path flies the still-air path the servers returned, whatever the hole's wind is, because the flight request carries no wind field and a still-air path cannot be turned into a wind flight after it is computed. On, the wind moves the disc: every frame it samples the wind the game's own aerodynamics would be handed (WeatherManager.GetWindAtPos at the disc, so Debug.NoWind and Debug.WindOverride are both in it) and applies two of the shipped step's wind terms to its velocity - WindPushForce, the downwind push the game applies above 1 m off the ground, and the drag the changed airspeed adds, which is what makes a headwind shorten a flight and a tailwind carry it. The path is otherwise flown exactly as it came back. The lift and pitching-moment halves of the wind's airspeed term are NOT applied and cannot be: the disc's pose is written from the path every frame, so a torque has nothing to turn, and a lift delta pushed on top of a path that already balances gravity climbs the disc out of it (WindDrift.cs does that arithmetic: a 5 m/s headwind on a 26 m/s disc is about 0.4 g upward). It needs TechDisc.SimulatedFlight to be on to mean anything, and it is a harness switch - normal play leaves it off. Wind conditions for a test run come from Debug.WindOverride or a harness row's `wind` column.");
+            _techWindDragFraction = Config.Bind("TechDisc", "WindDragFraction", 1f,
+                "How much of the wind's drag term a simulated-path disc is given, on its own, 0 to 1, only read while TechDisc.SimulatedFlightWind is on. The wind's two terms do not transfer equally, so they are separate: the downwind push drifts a disc flying a path about where the game drifts a disc of its own (at Minoka Springs, a 5 m/s crosswind moved the game's disc 13.1 m downwind and the path's disc 11.7 m), while the drag the changed airspeed adds takes off far more carry than the game's disc loses - a 5 m/s headwind cost the game's throw 14.1 m of carry and cost the same throw on a path 40.8 m with this at 1. The gap is the lift the wind also adds and the pitching moment that settles it: the game's disc pitches up, climbs and stays airborne longer - its apex went 4.3 m to 7.3 m to 9.8 m and its duration 8.4 s to 9.9 s to 11.9 s from calm to 5 to 10 m/s - and a disc whose pose is written from a path every frame has no part of that response, so it only slows. 1 is the shipped step's own drag; 0.35 is where this tee says a headwind lands, at -14.4 m of carry for a 5 m/s headwind against the game's -14.1 m, and -35.6 m for a 10 m/s one against the game's -40.5 m. A tailwind over-carries at either setting, for the same reason in reverse, and no one fraction fits both directions. analysis\\flight-comparison\\wind-minoka\\README.md is the measurement. It changes nothing about the push term.");
+            _techWindStrength = Config.Bind("TechDisc", "WindStrength", 1f,
+                "How much of the game's own wind terms a simulated-path disc is given, 0 to 2, only read while TechDisc.SimulatedFlightWind is on. 1 is the shipped step's own accelerations - the same WindPushForce and the same drag delta the game would have applied to a disc it was flying itself. Below 1 the wind moves the disc less than it moves a disc of the game's own; above 1 more. The bias the wind accumulates is held inside 15 m/s, because a disc 30 m/s off its path is not flying it any more, and a run that reaches that cap is said in the log.");
             // The other answer to the same gap between the game's flights and TechDisc's: not
             // flying a path the server computed, but moving the game's own aerodynamics to where
             // the server's flights are. The numbers are fitted offline by src\TechDiscPhysics from
@@ -422,6 +439,9 @@ namespace TechDiscInput
             SimulatedFlight.FlightOption = _techSimulatedFlight;
             SimulatedFlight.FlightDropOption = _techFlightDropM;
             SimulatedFlight.FlightWaitOption = _techFlightWaitSec;
+            SimulatedFlight.WindOption = _techSimWind;
+            SimulatedFlight.WindStrengthOption = _techWindStrength;
+            SimulatedFlight.WindDragFractionOption = _techWindDragFraction;
             TunedFlight.Enabled = _tunedFlight;
             TunedFlight.CfgFile = _tunedFlightFile;
             TunedFlight.Load();
@@ -595,7 +615,8 @@ namespace TechDiscInput
             // look wrong is the wind the simulation does not have.
             Log.LogInfo("FLIGHT PHYSICS: " + (_techSimulatedFlight != null && _techSimulatedFlight.Value
                 ? "TECHDISC SIMULATION - a Tech Disc throw's disc flies the path POST /v2/flights returned for it, " +
-                  "in still air (that request carries no wind field, so the hole's breeze is not in the flight), " +
+                  "on a path computed in still air (that request carries no wind field, so the hole's breeze is not " +
+                  "in the path the servers returned; PATH WIND below says whether a wind term is put on it), " +
                   "on a flat plane rather than this hole's terrain; the game keeps the throw, the grounding, the lie " +
                   "and the scoring, and the disc is handed back at the first touch of the real ground or when the " +
                   "path runs out (TechDisc.SimulatedFlight)"
@@ -605,6 +626,10 @@ namespace TechDiscInput
             // flies differently from every other run of this mod is the wrong conclusion if a
             // fitted tuning was loaded and nobody said it was.
             Log.LogInfo("FLIGHT TUNING: " + TunedFlight.StartupText());
+            // Whether a disc flying a simulated path is given a wind. It is the one thing the
+            // path cannot have come from the servers, so a flight that lands short of the same
+            // throw's other run is the wrong conclusion if a wind term was armed and unsaid.
+            Log.LogInfo("PATH WIND: " + SimulatedFlight.WindStartupText());
             // The three harness switches, said at startup: a flight that reads different from
             // another run's is the wrong conclusion if the wind was off, a file of rows was
             // driving the throws, or the aim was turned off a tree.
@@ -741,9 +766,11 @@ namespace TechDiscInput
                 // because a drift line measures the flight against the aim line from the start
                 // and so cannot see a start that moved.
                 // What the hole's own wind is, and the count of samples the harness answered
-                // calm, reset for this throw: a flight is compared against the air it flew
-                // through, and the TechDisc simulation has none in it at all.
-                WindHarness.BeginThrow();
+                // calm or with a named wind, reset for this throw: a flight is compared against
+                // the air it flew through, and the TechDisc simulation's path has none in it at
+                // all. The release direction goes in because a named wind is written against it:
+                // -5/0/0 is a 5 m/s headwind for this throw whichever way it was aimed.
+                WindHarness.BeginThrow(t.direction);
                 var sp = t.startPosition;
                 var step = SideStep.ReleaseText();
                 var steer = AimKeys.ReleaseText();
@@ -790,6 +817,10 @@ namespace TechDiscInput
                     // Close the row for this throw: first touch and roll beside the game's own
                     // distance, and the flags that say whether it hit something.
                     FlightRecorder.NoteComplete(__instance, endPosition, isInsideBasket);
+                    // The named wind, if this throw flew one, stops being answered here - after
+                    // the row was written, so the row carries it. Between throws the wind zone,
+                    // the audio and the HUD get the hole's own reading back.
+                    WindHarness.EndThrow();
                 }
                 catch (Exception e)
                 {

@@ -83,7 +83,9 @@ namespace TechDiscInput
             "rb_mass_kg",
             "mph", "rpm", "hyzer_deg", "nose_deg", "oat_torque", "elev_deg", "aim_azimuth_deg", "aim_offset_deg",
             "start_x", "start_y", "start_z",
-            "wind_off", "wind_course", "wind_samples_asked", "wind_samples_calm",
+            "wind_off", "wind_course", "wind_override", "wind_samples_asked", "wind_samples_calm",
+            "wind_samples_named", "wind_strength", "wind_drag_fraction",
+            "wind_bias_along", "wind_bias_right", "wind_bias_up", "wind_bias_samples",
             "apex_y", "apex_above_release", "apex_above_ground", "apex_time",
             "release_ms", "min_ms", "samples",
             "touch_time", "touch_x", "touch_y", "touch_z", "touch_carry", "touch_right",
@@ -120,6 +122,10 @@ namespace TechDiscInput
         private float _touchAboveRelease;
 
         private string _rowId = "", _mode = "", _flightNote = "";
+        /// <summary>The wind the harness was answering when this throw left, in the thrower's
+        /// words, or empty when the hole's own wind ran. Taken at the launch line, because the
+        /// harness clears it when the throw completes.</summary>
+        private string _windAnswer = "";
         private string _course = "", _hole = "", _pin = "";
         private float _aimOffset;
         /// How many foliage contacts still count as a clean flight. Debug.MaxFoliageHits.
@@ -170,6 +176,10 @@ namespace TechDiscInput
             r._foliageHits = 0;
             r._hardStops = 0;
             r._hitLayers.Clear();
+            // The wind this throw is being answered with, taken now: by the landing the harness
+            // has cleared it, and a row that says nothing about the wind is a row that cannot be
+            // read next to the row of the same throw in the other wind.
+            r._windAnswer = WindHarness.AnswerText;
             HoleHarness.NoteThrowStarted();
             r._rowId = ThrowScript.RowId ?? "";
             r._mode = ThrowScript.Mode ?? "";
@@ -344,8 +354,23 @@ namespace TechDiscInput
             Add(sb, _start.x); Add(sb, _start.y); Add(sb, _start.z);
             Add(sb, windOff);
             Add(sb, WindHarness.CourseWind);
+            Add(sb, _windAnswer);
             Add(sb, WindHarness.Asked);
             Add(sb, WindHarness.Answered);
+            Add(sb, WindHarness.Overridden);
+            // What the wind term did to a disc flying a path - the wind's own block, because a
+            // column is read by name and a row's values must land where its header says. Only a
+            // `sim` row is asked: the path metrics are the last path the harness flew, so a
+            // `game` row reading them would report a bias from the throw before it. A row whose
+            // wind_strength is 0 had no wind term at all, which is what makes an off run provably
+            // the still-air path, and a `game` row's wind is the game's aerodynamics, which show
+            // in the flight itself rather than in a bias.
+            Add(sb, simRow && haveSim ? sim.WindStrength : "");
+            Add(sb, simRow && haveSim ? sim.WindDragFraction : "");
+            Add(sb, simRow && haveSim ? sim.WindBiasAlongMps : "");
+            Add(sb, simRow && haveSim ? sim.WindBiasRightMps : "");
+            Add(sb, simRow && haveSim ? sim.WindBiasUpMps : "");
+            Add(sb, simRow && haveSim ? sim.WindSamples : "");
             Add(sb, _apexY);
             Add(sb, _apexY - _releaseY);
             Add(sb, _apexAboveGround);
@@ -415,8 +440,9 @@ namespace TechDiscInput
                     : "first touch not seen") +
                 $"; final lie {carryEnd:0.0} m along, {Math.Abs(rightEnd):0.0} m {(rightEnd >= 0 ? "right" : "left")}, " +
                 $"roll {roll:0.0} m, game distance {t.distance:0.0} m ({t.distance * 3.28084:0.0} ft) in {t.GetThrowDuration():0.0}s; " +
-                $"wind: {(WindHarness.Off ? "off" : "on")}, {WindHarness.Asked} samples taken by the flight, " +
-                $"{WindHarness.Answered} answered calm; " +
+                $"wind: {(WindHarness.Off ? "off (calm)" : WindHarness.AnswerText.Length > 0 ? "named: " + WindHarness.AnswerText : "the hole's own")}, " +
+                $"{WindHarness.Asked} samples taken by the flight, {WindHarness.Answered} answered calm, " +
+                $"{WindHarness.Overridden} answered with the named wind; " +
                 $"flags: hit[{(layers.Length == 0 ? "none" : layers)}] foliage={_foliageHits} chains={hitChains} " +
                 $"penalized={t.wasPenalized} hard drops={_hardStops}; " +
                 (clean ? "CLEAN" : "DISCARDED: " + reason) +

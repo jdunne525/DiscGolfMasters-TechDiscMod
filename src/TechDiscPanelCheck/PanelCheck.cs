@@ -105,6 +105,7 @@ namespace TechDiscPanelCheck
             TheFlightRequestBody();
             TheFlightPathReadsBack();
             TheFlightFrameAndTheSpin();
+            TheWindTerms();
 
             // --print: the block a complete throw produces, for reading against a
             // screenshot of the panel without running the game.
@@ -1457,6 +1458,142 @@ namespace TechDiscPanelCheck
                   Near(Math.Abs(ox2), 0) && Near(Math.Abs(oy2), 0) && Near(Math.Abs(oz2), 1, 1e-6) &&
                   Near(odeg, -160, 1e-6));
         }
+
+        // ---- the wind on a simulated path (TechDisc.SimulatedFlightWind) ------------------
+        //
+        // The reference for every number here is the shipped step in
+        // _sandbox\decomp2\all\Dgm\DiscFlightBehaviour.cs, and what the section is for is the
+        // choice the option rests on: of the three things the game's wind does to a disc - push
+        // it, change its airspeed, and turn it about the wind's right axis - the first two are
+        // velocities a path can carry and the third is a torque on a pose the path overwrites
+        // every frame. So the check asks that the two that are applied do what the shipped step
+        // does with them, and that the ones that are not applied are absent rather than quietly
+        // present.
+        private static void TheWindTerms()
+        {
+            // The wind a run names: three numbers against the throw's own aim, because that is
+            // how a headwind, a tailwind and a crosswind are written for a test level whose aim
+            // the harness turns.
+            Check("a named wind parses to along/across/up",
+                  WindDrift.TryParse("-5/0/0", out var head) && Near(head.X, -5) && Near(head.Y, 0) && Near(head.Z, 0));
+            Check("a comma is the same separator as a slash",
+                  WindDrift.TryParse("-5,0,0", out var comma) && Near(comma.X, -5));
+            Check("a missing up number is no up, not a parse that failed",
+                  WindDrift.TryParse("0/4", out var two) && Near(two.X, 0) && Near(two.Y, 4) && Near(two.Z, 0));
+            Check("a wind of nothing is not a wind the harness answers",
+                  !WindDrift.TryParse("", out _) && !WindDrift.TryParse("   ", out _));
+            Check("a wind that is not numbers is said rather than read as calm",
+                  !WindDrift.TryParse("breeze", out _));
+            Check("and four numbers is a typo, not a fourth axis",
+                  !WindDrift.TryParse("1/2/3/4", out _));
+
+            // The aim-relative wind turned into the game's world axes. +across is the thrower's
+            // right, which is Cross(up, aim) - the same right FlightRecorder's lateral columns
+            // and the game's own drift line read.
+            var north = new D3(0, 0, 1);
+            Check("a headwind is air moving at the thrower, so -along is the way it blows",
+                  WindDrift.TryParse("-5/0/0", out var h2) &&
+                  World(WindDrift.ToWorld(h2, north).World, 0, 0, -5));
+            Check("a wind blowing to the thrower's right lands on the game's +X",
+                  WindDrift.TryParse("0/5/0", out var r2) &&
+                  World(WindDrift.ToWorld(r2, north).World, 5, 0, 0));
+            Check("an up wind is the world's up whatever the aim is",
+                  WindDrift.TryParse("0/0/2", out var u2) &&
+                  World(WindDrift.ToWorld(u2, new D3(1, 0, 0)).World, 0, 2, 0));
+            var east = new D3(1, 0, 0);
+            Check("turned to face east, the same across component is that thrower's right again",
+                  WindDrift.TryParse("0/5/0", out var r3) &&
+                  World(WindDrift.ToWorld(r3, east).World, 0, 0, -5));
+            var tilted = new D3(0.5, 0.5, 0.7071);
+            Check("a headwind against a tilted aim is still horizontal, because the aim's up is the world's up",
+                  WindDrift.TryParse("-6/0/0", out var h3) &&
+                  Near(WindDrift.ToWorld(h3, tilted).World.Y, 0, 1e-6) &&
+                  Near(WindDrift.ToWorld(h3, tilted).World.Length, 6.0, 1e-6));
+            Check("and read back from the world it is the same wind the row named",
+                  WindDrift.TryParse("-4/3/1", out var rt) &&
+                  Back(WindDrift.FromWorld(WindDrift.ToWorld(rt, tilted).World, tilted), rt));
+
+            Check("a wind is said in the thrower's words, which is what a row says",
+                  WindDrift.Describe(new D3(-5, 0, 0)) == "5.0 m/s head" &&
+                  WindDrift.Describe(new D3(0, 5, 0)) == "5.0 m/s right" &&
+                  WindDrift.Describe(new D3(0, 0, 0)) == "calm");
+
+            // WindPushForce, the game's own push. Its cross-wind factor is |sin| of the angle
+            // between the line of flight and the wind, so a wind straight down the line of
+            // flight is not crosswise at all and the shipped step pushes nothing with it - which
+            // is why a headwind needs the airspeed term below to do anything at all.
+            var flying = new D3(0, 0, 26);
+            var flatDisc = new D3(0, 1, 0);
+            Check("a wind straight down the line of flight pushes nothing, as the shipped step's does",
+                  !WindDrift.PushAccel(new D3(0, 0, -5), flying, flatDisc, 5.0, 0.175, out _));
+            Check("and a wind across it pushes along the wind, at 0.01 of it over a flat disc",
+                  WindDrift.PushAccel(new D3(10, 0, 0), flying, flatDisc, 5.0, 0.175, out var pushed) &&
+                  Near(pushed.X, 0.01 * 10 / 0.175, 1e-6) && Near(pushed.Y, 0) && Near(pushed.Z, 0));
+            Check("a disc lying on its face to the wind catches more of it than one edge-on",
+                  WindDrift.PushAccel(new D3(10, 0, 0), flying, new D3(1, 0, 0), 5.0, 0.175, out var face) &&
+                  face.X > pushed.X * 5);
+            Check("below a metre off the ground the shipped step pushes nothing, and this gates it the same",
+                  !WindDrift.PushAccel(new D3(10, 0, 0), flying, flatDisc, 0.9, 0.175, out _));
+            Check("a wind of zero pushes nothing",
+                  !WindDrift.PushAccel(new D3(0, 0, 0), flying, flatDisc, 5.0, 0.175, out _));
+
+            // The drag the wind's airspeed adds: the shipped DragForce at the wind's airspeed
+            // minus the same force in calm air, which is all the wind accounts for in the drag.
+            double area = WindDrift.DiscArea(0.21);
+            Check("the area is the shipped step's own, from the mold's diameter",
+                  Near(area, Math.PI * Math.Pow(0.5 * 0.21, 2.0), 1e-9));
+            Check("a headwind makes the air move faster past the disc, so it takes speed off",
+                  WindDrift.DragDeltaAccel(new D3(0, 0, -5), flying, 0.053, area, 0.175, out var slow) &&
+                  slow.Dot(flying) < 0 && Near(slow.Length,
+                      WindDrift.AirConstant * (31 * 31 - 26 * 26) * area * 0.053 / 0.175, 1e-6));
+            Check("a tailwind moves with it, so it gives speed back",
+                  WindDrift.DragDeltaAccel(new D3(0, 0, 5), flying, 0.053, area, 0.175, out var fast) &&
+                  fast.Dot(flying) > 0);
+            Check("a wind along the line of flight is worth a metre per second squared or so, not a g",
+                  slow.Length > 0.5 && slow.Length < 4.0);
+            Check("a wind straight across does not change the airspeed, so it changes no drag",
+                  !WindDrift.DragDeltaAccel(new D3(5, 0, 0), flying, 0.053, area, 0.175, out _));
+
+            // The bias is what the terms accumulate, and it is flown: a disc 30 m/s off its path
+            // is not on its path, so the cap is part of the option rather than a detail.
+            var bias = new D3(0, 0, 0);
+            bias = WindDrift.Integrate(bias, new D3(0, 0, -2), 1.0, 15.0);
+            Check("a second of a 2 m/s^2 headwind drag takes 2 m/s off the path's velocity",
+                  Near(bias.Z, -2) && Near(bias.X, 0));
+            var big = new D3(0, 0, 0);
+            for (int i = 0; i < 200; i++) big = WindDrift.Integrate(big, new D3(0, 0, -5), 0.05, 15.0);
+            Check("and the bias is held inside its cap however long a gust blows",
+                  Near(big.Length, 15.0, 1e-6));
+            Check("a term of any size is clamped before it is integrated",
+                  WindDrift.PushAccel(new D3(1000, 0, 0), flying, new D3(1, 0, 0), 5.0, 0.05, out var huge) &&
+                  Near(huge.Length, WindDrift.MaxAccelMps2, 1e-6));
+            Check("no time, no change", WindDrift.Integrate(bias, new D3(10, 0, 0), 0.0, 15.0).Length == bias.Length);
+
+            // What the option does NOT apply, checked rather than asserted in a comment: the lift
+            // and moment halves of the airspeed term live in the game's torque and attitude code,
+            // which a disc whose pose is written from a path every frame has no part of.
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static |
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance;
+            Check("no lift term is offered, because a lift delta on a still-air path climbs out of it",
+                  typeof(WindDrift).GetMethod("LiftDeltaAccel", flags) == null &&
+                  typeof(WindDrift).GetMethod("MomentAccel", flags) == null);
+            // The number that says why: FairwayDriver's captured Cl at a level angle of attack is
+            // 0.112 (analysis\tuned-physics\curve-capture.csv), lift is what holds the disc up,
+            // and this is what a 5 m/s headwind would add on top of a path that already balances
+            // gravity - most of a g, for the whole flight.
+            double liftDelta = WindDrift.AirConstant * (31 * 31 - 26 * 26) * area * 0.112 / 0.175;
+            Check("and the lift that term would add is about four tenths of a g, which is the reason",
+                  liftDelta > 3.0 && liftDelta < 4.5 && liftDelta / 9.81 > 0.35 && liftDelta / 9.81 < 0.45);
+        }
+
+        /// <summary>A world-space wind, read against what the shipped step's axes would put it
+        /// at - the check's own tolerance, because these are doubles built from a normalized
+        /// aim.</summary>
+        private static bool World(D3 w, double x, double y, double z) =>
+            Near(w.X, x, 1e-6) && Near(w.Y, y, 1e-6) && Near(w.Z, z, 1e-6);
+
+        private static bool Back(D3 a, D3 b) =>
+            Near(a.X, b.X, 1e-6) && Near(a.Y, b.Y, 1e-6) && Near(a.Z, b.Z, 1e-6);
 
         private static bool HasNumber(Dictionary<string, object> o, string key, double want) =>
             MiniJson.TryDouble(o, key, out var v) && Near(v, want, 1e-6);

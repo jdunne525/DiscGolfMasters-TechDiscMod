@@ -1,0 +1,33 @@
+# Wind on Minoka Springs YELLOW 1 - the same release, six winds, both physics engines.
+#
+# One release line, repeated: the Explorer baseline of ../explorer-minoka (55 mph, 1118 rpm,
+# hyzer 0, nose 0, launch 8 deg, aim +136 deg to the thrower's right, disc 7/5/0/175), thrown at
+# Minoka Springs hole 1 where the fairway is open. Only the wind changes, and the `wind` column
+# names it: "along/across/up" in metres per second against that row's own aim, so a headwind is a
+# NEGATIVE along number. A named wind is steady for the length of the throw - no gust, no perlin
+# swing - which is what lets a calm, a head, a tail and a crosswind be told apart at all.
+#
+# `mode` is which engine flies it. `game` rows go through the game's own aerodynamics with the
+# wind handed to them by Debug.WindOverride's patch on WeatherManager.GetWindAtPos - the
+# reference implementation, since that is the step whose wind behaviour the option copies. `sim`
+# rows fly the path POST /v2/flights returned for the row, which the servers computed in still
+# air, with TechDisc.SimulatedFlightWind putting the game's own wind terms on the disc's velocity
+# beside the path. A game row and the sim row after it are the same throw in the same wind, so
+# the two numbers beside each other say what the option does and what it cannot do.
+#
+# The last two rows are the sim side's own check on itself: row 11 repeats row 4, so a named wind
+# either repeats or it does not, and row 12 doubles the crosswind of row 8, so the drift moves
+# with the wind rather than with the gust of a hole that says Calm Breeze.
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind
+1,W-g-calm,game,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+2,W-s-calm,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+3,W-g-head5,game,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,-5/0/0
+4,W-s-head5,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,-5/0/0
+5,W-g-tail5,game,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,5/0/0
+6,W-s-tail5,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,5/0/0
+7,W-g-cross5,game,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,0/5/0
+8,W-s-cross5,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,0/5/0
+9,W-g-head10,game,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,-10/0/0
+10,W-s-head10,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,-10/0/0
+11,W-s-head5b,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,-5/0/0
+12,W-s-cross10,sim,55.000,1118.000,0.000,0.000,8.000,136.000,7/5/0/175,0/10/0

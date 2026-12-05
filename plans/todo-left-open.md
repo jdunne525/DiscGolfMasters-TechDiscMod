@@ -133,3 +133,22 @@ panel is what the installer is for".
    What is left of the item: the capture covers DistanceDriver, FairwayDriver and Midrange, so a
    putter's mold is still flown on the code's preset tables and on the base numbers, and no mold's
    capture was taken at the angles a putt flies at. Item 7 is the other half of what is still open.
+
+9. **Wind on a simulated path is two terms, not the wind.** `TechDisc.SimulatedFlightWind`
+   (`src\TechDiscInput.Il2Cpp\WindDrift.cs`, `SimulatedFlight.WindStep`) puts the game's own
+   `WindPushForce` and the drag the changed airspeed adds onto a disc flying a `POST /v2/flights`
+   path, and that is the whole of what a path can take: the wind's lift half and its pitching
+   moment act on an attitude the path overwrites every frame, and the lift the wind adds is about
+   0.4 g at a 5 m/s headwind, which would climb a disc out of its own path. Measured at Minoka
+   Springs YELLOW 1 against the game's own aerodynamics in a named wind
+   ([../analysis/flight-comparison/wind-minoka/README.md](../analysis/flight-comparison/wind-minoka/README.md)):
+   the push matches - a 5 m/s crosswind moved the game's disc 13.1 m downwind and a path's disc
+   11.7 m - and the drag overshoots, with a 5 m/s headwind costing the game's throw 14.1 m of
+   carry and the same throw on a path 40.8 m at `WindDragFraction = 1` (14.4 m at 0.35). What is
+   open: no single fraction fits both directions, because a tailwind over-carries (+27.7 m against
+   the game's +1.7 m) for the same reason in reverse and damping the drag does not fix it; the
+   along-line wind is a drag correction rather than a coupled flight, so a headwind that both
+   shortens and lengthens the game's flight (apex 4.3 to 9.8 m, duration 8.4 to 11.9 s) is only
+   half answered; and nothing has been measured with `TechDisc.TunedFlight` and the wind term
+   together, or on a hole whose own breeze is the wind rather than a named one. The path's ground
+   is still its own flat plane, so wind cannot move a disc onto terrain the path never saw.

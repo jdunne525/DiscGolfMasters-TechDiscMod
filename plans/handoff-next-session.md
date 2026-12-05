@@ -12,6 +12,26 @@ section 4b there covers the shipped-build work in full.
 
 ## The plan this session is working from
 
+**Added 2026-12-05 (task `xLOquwI4P0KP`): wind on a simulated path.** The question was whether
+`TechDisc.SimulatedFlight` can fly a disc in wind at all. It cannot be *asked* for -
+`POST /v2/flights` has no wind field, so every path is a still-air path - but two of the game's
+four wind terms are accelerations a path can carry, and `TechDisc.SimulatedFlightWind`
+(`src/TechDiscInput.Il2Cpp/WindDrift.cs`, `SimulatedFlight.WindStep`) applies exactly those two:
+the shipped `WindPushForce` and the drag the changed airspeed adds. The wind's lift and pitching
+moment are not applied and cannot be: the pose is written from the path every frame, and the lift
+the wind adds is about 0.4 g at a 5 m/s headwind, which climbs a disc out of its own path. Measured
+at Minoka Springs YELLOW 1 against the game's own aerodynamics with a named wind
+(`analysis/flight-comparison/wind-minoka/README.md`, `data/wind-minoka*.csv`): a 5 m/s crosswind
+moves the game's disc 13.1 m downwind and a path's disc 11.7 m, which matches; a 5 m/s headwind
+costs the game's throw 14.1 m of carry and costs the same throw on a path 40.8 m at
+`WindDragFraction = 1`, or 14.4 m at 0.35, because the game's disc pitches up, climbs and stays
+airborne on the wind's extra lift and a path-driven disc only slows. Three new switches, all off or
+empty in normal play: `TechDisc.SimulatedFlightWind`, `TechDisc.WindStrength`,
+`TechDisc.WindDragFraction`, plus the harness `Debug.WindOverride` and a harness row's optional
+`wind` column - which is how a test level throws calm, head, tail and crosswind at one tee. The
+panel has a box for each of the two, and `tools\mod.cmd status` reports a named wind left armed.
+`todo-left-open.md` item 9 is what the option still cannot do.
+
 **Closed 2026-12-05:** the tuned flight engine (`TechDisc.TunedFlight`) now lands within the
 5 m the plan set, measured in the shipped game on three discs with the wind off - worst row
 3.99 m of carry and 2.98 m sideways over eighteen clean throws. The option itself is

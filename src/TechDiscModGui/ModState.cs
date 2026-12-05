@@ -90,6 +90,18 @@ namespace TechDiscModGui
         /// and the hole's terrain stay in the flight, and the numbers come from a fitting done
         /// offline against the saved flights (see analysis\tuned-physics\README.md).
         public bool TunedFlight;
+        /// TechDisc.SimulatedFlightWind. Off is the plugin's own default: a disc flying a
+        /// simulated path flies the still-air path the servers returned, because that request
+        /// carries no wind and a still-air path cannot be turned into a wind flight afterwards.
+        /// On, the wind the game would hand its aerodynamics is applied to the disc as the two
+        /// wind terms the shipped step pushes on a body - its downwind push and the drag the
+        /// changed airspeed adds - so the path is still the path, with a wind moving it.
+        public bool SimulatedFlightWind;
+        /// Debug.WindOverride: the wind a measurement run names, "along/across/up" m/s against
+        /// each throw's own aim, or empty for the hole's own wind. A harness key, empty by
+        /// default; said in the report because a flight read against another run's is the wrong
+        /// conclusion if a named wind was armed and nobody said it.
+        public string WindOverride = "";
 
         public DateTime PluginBuiltUtc;
         public DateTime LogLastWriteUtc;
@@ -223,6 +235,9 @@ namespace TechDiscModGui
             // Off unless the config says otherwise, like SimulatedFlight: a config that never
             // mentions it must not put a tuning on the game's aerodynamics.
             s.TunedFlight = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "TunedFlight"));
+            // Off unless the config says it, like the other two flight keys.
+            s.SimulatedFlightWind = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "SimulatedFlightWind"));
+            s.WindOverride = cfgText == null ? "" : (IniFile.Read(cfgText, "Debug", "WindOverride") ?? "");
             s.BaseUrl = cfgText == null ? TechDiscClient.DefaultBaseUrl : NonEmpty(IniFile.Read(cfgText, "TechDisc", "BaseUrl"), TechDiscClient.DefaultBaseUrl);
 
             s.TokenPath = TechDiscTokenStore.DefaultTokenPath();
@@ -378,13 +393,21 @@ namespace TechDiscModGui
         private string s_DiscFlight()
         {
             if (SimulatedFlight && TunedFlight)
-                return "both flight options are on: a Tech Disc throw flies a simulated path (NO WIND in it) "
-                       + "and every other disc flies the game's own aerodynamics with the fitted tuning on top "
-                       + "(TechDisc.SimulatedFlight = true, TechDisc.TunedFlight = true)";
+                return "both flight options are on: a Tech Disc throw flies a simulated path " +
+                       (SimulatedFlightWind ? "with the game's own wind terms put on it" : "with NO WIND in it") +
+                       " and every other disc flies the game's own aerodynamics with the fitted tuning on top " +
+                       "(TechDisc.SimulatedFlight = true, TechDisc.TunedFlight = true)";
             if (SimulatedFlight)
-                return "a Tech Disc throw flies a simulated path - NO WIND in it, the request carries none, "
-                       + "and its ground is a flat plane, so the game takes the disc back at the real ground "
-                       + "(TechDisc.SimulatedFlight = true)";
+            {
+                var path = SimulatedFlightWind
+                    ? "the wind the game would hand its aerodynamics is applied to it, so a wind moves " +
+                      "the disc off the still-air path the servers returned (TechDisc.SimulatedFlightWind = true" +
+                      (string.IsNullOrWhiteSpace(WindOverride) ? ")" : ", Debug.WindOverride = " + WindOverride.Trim() + ")")
+                    : "NO WIND in it, the request carries none, " +
+                      "and its ground is a flat plane, so the game takes the disc back at the real ground " +
+                      "(TechDisc.SimulatedFlight = true)";
+                return "a Tech Disc throw flies a simulated path - " + path;
+            }
             if (TunedFlight)
                 return "the game's own physics engine with a fitted tuning on top, so a disc lands where the "
                        + "Tech Disc simulation says a throw lands - wind and terrain stay in the flight "
