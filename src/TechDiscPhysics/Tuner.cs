@@ -184,6 +184,18 @@ namespace TechDiscPhysics
         public static Func<FlightCase, AeroTuning, FlightResult> MakeSimulator(DiscSpec basis, Vec3 wind,
                                                                               double maxSec, string curveText)
         {
+            return MakeSimulator(basis, wind, maxSec, curveText, true);
+        }
+
+        /// <summary>The simulator the fit and the reports read. The saved path is kept by default,
+        /// because the residuals are not only the lie: a row that states what the disc was leaning
+        /// part way through its flight (AttitudeTarget) can only be scored against a flight that
+        /// wrote its steps down, and the few hundred samples a throw costs are nothing beside the
+        /// Jacobian that flies the same throw eleven times.</summary>
+        public static Func<FlightCase, AeroTuning, FlightResult> MakeSimulator(DiscSpec basis, Vec3 wind,
+                                                                              double maxSec, string curveText,
+                                                                              bool recordPath)
+        {
             Dictionary<string, DiscSpec> cache = new Dictionary<string, DiscSpec>();
             return delegate (FlightCase c, AeroTuning tuning)
             {
@@ -201,7 +213,8 @@ namespace TechDiscPhysics
                 }
                 double plane = c.Target.GroundBelowReleaseM;
                 if (double.IsNaN(plane)) plane = 0;
-                return FlightEngine.Simulate(c.Throw, spec, tuning, wind, plane, maxSec);
+                return FlightEngine.Simulate(c.Throw, spec, tuning, wind, plane, maxSec,
+                                             FlightEngine.FixedStepSec, recordPath);
             };
         }
 
@@ -478,6 +491,35 @@ namespace TechDiscPhysics
                 }
                 outMap[FlightMetrics.Name(m)] = n == 0 ? double.NaN : sum / n;
             }
+            // The trail, in the units it is read in: degrees of lean and metres of height at each
+            // of the named times. A set of rows that states no trail reports nothing rather than
+            // zero, because zero would read as a perfect match. One flight per case, not one per
+            // kind: the three readings come off the same saved path.
+            double[] tsum = new double[3];
+            int[] tn = new int[3];
+            foreach (FlightCase c in cases)
+            {
+                AttitudeTarget trail = c.Target.AttitudeOrNone();
+                if (!trail.Has) continue;
+                FlightResult r;
+                try { r = sim(c, tuning); } catch (Exception) { r = null; }
+                if (r == null) continue;
+                for (int j = 0; j < trail.Count; j++)
+                {
+                    double roll, nose, height;
+                    if (!r.SampleAt(trail.Time(j), out roll, out nose, out height)) continue;
+                    double[] got = { roll, nose, height };
+                    double[] want = { trail.Roll(j), trail.Nose(j), trail.Height(j) };
+                    for (int kind = 0; kind < 3; kind++)
+                    {
+                        if (double.IsNaN(got[kind]) || double.IsNaN(want[kind])) continue;
+                        tsum[kind] += Math.Abs(got[kind] - want[kind]);
+                        tn[kind]++;
+                    }
+                }
+            }
+            for (int kind = 0; kind < 3; kind++)
+                outMap[Residuals.AttitudeName(kind)] = tn[kind] == 0 ? double.NaN : tsum[kind] / tn[kind];
             return outMap;
         }
     }

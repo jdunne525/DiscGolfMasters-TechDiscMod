@@ -366,18 +366,161 @@ namespace TechDiscPhysics.Tests
                     };
                 };
             double[] r = Residuals.Of(new[] { c }, AeroTuning.Identity(), sim, FlightMetrics.All);
-            Assert.Equal(FlightMetrics.All.Length, r.Length);
-            foreach (double v in r) Assert.Equal(Residuals.BadResidual, v, 6);
+            Assert.Equal(Residuals.SlotsPerCase(FlightMetrics.All), r.Length);
+            // The four end numbers of a flight that produced no numbers are wrong. The trail slots
+            // of a row that states no trail are nothing to score, and a fit that paid 100 for them
+            // would score every game row as broken.
+            for (int j = 0; j < FlightMetrics.All.Length; j++)
+                Assert.Equal(Residuals.BadResidual, r[j], 6);
+            for (int k = FlightMetrics.All.Length; k < r.Length; k++)
+                Assert.Equal(0.0, r[k], 6);
         }
 
         [Fact]
         public void ResidualsTreatATuningThatThrowsAsWrongToo()
         {
             FlightCase c = Case();
+            // With a trail stated, so the slots that read the flight part way through are scored
+            // too: a simulator that cannot fly the disc cannot say what it was leaning either, and
+            // a fit that read a missing flight as a perfect attitude would stop matching the trail.
+            AttitudeTarget trail = new AttitudeTarget();
+            trail.Add(0.5, 10.0, 5.0, 1.0);
+            c.Target.Attitude = trail;
             Func<FlightCase, AeroTuning, FlightResult> sim =
                 delegate(FlightCase x, AeroTuning t) { throw new InvalidOperationException("a bad tuning"); };
             double[] r = Residuals.Of(new[] { c }, AeroTuning.Identity(), sim, FlightMetrics.All);
-            foreach (double v in r) Assert.Equal(Residuals.BadResidual, v, 6);
+            // Everything that had a flight to read is wrong; the readings the row does not state
+            // stay nothing to score. The slots are laid out kind first: reading j of the roll
+            // block, then of the nose block, then of the height block.
+            for (int j = 0; j < FlightMetrics.All.Length; j++)
+                Assert.Equal(Residuals.BadResidual, r[j], 6);
+            for (int kind = 0; kind < 3; kind++)
+                Assert.Equal(Residuals.BadResidual,
+                             r[FlightMetrics.All.Length + kind * Residuals.AttitudeSamples], 6);
+            for (int k = 0; k < Residuals.AttitudeSlots; k++)
+            {
+                if (Residuals.AttitudeIndex(k) == 0) continue;
+                Assert.Equal(0.0, r[FlightMetrics.All.Length + k], 6);
+            }
+        }
+
+        [Fact]
+        public void ATrailIsScoredAtTheTimesTheRowNamesAndNotAtTheFlightsOwnEnd()
+        {
+            // One reading at 1.0 s. The flight's own samples are at 0.5 s and 1.5 s, so what it was
+            // leaning at the named time is the midpoint of the two, and each of the three readings
+            // is paid by its own scale - 10 degrees of lean, 3 metres of height.
+            FlightCase c = Case();
+            AttitudeTarget trail = new AttitudeTarget();
+            trail.Add(1.0, 10.0, 0.0, 0.0);
+            c.Target.Attitude = trail;
+            Func<FlightCase, AeroTuning, FlightResult> sim = delegate(FlightCase x, AeroTuning t)
+            {
+                FlightResult r = new FlightResult
+                {
+                    CarryM = 60.0, RightM = 5.0, ApexAboveReleaseM = 3.0, EndSec = 2.0,
+                };
+                r.Path.Add(new FlightSample { TimeSec = 0.5, RollDeg = 10.0, NoseDeg = 0.0, HeightM = 0.0 });
+                r.Path.Add(new FlightSample { TimeSec = 1.5, RollDeg = 30.0, NoseDeg = 10.0, HeightM = 4.0 });
+                return r;
+            };
+            double[] r = Residuals.Of(new[] { c }, AeroTuning.Identity(), sim, FlightMetrics.All);
+            double roll = r[FlightMetrics.All.Length + 0];
+            double nose = r[FlightMetrics.All.Length + Residuals.AttitudeSamples];
+            double height = r[FlightMetrics.All.Length + 2 * Residuals.AttitudeSamples];
+            Assert.Equal((20.0 - 10.0) / Residuals.AttitudeScale(0) * Math.Sqrt(Residuals.AttitudeWeight(0)),
+                         roll, 6);
+            Assert.Equal((5.0 - 0.0) / Residuals.AttitudeScale(1) * Math.Sqrt(Residuals.AttitudeWeight(1)),
+                         nose, 6);
+            Assert.Equal((2.0 - 0.0) / Residuals.AttitudeScale(2) * Math.Sqrt(Residuals.AttitudeWeight(2)),
+                         height, 6);
+            // The trail counts, but under the lie: the acceptance test is the landing, and the
+            // plan names the trail as the way to it, not as a second test to pass.
+            Assert.True(Residuals.AttitudeWeight(0) < Residuals.Weight(FlightMetric.Carry));
+            Assert.True(Residuals.AttitudeWeight(0) > Residuals.Weight(FlightMetric.Apex));
+        }
+
+        [Fact]
+        public void AFlightThatLandedBeforeTheTimeNamedSaysWhatItMetTheGroundWith()
+        {
+            FlightResult r = new FlightResult();
+            r.Path.Add(new FlightSample { TimeSec = 0.0, RollDeg = 5.0, NoseDeg = 8.0, HeightM = 0.0 });
+            r.Path.Add(new FlightSample { TimeSec = 1.0, RollDeg = 25.0, NoseDeg = 12.0, HeightM = -1.5 });
+            double roll, nose, height;
+            Assert.True(r.SampleAt(0.5, out roll, out nose, out height));
+            Assert.Equal(15.0, roll, 6);
+            Assert.Equal(10.0, nose, 6);
+            Assert.Equal(-0.75, height, 6);
+            // Past the last step the answer is the last step: a disc that has landed keeps the
+            // attitude it landed with, and a flight that is not there yet has nothing to say.
+            Assert.True(r.SampleAt(9.0, out roll, out nose, out height));
+            Assert.Equal(25.0, roll, 6);
+            Assert.Equal(12.0, nose, 6);
+            Assert.Equal(-1.5, height, 6);
+            Assert.False(new FlightResult().SampleAt(0.1, out roll, out nose, out height));
+        }
+
+        [Fact]
+        public void TheTrailMeansSayWhichOfTheThreeTheyAre()
+        {
+            // The three readings of a trail are reported in their own units, so the nose line must
+            // carry the nose degrees and the height line the metres - a loop that counted the slots
+            // instead of the kinds once read the height twice and printed the nose error in metres.
+            FlightCase c = Case();
+            AttitudeTarget trail = new AttitudeTarget();
+            trail.Add(1.0, 0.0, 0.0, 0.0);
+            c.Target.Attitude = trail;
+            Func<FlightCase, AeroTuning, FlightResult> sim = delegate(FlightCase x, AeroTuning t)
+            {
+                FlightResult r = new FlightResult
+                {
+                    CarryM = 90.0, RightM = -14.0, ApexAboveReleaseM = 5.6, EndSec = 5.8,
+                };
+                r.Path.Add(new FlightSample { TimeSec = 1.0, RollDeg = 0.0, NoseDeg = 20.0, HeightM = 3.0 });
+                return r;
+            };
+            Dictionary<string, double> mean = Tuner.MeanAbs(new List<FlightCase> { c }, sim, AeroTuning.Identity());
+            Assert.Equal(0.0, mean[Residuals.AttitudeName(0)], 6);
+            Assert.Equal(20.0, mean[Residuals.AttitudeName(1)], 6);
+            Assert.Equal(3.0, mean[Residuals.AttitudeName(2)], 6);
+        }
+
+        [Fact]
+        public void TheFaceNormalOfASavedPathReadsBackTheReleaseThatWasThrown()
+        {
+            // tools\techdisc-flights.py turns the answer's quaternion into the tuner's roll and
+            // nose. Its arithmetic is here so the sign can be held: the answer's frame has y to
+            // the thrower's RIGHT and this model's ground frame has y to the thrower's left, so
+            // the sideways term is negated on the way across, and the two are otherwise the
+            // model's own reading of the disc's face normal.
+            //
+            // The quaternions the server sent for the two mirrored releases of one throw, read out
+            // of the answers on disk (analysis\flight-comparison\data\techdisc-flights\CAP-05.json
+            // and CAP-06.json, each at t = 0): 55 mph, launch 8, nose 0, one asked at
+            // `hyzerAngle +10` and the other at `-10`.
+            double w = 0.99377, z = 0.00608;
+            double nx = 2 * w * (-0.06949) + 2 * z * 0.08694;
+            double ny = -2 * w * 0.08694 + 2 * z * (-0.06949);
+            double nz = 1 - 2 * (0.08694 * 0.08694 + 0.06949 * 0.06949);
+            double norm = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            double roll = Math.Atan2(-ny / norm, nz / norm) * 180.0 / Math.PI;
+            double nose = -Math.Asin(Math.Max(-1.0, Math.Min(1.0, nx / norm))) * 180.0 / Math.PI;
+            Assert.Equal(10.09, roll, 1);
+            Assert.Equal(7.88, nose, 1);
+            // And the mirror of it, from CAP-05's own quaternion rather than from flipping two
+            // signs by hand: the -10 release leans the other way by the same amount and holds the
+            // same nose, which is what says the negation belongs to the frame and not to a
+            // preference. A sign read the other way would have the fit pulling every tuned disc
+            // toward the wrong side of the line.
+            double mx = -0.08694, mz = -0.00608;
+            double mnx = 2 * w * (-0.06949) + 2 * mz * mx;
+            double mny = -2 * w * mx + 2 * mz * (-0.06949);
+            double mnz = 1 - 2 * (mx * mx + 0.06949 * 0.06949);
+            double mnorm = Math.Sqrt(mnx * mnx + mny * mny + mnz * mnz);
+            double mirrorRoll = Math.Atan2(-mny / mnorm, mnz / mnorm) * 180.0 / Math.PI;
+            double mirrorNose = -Math.Asin(Math.Max(-1.0, Math.Min(1.0, mnx / mnorm))) * 180.0 / Math.PI;
+            Assert.Equal(-10.09, mirrorRoll, 1);
+            Assert.Equal(7.88, mirrorNose, 1);
         }
 
         [Fact]

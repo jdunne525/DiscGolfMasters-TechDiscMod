@@ -105,6 +105,43 @@ namespace TechDiscPhysics
         public bool RanOutOfTime;
         public List<FlightSample> Path = new List<FlightSample>();
 
+        /// <summary>What this flight was leaning at a named time, read off the saved path.
+        /// A time past the last step answers the last step: a disc that has met the ground keeps
+        /// the attitude it met it with, so a flight that lands early is wrong by the amount and in
+        /// the direction the difference says, rather than by nothing.
+        /// Needs `recordPath`; a flight flown without a saved path has nothing to read.</summary>
+        public bool SampleAt(double t, out double rollDeg, out double noseDeg, out double heightM)
+        {
+            rollDeg = double.NaN;
+            noseDeg = double.NaN;
+            heightM = double.NaN;
+            if (Path.Count == 0) return false;
+            if (t <= Path[0].TimeSec || Path.Count == 1)
+            {
+                rollDeg = Path[0].RollDeg;
+                noseDeg = Path[0].NoseDeg;
+                heightM = Path[0].HeightM;
+                return true;
+            }
+            for (int i = 1; i < Path.Count; i++)
+            {
+                if (Path[i].TimeSec < t) continue;
+                FlightSample a = Path[i - 1], b = Path[i];
+                double span = b.TimeSec - a.TimeSec;
+                double k = span <= 1e-9 ? 1.0 : (t - a.TimeSec) / span;
+                if (k < 0.0) k = 0.0; else if (k > 1.0) k = 1.0;
+                rollDeg = a.RollDeg + (b.RollDeg - a.RollDeg) * k;
+                noseDeg = a.NoseDeg + (b.NoseDeg - a.NoseDeg) * k;
+                heightM = a.HeightM + (b.HeightM - a.HeightM) * k;
+                return true;
+            }
+            FlightSample last = Path[Path.Count - 1];
+            rollDeg = last.RollDeg;
+            noseDeg = last.NoseDeg;
+            heightM = last.HeightM;
+            return true;
+        }
+
         public double Get(FlightMetric m)
         {
             switch (m)
@@ -140,10 +177,59 @@ namespace TechDiscPhysics
         }
     }
 
+    /// <summary>What a flight looked like part way through, at named times.
+    ///
+    /// The acceptance test judges a lie, which is one point of a flight; the tuning is built by
+    /// matching the flight, and a lie alone leaves a hundred ways to reach it. The saved TechDisc
+    /// answers carry the disc's quaternion at every sample, and tools\techdisc-flights.py reads it
+    /// into the roll and nose below at a fifth, two fifths, three fifths and four fifths of the
+    /// flight's own air time and at the touch itself, beside the height at those times - which
+    /// says the max height and the shape under it, not only the apex. The signs are the trail's:
+    /// roll positive is the disc's top tilted to the thrower's left, nose positive is nose up,
+    /// height is above the release.
+    ///
+    /// The answer's frame is the thrower's frame mirrored: its `y` is positive to the thrower's
+    /// RIGHT, where this model's ground frame has y to the left (FlightEngine.RightOf), so the
+    /// tool negates it on the way in. Checked against the release rather than assumed: CAP-06 is
+    /// asked at `hyzerAngle +10`, launch 8, nose 0, and its saved quaternion at t = 0 reads back
+    /// roll +10.1 deg, nose +7.9 deg.</summary>
+    public sealed class AttitudeTarget
+    {
+        /// <summary>How many readings a row may state. tools\techdisc-flights.py writes five;
+        /// `Residuals` carries a slot for each of them, and a row that states fewer pays nothing
+        /// for the rest.</summary>
+        public const int MaxSamples = 5;
+
+        public readonly List<double> TimesSec = new List<double>();
+        public readonly List<double> RollDeg = new List<double>();
+        public readonly List<double> NoseDeg = new List<double>();
+        public readonly List<double> HeightM = new List<double>();
+
+        public int Count { get { return TimesSec.Count; } }
+        public bool Has { get { return TimesSec.Count > 0; } }
+
+        /// <summary>One reading, keeping the three series the same length as the times.</summary>
+        public void Add(double timeSec, double rollDeg, double noseDeg, double heightM)
+        {
+            TimesSec.Add(timeSec);
+            RollDeg.Add(rollDeg);
+            NoseDeg.Add(noseDeg);
+            HeightM.Add(heightM);
+        }
+
+        public double Time(int i) { return TimesSec[i]; }
+        public double Roll(int i) { return RollDeg[i]; }
+        public double Nose(int i) { return NoseDeg[i]; }
+        public double Height(int i) { return HeightM[i]; }
+    }
+
     /// <summary>What a throw is measured to have done, and how far below its own release its
     /// ground was.</summary>
     public struct FlightTarget
     {
+        /// <summary>The flight part way through, when the row states one. A `FlightTarget` built by
+        /// hand holds none, which is the same as a row with no attitude columns.</summary>
+        public AttitudeTarget Attitude;
         public double GroundBelowReleaseM;
         public double CarryM;
         public double RightM;
@@ -151,6 +237,13 @@ namespace TechDiscPhysics
         public double AirTimeSec;
         public double EndSpinRpm;
         public bool HasEndSpin;
+
+        /// <summary>The attitude trail, or an empty one. A struct built by hand has no trail rather
+        /// than a broken one, and a row with no trail pays nothing in the residuals.</summary>
+        public AttitudeTarget AttitudeOrNone()
+        {
+            return Attitude ?? new AttitudeTarget();
+        }
 
         public double Get(FlightMetric m)
         {

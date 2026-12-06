@@ -36,6 +36,7 @@ height of -1.2 means 1.2 m below the throw, whatever plane was asked for.
 import argparse
 import csv
 import json
+import math
 import os
 import sys
 import time
@@ -327,6 +328,104 @@ def sample_at_height(t, path, z):
     return None
 
 
+# The times through a flight the disc's attitude and height are read at, as fractions of the
+# flight's own air time to the height it is read at. src\TechDiscPhysics scores a flight at these
+# same points (AttitudeTarget.MaxSamples) and weights them under the lie, so the tuning is built
+# against the shape of the flight and not only against where it ended: the plan for the tuned
+# engine (plans\tuned-flight-within-5m.md) asks for the roll, the nose and the height through the
+# flight to be matched as the way to land within 5 m, and a lie alone leaves many flights that
+# reach it by different routes.
+ATTITUDE_FRACTIONS = (0.2, 0.4, 0.6, 0.8, 1.0)
+
+
+def quaternions(j):
+    """The answer's per-sample orientations as (w, x, y, z), or None when it states none."""
+    keys = ("qw", "qx", "qy", "qz")
+    if not all(j.get(k) for k in keys):
+        return None
+    n = min(len(j[k]) for k in keys)
+    return [(j["qw"][i], j["qx"][i], j["qy"][i], j["qz"][i]) for i in range(n)]
+
+
+def face_normal(q):
+    """The disc's face normal: the answer's own z axis, carried by its quaternion.
+    Rotating v = (0, 0, 1) by q = (w, x, y, z) is v + 2w(qv x v) + 2(qv x (qv x v)), and with
+    v on the z axis the two cross products are (y, -x, 0) and (z*x, z*y, -(x*x + y*y)), so
+    the normal is (2wy + 2zx, -2wx + 2zy, 1 - 2(x*x + y*y)).
+
+    The answer's z axis is the disc's spin axis, which is what makes it the readable one: X and Y
+    of the same quaternion turn with the disc at twenty revolutions a second, and Z holds the
+    tilt. Measured on the saved answers - two samples 0.02 s apart read the same Z to three
+    decimals while X swings across the disc."""
+    w, x, y, z = q
+    return (2.0 * w * y + 2.0 * z * x, -2.0 * w * x + 2.0 * z * y, 1.0 - 2.0 * (x * x + y * y))
+
+
+def lean_of(q):
+    """The disc's lean in the signs the tuner and `Debug.AttitudeProbeFile` use: (roll, nose) in
+    degrees, roll positive with the top of the disc toward the thrower's LEFT and nose positive
+    nose UP.
+
+    The answer's frame is the tuner's ground frame mirrored - its `y` is positive to the
+    thrower's RIGHT, where `FlightEngine.RightOf` makes this frame's y the thrower's left - so
+    the sideways component is negated on the way across; the rest is the model's own reading of
+    its face normal, roll = atan2(y, z) and nose = -asin(x). Read against the release rather than
+    reasoned: CAP-06, asked at `hyzerAngle +10` with launch 8 and nose 0, comes back roll +10.1
+    deg and nose +7.9 deg at t = 0, which is the tilt that release was thrown with."""
+    nx, ny, nz = face_normal(q)
+    roll = math.degrees(math.atan2(-ny, nz))
+    nose = -math.degrees(math.asin(max(-1.0, min(1.0, nx))))
+    return roll, nose
+
+
+def attitude_readings(t, path, quats, air_sec):
+    """(time, roll, nose, height) at each of ATTITUDE_FRACTIONS of `air_sec`, off the saved path.
+
+    The lean is the nearest sample's quaternion: the samples are hundredths of a second apart,
+    which is far less than a fifth of a flight, and a quaternion has no linear interpolation to
+    fall back on. The height is interpolated, because a height does. None when the answer states
+    no orientations, which leaves the columns empty rather than guessed."""
+    if not quats or len(t) < 2 or air_sec <= 0:
+        return []
+    out = []
+    for f in ATTITUDE_FRACTIONS:
+        tm = air_sec * f
+        i = min(range(len(t)), key=lambda k: abs(t[k] - tm))
+        if i >= len(quats) or i >= len(path):
+            out.append((tm, "", "", ""))
+            continue
+        roll, nose = lean_of(quats[i])
+        # A height interpolated between the two samples around the time, the same way
+        # sample_at_height reads a position at a height.
+        h = path[i][2]
+        if i > 0 and t[i] != t[i - 1] and t[i - 1] <= tm <= t[i]:
+            k = (tm - t[i - 1]) / (t[i] - t[i - 1])
+            h = path[i - 1][2] + (path[i][2] - path[i - 1][2]) * k
+        out.append((tm, roll, nose, h))
+    return out
+
+
+def attitude_columns():
+    """The column names, one group of four per reading, in the order src\\TechDiscPhysics reads
+    them (TelemetryTargets.ReadAttitude)."""
+    names = []
+    for i in range(1, len(ATTITUDE_FRACTIONS) + 1):
+        for base in ("sim_att_sec", "sim_att_roll", "sim_att_nose", "sim_att_height"):
+            names.append(base + str(i))
+    return names
+
+
+def attitude_cells(readings):
+    """The readings as cells, padded to the whole set of columns so a path that states no
+    orientations still holds the file's shape."""
+    cells = []
+    for tm, roll, nose, h in readings:
+        cells.extend([f"{tm:.3f}", f"{roll:.3f}", f"{nose:.3f}", f"{h:.3f}"])
+    while len(cells) < len(attitude_columns()):
+        cells.append("")
+    return cells
+
+
 def targets(args):
     """Read the saved paths and write the flight each one made, at --target-drop below the release.
 
@@ -363,8 +462,12 @@ def targets(args):
                 v = float(r.get("touch_above_release") or "")
             except ValueError:
                 continue
+            # The telemetry writes the touch's height relative to the release, so a disc that met
+            # the ground 1.36 m below its release writes -1.36. The depth a flight is read at is
+            # that distance below, a positive number, so it is negated here; a touch above the
+            # release is not a depth and falls back to --target-drop.
             if v <= 0:
-                depths[rid] = v
+                depths[rid] = -v
         print(f"{len(depths)} flights will be read at the height their own game throw touched at")
     out = Path(args.csv)
     cols = ["tag", "seq", "row_id", "mode", "source", "flight", "course", "hole", "pin",
@@ -373,6 +476,7 @@ def targets(args):
             "nose_deg", "oat_torque", "elev_deg", "aim_offset_deg", "wind_off", "clean",
             "sim_samples", "sim_end_sec", "sim_carry", "sim_right", "sim_apex", "sim_end_below",
             "sim_full_carry", "sim_full_sec", "sim_request_drop", "sim_end_reached"]
+    cols += attitude_columns()
     written = 0
     missed = 0
     with open(out, "w", encoding="utf-8", newline="") as f:
@@ -399,6 +503,7 @@ def targets(args):
             mass = float(row["weight_g"]) / 1000.0
             dia = float(row.get("dia_m") or DEFAULT_DIA_M)
             apex = max(h for _, _, h in path)
+            readings = attitude_readings(t, path, quaternions(j), sec)
             mold = (row.get("mold_type") or "").strip() or DEFAULT_MOLD_TYPE
             fade = row.get("fade") if row.get("fade") not in (None, "") else "0"
             w.writerow([
@@ -411,7 +516,7 @@ def targets(args):
                 row["noseAngle"], "0.000", row["launchAngle"], "0.000", 1, 1,
                 len(t), f"{sec:.3f}", f"{x:.3f}", f"{right:.3f}", f"{apex:.3f}", f"{-target_drop:.3f}",
                 row["carry"], row["end_sec"], f"{-float(row.get('maxVerticalDrop') or args.drop):.3f}",
-                f"{path[-1][2]:.3f}"])
+                f"{path[-1][2]:.3f}"] + attitude_cells(readings))
             written += 1
     print(f"wrote {out} with {written} flights, each read at the depth its game throw touched "
           f"at, or {args.target_drop} m below the release where nobody threw it")

@@ -70,9 +70,14 @@ namespace TechDiscPhysics
             Console.WriteLine("      [--restarts n] [--seed n] [--no-calibrate] [--sim-only] [--paths]");
             Console.WriteLine("      [--wind x,y,z] [--cfg path] [--report path]");
             Console.WriteLine("  eval [--tuning path.cfg] [--game f.csv ...] [--sim f.csv ...] [--wind x,y,z]");
+            Console.WriteLine("       [--curves capture.csv] [--tolerance m] [--game-bias file|none]");
+            Console.WriteLine("      eval and throw fly the rows with the shipped curve capture unless");
+            Console.WriteLine("      --curves says otherwise: the code's own preset tables are another disc,");
+            Console.WriteLine("      and the errors or the path would be about that disc rather than about");
+            Console.WriteLine("      the tuning.");
             Console.WriteLine("  throw <mph> <rpm> <hyzerDeg> <noseDeg> <launchDeg> [--disc name] [--mold mold]");
-            Console.WriteLine("        [--mass kg] [--dia m] [--plane m] [--tuning path.cfg] [--wind x,y,z]");
-            Console.WriteLine("        [--maxsec s] [--path out.csv] [--curves capture.csv]");
+            Console.WriteLine("        [--mass kg] [--dia m] [--turn n] [--fade f] [--plane m] [--tuning path.cfg]");
+            Console.WriteLine("        [--wind x,y,z] [--maxsec s] [--path out.csv] [--curves capture.csv]");
             Console.WriteLine("  predict [--sim f.csv ...] [--tuning path.cfg] [--curves capture.csv]");
             Console.WriteLine("          [--depths row.csv] [--wind x,y,z] [--out path.csv]");
             Console.WriteLine("      predict flies target rows with a tuning and writes what the model says");
@@ -292,7 +297,11 @@ namespace TechDiscPhysics
 
             Vec3 wind = o.Wind();
             DiscSpec basis = null;
-            string curveFile = o.Value("curves", null);
+            // The curves the shipped game flies with, the same default `predict` and `trail` use:
+            // eval reads the tuned engine as the game flies it, and the code's own preset tables are
+            // a different disc - flown without them, a tuned row lands tens of metres short of the
+            // flight it is being judged against and the errors say nothing about the tuning.
+            string curveFile = o.Value("curves", DefaultCurveFile);
             string curveText = null;
             if (curveFile != null && File.Exists(curveFile))
             {
@@ -358,6 +367,18 @@ namespace TechDiscPhysics
                     Console.WriteLine("  mean |error| " + name + " "
                                       + v.ToString("0.000", CultureInfo.InvariantCulture));
                 }
+                // The flight part way through: what the disc was leaning and how high it was at
+                // five times through it, which is how the plan asks the lie to be reached.
+                for (int kind = 0; kind < Residuals.AttitudeSlots; kind += Residuals.AttitudeSamples)
+                {
+                    int trailKind = kind / Residuals.AttitudeSamples;
+                    string name = Residuals.AttitudeName(trailKind);
+                    double v;
+                    if (!err.TryGetValue(name, out v) || double.IsNaN(v)) continue;
+                    Console.WriteLine("  mean |error| " + name + " part way through "
+                                      + v.ToString("0.000", CultureInfo.InvariantCulture)
+                                      + (trailKind == 2 ? " m" : " deg"));
+                }
                 List<string> molds = new List<string>(nBy.Keys);
                 molds.Sort(StringComparer.OrdinalIgnoreCase);
                 foreach (string mold in molds)
@@ -388,6 +409,20 @@ namespace TechDiscPhysics
                                       + " m, worst carry " + offC.ToString("0.00", CultureInfo.InvariantCulture)
                                       + " m, worst right " + offR.ToString("0.00", CultureInfo.InvariantCulture)
                                       + " m");
+                    for (int kind = 0; kind < Residuals.AttitudeSlots; kind += Residuals.AttitudeSamples)
+                    {
+                        int trailKind = kind / Residuals.AttitudeSamples;
+                        string unit = trailKind == 2 ? " m" : " deg";
+                        string name = Residuals.AttitudeName(trailKind);
+                        double offv, onv;
+                        if (!errOff.TryGetValue(name, out offv) || double.IsNaN(offv)) continue;
+                        err.TryGetValue(name, out onv);
+                        Console.WriteLine("  " + name + " part way through: "
+                                          + offv.ToString("0.00", CultureInfo.InvariantCulture) + unit
+                                          + " with the option off, "
+                                          + (double.IsNaN(onv) ? "-" : onv.ToString("0.00", CultureInfo.InvariantCulture))
+                                          + unit + " with the tune");
+                    }
                 }
                 bool ok = !double.IsNaN(worstC) && !double.IsNaN(worstR)
                           && Math.Abs(worstC) <= tolerance && Math.Abs(worstR) <= tolerance;
@@ -485,6 +520,23 @@ namespace TechDiscPhysics
                     string name = FlightMetrics.Name(m);
                     double a; sum.TryGetValue(name, out a); sum[name] = a + Math.Abs(got - want);
                     int k; n.TryGetValue(name, out k); n[name] = k + 1;
+                }
+                // And the flight between the release and the lie, at the five times the row states.
+                AttitudeTarget trail = c.Target.AttitudeOrNone();
+                for (int slot = 0; slot < Residuals.AttitudeSlots; slot += Residuals.AttitudeSamples)
+                {
+                    int kind = slot / Residuals.AttitudeSamples;
+                    for (int j = 0; j < trail.Count; j++)
+                    {
+                        double roll, nose, height;
+                        if (!r.SampleAt(trail.Time(j), out roll, out nose, out height)) continue;
+                        double want = kind == 0 ? trail.Roll(j) : kind == 1 ? trail.Nose(j) : trail.Height(j);
+                        double got2 = kind == 0 ? roll : kind == 1 ? nose : height;
+                        if (double.IsNaN(got2) || double.IsNaN(want)) continue;
+                        string name = Residuals.AttitudeName(kind);
+                        double a; sum.TryGetValue(name, out a); sum[name] = a + Math.Abs(got2 - want);
+                        int k; n.TryGetValue(name, out k); n[name] = k + 1;
+                    }
                 }
             }
             Dictionary<string, double> outMap = new Dictionary<string, double>();
@@ -639,12 +691,28 @@ namespace TechDiscPhysics
                 DiameterM = o.Double("dia", 0.210),
                 Forehand = o.Value("mode", "bh") == "fh",
                 Lefty = o.Flag("lefty"),
+                // The mold's turn and fade flight numbers. Every other command takes them from the row
+                // it flies; a single release names them, because the tuned engine's turn and fade
+                // terms are multiplied by them and a throw that leaves them at 0 flies without the
+                // mold's own turn and fade - which is a different disc, not the Captain at 70 mph.
+                TurnNumber = o.Double("turn", 0),
+                FadeNumber = o.Double("fade", 0),
                 Label = "single",
             };
             DiscSpec spec = DiscSpec.ForMold(t.MoldType, t.MassKg, t.DiameterM);
-            string curveFile = o.Value("curves", null);
-            if (curveFile != null && File.Exists(curveFile))
+            spec.Turn = t.TurnNumber;
+            spec.Fade = t.FadeNumber;
+            // The curves the shipped game flies with, the same default `eval`, `predict` and `trail`
+            // use. Without them this throw is flown on the three tables compiled into
+            // `DiscFlightCurves`, which is a different disc: a `--path` written from it is that other
+            // disc's path, and a trail compared against a captured throw disagrees by the curve tables
+            // rather than by the model.
+            string curveFile = o.Value("curves", DefaultCurveFile);
+            bool captured = curveFile != null && File.Exists(curveFile);
+            if (captured)
                 spec = CurveCapture.Apply(spec, File.ReadAllText(curveFile), new List<string>());
+            else if (curveFile != null)
+                Console.WriteLine("no curve capture at " + curveFile + "; the code presets are flown");
 
             // The same sectioned read as `trail`: the throw names its mold, so the mold's own
             // section is what it flies, not the last section in the file.
@@ -675,17 +743,25 @@ namespace TechDiscPhysics
             Console.WriteLine("  apex    " + Fmt(r.ApexAboveReleaseM) + " m above the release");
             Console.WriteLine("  air     " + Fmt(r.EndSec) + " s to the ground" + (r.RanOutOfTime ? " (ran out of time)" : ""));
             Console.WriteLine("  spin    " + Fmt(r.EndSpinRpm) + " rpm at the ground, " + r.Steps + " steps");
-            Console.WriteLine("  tuning: " + tuning);
+            Console.WriteLine("  curves: " + (captured ? curveFile
+                              : "the code's own preset tables, no capture at " + curveFile));
+            Console.WriteLine("  mold numbers: turn " + Fmt(t.TurnNumber) + ", fade " + Fmt(t.FadeNumber)
+                              + (t.TurnNumber == 0 && t.FadeNumber == 0
+                                 ? " (nothing: the tuned engine's turn and fade terms are read off these,"
+                                   + " so a mold that turns and fades wants --turn and --fade)" : ""));
+            Console.WriteLine("  tuning: " + tuning
+                              + (tuningPath == null ? " (the game's own values: pass --tuning for the tuned engine)" : ""));
             string pathFile = o.Value("path", null);
             if (pathFile != null && r.Path.Count > 0)
             {
                 StringBuilder sb = new StringBuilder();
-                sb.AppendLine("t_sec,carry_m,right_m,height_m,speed_mps,spin_rpm,aoa_deg,tilt_deg");
+                sb.AppendLine("t_sec,carry_m,right_m,height_m,speed_mps,spin_rpm,aoa_deg,tilt_deg,roll_deg,nose_deg");
                 foreach (FlightSample s in r.Path)
                 {
                     StringBuilder line = new StringBuilder();
                     Num(line, s.TimeSec); Num(line, s.CarryM); Num(line, s.RightM); Num(line, s.HeightM);
                     Num(line, s.SpeedMps); Num(line, s.SpinRpm); Num(line, s.AoaDeg); Num(line, s.TiltDeg);
+                    Num(line, s.RollDeg); Num(line, s.NoseDeg);
                     sb.AppendLine(line.ToString());
                 }
                 File.WriteAllText(pathFile, sb.ToString(), Utf8);

@@ -1,0 +1,13 @@
+# The metres between what the tuner's model flies and where the shipped game's disc touches
+# the ground with the same numbers: game = model + carryM/rightM. A negative carry is the
+# game touching short of the model. Measured in game, not fitted; see src\TechDiscPhysics\GameTransfer.cs.
+# Read by `fit --game-bias` (which asks the model for the landing the game has to reach)
+# and by `eval --game-bias` (which reads the 5 m question the way the game answers it).
+#
+# This file is the same measurement on the Driving Range's flat field, on the throws written to
+# analysis\flight-comparison\data\dr-range-captain-r1.csv: 7 clean DistanceDriver throws at
+# 65-100 mph, hyzer -15 and +15, the disc touching 1.28-1.39 m below its release. The shipped
+# tuning is fitted with game-transfer.csv instead, whose mean is the fairway's shallower touch;
+# this number is how the same throw reads on ground that never drops away.
+moldType,carryM,rightM
+DistanceDriver,-4.323,-1.752

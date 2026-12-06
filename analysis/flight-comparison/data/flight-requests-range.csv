@@ -1,0 +1,46 @@
+# The releases POST /v2/flights is asked about for the Driving Range round, one per line.
+#
+# The shape of a Driving Range throw: one flat field, no wind, the disc released about 1.35 m
+# above it - which is what the thrown rows measured, their first touch coming 1.28-1.39 m below
+# their own release - so every row here is read at one depth below its release, unlike the
+# Minoka rows of flight-requests.csv, whose ground was this hole's fairway at its own height.
+# The first touch on that field is the lie, and it is the number the tuned engine is judged on
+# (plans/driving-range-course.md).
+#
+# Speed 65-100 mph over hyzer -15/+15 at launch 8 degrees, the release the range throws.
+# flight-requests.csv already covers 40-75 mph at hyzer -10/0/+10 and launch 4/8/12, so this
+# file adds the two things the round is for: the top of the swing's speed range, and hyzer
+# angles beyond +-10 degrees. 70 and 80 mph carry the whole hyzer sweep of seven rows; 90 mph
+# carries -10 to +10, 65 and 75 the ends of the sweep, and 100 mph one row at hyzer 0, which is
+# where a high-speed disc and a steep angle would meet.
+#
+# The disc is the Captain the game flies: 13/5/-2/2, 175 g, 0.210 m, DistanceDriver. `rpm` is
+# stated per row at the game's own swing ratio of 20.33 rpm per mph, which is what 55 mph came
+# off at in the harness's rows (1118 rpm); a row that states its own spin is a row the game can
+# be thrown at exactly, which is what the range's throw script needs.
+
+id,disc,mold_type,speed,glide,turn,fade,weight_g,dia_m,mph,rpm,launchAngle,hyzerAngle,noseAngle,wobble,forehand,lefty
+RNG-01,Captain,DistanceDriver,13,5,-2,2,175,0.210,70,1423,8,-15,0,0,0,0
+RNG-02,Captain,DistanceDriver,13,5,-2,2,175,0.210,70,1423,8,-10,0,0,0,0
+RNG-03,Captain,DistanceDriver,13,5,-2,2,175,0.210,70,1423,8,-5,0,0,0,0
+RNG-04,Captain,DistanceDriver,13,5,-2,2,175,0.210,70,1423,8,0,0,0,0
+RNG-05,Captain,DistanceDriver,13,5,-2,2,175,0.210,70,1423,8,5,0,0,0,0
+RNG-06,Captain,DistanceDriver,13,5,-2,2,175,0.210,70,1423,8,10,0,0,0,0
+RNG-07,Captain,DistanceDriver,13,5,-2,2,175,0.210,70,1423,8,15,0,0,0,0
+RNG-08,Captain,DistanceDriver,13,5,-2,2,175,0.210,80,1627,8,-15,0,0,0,0
+RNG-09,Captain,DistanceDriver,13,5,-2,2,175,0.210,80,1627,8,-10,0,0,0,0
+RNG-10,Captain,DistanceDriver,13,5,-2,2,175,0.210,80,1627,8,-5,0,0,0,0
+RNG-11,Captain,DistanceDriver,13,5,-2,2,175,0.210,80,1627,8,0,0,0,0
+RNG-12,Captain,DistanceDriver,13,5,-2,2,175,0.210,80,1627,8,5,0,0,0,0
+RNG-13,Captain,DistanceDriver,13,5,-2,2,175,0.210,80,1627,8,10,0,0,0,0
+RNG-14,Captain,DistanceDriver,13,5,-2,2,175,0.210,80,1627,8,15,0,0,0,0
+RNG-15,Captain,DistanceDriver,13,5,-2,2,175,0.210,90,1830,8,-10,0,0,0,0
+RNG-16,Captain,DistanceDriver,13,5,-2,2,175,0.210,90,1830,8,0,0,0,0
+RNG-17,Captain,DistanceDriver,13,5,-2,2,175,0.210,90,1830,8,10,0,0,0,0
+RNG-18,Captain,DistanceDriver,13,5,-2,2,175,0.210,90,1830,8,-5,0,0,0,0
+RNG-19,Captain,DistanceDriver,13,5,-2,2,175,0.210,90,1830,8,5,0,0,0,0
+RNG-20,Captain,DistanceDriver,13,5,-2,2,175,0.210,65,1321,8,-15,0,0,0,0
+RNG-21,Captain,DistanceDriver,13,5,-2,2,175,0.210,65,1321,8,15,0,0,0,0
+RNG-22,Captain,DistanceDriver,13,5,-2,2,175,0.210,75,1525,8,10,0,0,0,0
+RNG-23,Captain,DistanceDriver,13,5,-2,2,175,0.210,75,1525,8,-10,0,0,0,0
+RNG-24,Captain,DistanceDriver,13,5,-2,2,175,0.210,100,2033,8,0,0,0,0

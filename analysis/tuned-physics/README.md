@@ -23,8 +23,9 @@ worst row 3.99 m of carry and 2.98 m sideways - and it is the number the option 
 | `model-calibration.cfg` | stage 1's answer alone, per mold: the tuner's correction from the curve asset to the game's measured flights. Not applied in game |
 | `model-combined.cfg` | stage 1 and stage 2 together on one set of numbers - what the tuner's model flies the TechDisc rows with when no mold is named |
 | `calibration.cfg` | the same stage-1 answer before it was split per mold |
-| `curve-capture.csv` | the flying disc's own `GetCl/GetCd/GetCm` tables, sampled from the curve asset in the shipped game by `Debug.AeroProbeFile`. `fit --curves` and `eval --curves` fly these instead of the three presets compiled into `DiscFlightCurves` |
+| `curve-capture.csv` | the flying disc's own `GetCl/GetCd/GetCm` tables, sampled from the curve asset in the shipped game by `Debug.AeroProbeFile`. `fit --curves` asks for them; `eval`, `predict`, `trail` and `throw` fly these unless `--curves` says otherwise, because the three presets compiled into `DiscFlightCurves` are another disc. A single `throw` also needs the mold's `--turn` and `--fade`: the tuned engine's turn and fade terms are multiplied by them |
 | `game-transfer.csv` | the measured metres between the model's landing and the shipped game's first touch, per mold. `fit --game-bias` and `eval --game-bias` read it |
+| `game-transfer-range.csv` | the same measurement on the Driving Range's flat field, one mold: the same throw read on ground that never drops away. Not the bias this tuning is fitted with |
 | `game-transfer-r5.csv` | the measurement the tuning in `tuned-flight.cfg` was fitted with, kept so that file can be reproduced |
 | `attitude-trails.md` | the model against a game throw frame by frame - position, roll, nose, spin - which is what says the rotational law is the game's and not a law that happens to land right |
 | `acceptance.md` | the in-game 5 m test: how a throw is scored, the rounds, the metres per row |
@@ -46,13 +47,44 @@ flights saved by `tools\techdisc-flights.py`, and writes this folder. Nothing in
 reaches the network: the Tech Disc side is the `sim_*` columns those saved paths were read at,
 so the servers are asked for nothing here, and every throw a run simulates is written out so a
 later run reads an earlier one. Wind is zero in both stages, as the task asks; `--wind x,y,z`
-exists so a wind can be simulated later without changing the model.
+exists so a wind can be simulated later without changing the model. Several target files go after
+one flag (`--sim a.csv b.csv`): two `--sim` flags do not add up, the second replaces the first.
 
 The `tuned-flight.cfg` in this folder is the one the game was thrown with, and it is reproduced
 exactly by that command with `--game-bias game-transfer-r5.csv` in place of `game-transfer.csv`:
 round 6 measured the transfer afresh and the numbers it gave are what `game-transfer.csv` holds
 now. A fit on the fresher measurement moves each mold's numbers by a few hundredths, except the
 Midrange's fade acceleration (2.604 to 1.694 m/s2 per fade number), and reads the same 5 m answer.
+
+## The Driving Range round: faster throws, harder lean
+
+Round 6 of [acceptance.md](acceptance.md) ends at 65 mph and hyzer +10. The Driving Range was built
+to ask the rest of it - a flat field, no wind, nothing in the way - and the answer came back inside
+5 m: 10 Captain throws at 65-100 mph with hyzer -15, 0 and +15, worst carry 4.80 m and worst
+sideways 4.08 m, the disc's first touch against its own Tech Disc flight read at that throw's own
+touch depth.
+
+The flight shape moved with the lie, which is what the plan asks the tune to be bought with. Over the
+24 range conditions, `eval` reads the tuned model against the answer's attitude trail as 1.02 deg of
+roll, 0.43 deg of nose and 0.53 m of height part way through, against 20.65 deg, 3.66 deg and 2.53 m
+with the option off; apex is 0.41 m off and air time 0.14 s off. Against the game's own
+frame-by-frame capture of the same throws (`trail --tuning tuned-flight.cfg`, read to each throw's
+first touch) the model is 2.45 deg of roll, 0.43 deg of nose and 0.88 m of height off, and its
+carry is 0.41 m off on average along those frames. Read at the answer's own five sample times, over
+the ten thrown rows, the shipped disc is 2.17 deg of roll, 0.37 deg of nose and 0.41 m of height from
+the answer and the tuned model's flight of the same release is 0.98 deg, 0.24 deg and 0.46 m from it -
+the tune is the closer of the two to the server's flight, on the game's own thrown rows and in the
+game's own units.
+
+Refitting on both target sets at once - 36 Minoka conditions and the 24 range ones, the trail scored,
+`--game-bias game-transfer.csv` - improves every one of those numbers (0.66 deg roll, 0.22 deg nose,
+0.12 m height, 0.11 m apex, 0.04 s air) and the range's own game-side worst (4.03 m). It does not
+keep the Minoka gate: read through `game-transfer.csv` its worst Minoka row is -5.12 m of carry on
+`CAP-18`, outside the 5 m the acceptance test is kept to, where the shipped `tuned-flight.cfg` reads
+-3.98 m. The one transfer number per mold is what cannot hold both: the fairway's touch sits 2.55 m
+short of the model's plane and the flat field's 4.32 m short, and a fit scored through one of those
+two pays for the other. So the shipped tuning stands, and the range round is measured rather than
+predicted.
 
 ## What is fitted, and how
 
@@ -61,8 +93,10 @@ arithmetic: `DiscFlightBehaviour.FixedUpdate` read out of the decompiled build -
 the disc's coefficient curve, drag, pitching moment, the spin bleed and transverse damping of
 `AngularDragForce`, the inertia tensor from the mold, `WindPushForce`, gravity - so the ten
 numbers below mean the same thing in the tuner and in the game. Its attitude trail is measured
-against a real game throw in [attitude-trails.md](attitude-trails.md): the model lands within
-3.3 m and its roll and nose within 3 deg of the disc the game flew.
+against real game throws: against the throw in
+[attitude-trails.md](attitude-trails.md) the model lands within 3.3 m of the disc the game flew, and
+over the Driving Range round its roll is 2.45 deg off on average and its nose 0.43 deg, per row up to
+3.78 deg of roll on the 100 mph throw.
 
 **Stage 1 calibrates the model on the game's own flights.** It starts from the disc's own curve
 tables - `curve-capture.csv`, sampled off the flying disc in the shipped game - and moves the
@@ -127,10 +161,12 @@ with the game's flight and the tuned flight beside it.
   flight: the model has no terrain, no chains, no roll, and the game's flight has all three. The
   errors in `report.md` are the model's own landing against the saved path, where the worst row is
   6.4 m, and [acceptance.md](acceptance.md) says why the game's number is the smaller one.
-* **Fitted on 36 conditions**, drive-shaped: 40-65 mph, hyzer -10 to +10, three molds. A putt, a
-  roller, a 120 mph throw and a disc with turn -5 are outside the data, and a mold with no section
-  of its own rides on the base numbers - which were fitted with only one midrange flight under
-  them, so nothing here speaks for a putter.
+* **Fitted on 36 conditions** of the shipped game's own flights and of Tech Disc paths: drive-shaped,
+  40-65 mph, hyzer -10 to +10, three molds, with the Driving Range's 24 higher-speed rows
+  (65-100 mph, hyzer -15 to +15, flat ground) measured against that answer rather than fitted into
+  it. A putt, a roller, a 120 mph throw and a disc with turn -5 are outside the data, and a mold with
+  no section of its own rides on the base numbers - which were fitted with only one midrange flight
+  under them, so nothing here speaks for a putter.
 * **Not a wind tuning.** Wind is present in the model and in the game and was set to zero for the
   fitting and for the acceptance round, so the tuning is not a wind correction and a breeze still
   moves a tuned disc. What the wind does to a tuned disc versus to a Tech Disc flight - which has
@@ -139,7 +175,8 @@ with the game's flight and the tuned flight beside it.
 * **One transfer number per mold.** `game-transfer.csv` is a mean over the clean throws of the
   round it was measured on; `transfer` prints each row's spread around it, because one number per
   mold cannot carry that, and it is the reason a round is thrown in the game rather than read off
-  the tuner.
+  the tuner. `game-transfer-range.csv` says how far that one number reaches: on the Driving Range's
+  flat field the same mold sits -4.32 m rather than -2.55 m short of the model.
 * `spinBleedRadPerStep` sits on its bound in both stages (0.04, then 0.05, against the game's own
   0.02); `report.md` says so. `--bounds coarse` was measured as an alternative and came back no
   better, so the bounds are not what limits the fit.

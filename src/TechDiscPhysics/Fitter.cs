@@ -264,11 +264,69 @@ namespace TechDiscPhysics
         /// residual rather than a crash: a tuning that cannot throw a disc is a wrong tuning.</summary>
         public const double BadResidual = 100.0;
 
+        /// <summary>How many readings of a flight's attitude and height the residuals carry. The
+        /// targets file writes five - a fifth, two fifths, three fifths and four fifths of the
+        /// flight's own air time, and the touch itself - and a case whose row states none pays
+        /// nothing for them, which is every game row: the trail of a shipped throw is a
+        /// `Debug.AttitudeProbeFile` capture, not a telemetry row.</summary>
+        public const int AttitudeSamples = AttitudeTarget.MaxSamples;
+
+        /// <summary>Roll, nose and height at each of those readings.</summary>
+        public const int AttitudeSlots = AttitudeSamples * 3;
+
+        /// <summary>What one condition costs in residuals: the four end numbers of the flight,
+        /// plus its attitude trail where the row states one.</summary>
+        public static int SlotsPerCase(FlightMetric[] metrics)
+        {
+            return metrics.Length + AttitudeSlots;
+        }
+
+        /// <summary>Which of the three trail kinds a slot is: 0 roll, 1 nose, 2 height.</summary>
+        public static int AttitudeKind(int slot) { return slot / AttitudeSamples; }
+
+        public static int AttitudeIndex(int slot) { return slot % AttitudeSamples; }
+
+        /// <summary>The name a trail kind is reported under.</summary>
+        public static string AttitudeName(int kind)
+        {
+            switch (kind)
+            {
+                case 0: return "roll";
+                case 1: return "nose";
+                default: return "height";
+            }
+        }
+
+        /// <summary>The scale a trail reading is normalised by. Ten degrees of lean and three
+        /// metres of height are about the sizes at which a person reading a flight says it is the
+        /// wrong flight, and they are about what this tuning can move without moving the lie.</summary>
+        public static double AttitudeScale(int kind)
+        {
+            return kind == 2 ? 3.0 : 10.0;
+        }
+
+        /// <summary>What a trail reading is worth. The acceptance test is the lie, so the trail is
+        /// weighted under carry and the sideways line and over apex and air time: it is the means
+        /// the plan names for reaching that lie - the disc's lean through the flight is what turns
+        /// it - but paid at the lie's rate the fit would buy lean with the landing. Height is the
+        /// cheapest of the three because the apex already pays for the height the flight reaches;
+        /// this only holds the shape under it.</summary>
+        public static double AttitudeWeight(int kind)
+        {
+            switch (kind)
+            {
+                case 0: return 0.22;
+                case 1: return 0.22;
+                default: return 0.10;
+            }
+        }
+
         public static double[] Of(IReadOnlyList<FlightCase> cases, AeroTuning tuning,
                                   Func<FlightCase, AeroTuning, FlightResult> simulate,
                                   FlightMetric[] metrics)
         {
-            double[] r = new double[cases.Count * metrics.Length];
+            int per = SlotsPerCase(metrics);
+            double[] r = new double[cases.Count * per];
             for (int i = 0; i < cases.Count; i++)
             {
                 FlightCase c = cases[i];
@@ -279,11 +337,33 @@ namespace TechDiscPhysics
                 {
                     double v = m == null ? double.NaN : m.Get(metrics[j]);
                     double want = c.Target.Get(metrics[j]);
-                    if (metrics[j] == FlightMetric.EndSpin && !c.Target.HasEndSpin) { r[i * metrics.Length + j] = 0; continue; }
+                    if (metrics[j] == FlightMetric.EndSpin && !c.Target.HasEndSpin) { r[i * per + j] = 0; continue; }
                     if (double.IsNaN(v) || double.IsInfinity(v) || double.IsNaN(want))
-                        r[i * metrics.Length + j] = BadResidual;
+                        r[i * per + j] = BadResidual;
                     else
-                        r[i * metrics.Length + j] = (v - want) / Scale(metrics[j]) * Math.Sqrt(Weight(metrics[j]));
+                        r[i * per + j] = (v - want) / Scale(metrics[j]) * Math.Sqrt(Weight(metrics[j]));
+                }
+
+                // The flight part way through. A row that states no trail pays nothing here; a row
+                // that states one against a flight that cannot say what it was leaning - a
+                // simulator that saved no path - is said as a wrong flight rather than skipped,
+                // because a fit that could not read the trail would stop matching it in silence.
+                AttitudeTarget trail = c.Target.AttitudeOrNone();
+                for (int k = 0; k < AttitudeSlots; k++)
+                {
+                    int j = AttitudeIndex(k);
+                    int at = metrics.Length + k;
+                    if (j >= trail.Count) { r[i * per + at] = 0; continue; }
+                    int kind = AttitudeKind(k);
+                    double want = kind == 0 ? trail.Roll(j) : kind == 1 ? trail.Nose(j) : trail.Height(j);
+                    double got = double.NaN;
+                    double roll, nose, height;
+                    if (m != null && m.SampleAt(trail.Time(j), out roll, out nose, out height))
+                        got = kind == 0 ? roll : kind == 1 ? nose : height;
+                    if (double.IsNaN(got) || double.IsNaN(want))
+                        r[i * per + at] = BadResidual;
+                    else
+                        r[i * per + at] = (got - want) / AttitudeScale(kind) * Math.Sqrt(AttitudeWeight(kind));
                 }
             }
             return r;

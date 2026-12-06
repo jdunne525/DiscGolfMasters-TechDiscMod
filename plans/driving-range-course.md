@@ -149,20 +149,66 @@ driving range: driving range offered (card added); no range hole loaded yet; …
 ```
 
 so the offer runs, the base selection finds `canon_bronze` and its `Canon_Park` scene, all six new
-patches bind, and no exception is logged. **The field itself was not yet observed in a loaded
-hole**: the walk from the menu stopped at the EA build's modal `GAME MODIFICATION DETECTED`
-dialog, whose OK button logs `is not clickable right now` under the UI driver and whose Enter
-dismissal needs the window foreground — this session's foreground window was `Idle`, i.e. no
-window at all. Re-run it with `_sandbox\run-range.sh DR-range card row` on an unlocked desktop and
-read the lines it prints: `driving range: field built in scene Canon_Park at y … over 2000 m …`
-and then `flight telemetry: row=…` with `range=1`.
+patches bind, and no exception is logged.
+
+## The field in a loaded hole, and a round thrown on it
+
+The field has since been built in a loaded hole and thrown on, on an unlocked desktop. The card was
+not reached: this build's front end opens on the course-picker page (four course cards, one Daily
+Challenge card) rather than on the main menu's SOLO row, and the card route that
+`_sandbox\run-range.sh` walks did not find the Driving Range card among the pointer's entries. The
+round was therefore flown the other way the course offers - `Debug.DrivingRangeOnHole = true` with
+`TechDisc.DrivingRangeCourse = false`, which builds the field on whatever hole the game was playing
+and leaves the card unoffered:
+
+```
+driving range: this hole's weather is Calm 0.0 m/s (it came in as Gentle Breeze at 5.0 m/s);
+  WeatherManager now reports 0.0 m/s, which is what GetWindAtPos is multiplied by …
+driving range: field built in scene Canon_Park at y 39.99 over 2000 m; terrain Terrain off as
+  ground and paint; 3062 terrain trees and 7 detail patches off …; 1011 prop objects switched off
+driving range: the loaded hole is the driving range - flat field, no wind, nothing in its way
+  (scene Canon_Park); … This hole is the field because Debug.DrivingRangeOnHole is on; the course
+  being played is Canon_gold.
+flight telemetry: row=RNG-04 mode=game … wind: off (calm), 2077 samples taken by the flight, 2077
+  answered calm, 0 answered with the named wind; ground: the driving range's flat field at y 39.99,
+  no hole terrain under it; … CLEAN
+```
+
+and the row that line wrote carries `range 1` and `range_field_y 39.993`, which is what says the
+throw was flown on the field and not on the hole's own ground.
+
+Ten Captain throws followed, at 65, 70, 80, 90 and 100 mph with hyzer -15, 0 and +15, and what they
+measured is in
+[../analysis/tuned-physics/acceptance.md](../analysis/tuned-physics/acceptance.md):
+the first touch within 5 m of each throw's Tech Disc flight on both numbers, worst 4.80 m of carry
+and 4.08 m across. Files: `analysis\flight-comparison\data\dr-range-captain-r1.csv` (telemetry),
+`dr-range-captain-r1-attitude.csv` (the disc's frame-by-frame attitude),
+`flight-requests-range.csv` (the releases), `../analysis/flight-comparison/acceptance-dr-1.csv`
+(the scoring).
+
+The scratch route that got there is `_sandbox\dr-range.sh` (stage, launch, dismiss the modification
+dialogs, walk whatever front-end screen is up) with `_sandbox\press-needle.sh` for one pointer step
+and `_sandbox\throw-loop.sh` for the throws. Two things it learned:
+
+* The EA anti-cheat quits the game while the pointer is still hunting the menu, so the
+  `GAME MODIFICATION DETECTED` dialogs are dismissed with Enter *before* the UI driver is turned on,
+  and each pointer step is read from the pointer's own log line rather than guessed at a button index.
+* The field was reached on the hole the game was already playing (`Canon_Park`), so a session that
+  has once been driven onto a hole can be re-run without walking the front end again.
 
 ## Limits worth knowing
 
 * The field is a `Plane` primitive on the `Terrain` layer. The player's footing reads that layer,
   so walking works; the tee pad's own mesh is left where it was, at the field's height.
 * Objects on a layer no shipped course uses are left standing, and the build line counts how many
-  of the named layers this build does not have.
+  of the named layers this build does not have. Measured on the round above: the cleared count was
+  1011, and a disc still met `Rock_Overgrown_I_LOD00`, `Concrete_fence_element_LOD0` and `Cube (67)`
+  - those sit on `Default`, the layer the player, the disc and the UI live on, so switching it off
+  would switch the thrower off with them. The recorder writes a row's contacts in the order they
+  happened, and the field is the first entry in every row of that round, so the props were met during
+  the roll and the first touch the telemetry row measures is its own. The clean flag is about a hard
+  speed drop and not about what was touched, so it is the `hit[...]` list that says what a disc met -
+  five of that round's seven clean rows met a prop somewhere in the roll.
 * `Terrain.drawTreesAndFoliage` has no getter in this build's metadata, so leaving the range hands
   back "foliage drawn" rather than the value the course had.
 * A round started before the field was built keeps the weather it started with until the field is

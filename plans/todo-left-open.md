@@ -113,7 +113,11 @@ panel is what the installer is for".
    tuned disc with the hole's wind and a simulated path without it will disagree *more* in a
    breeze, not less. One run with `Debug.NoWind` off and the option both ways says how much a
    breeze moves a tuned disc; after that the wind term can be fitted the same way the rest of it
-   was, with the tuner's `--wind` and rows flown in a named wind. What the tuning also does not
+   was, with the tuner's `--wind` and rows flown in a named wind. What has been measured since, with
+   the tune on: round dr-1 on the Driving Range, 10 Captain throws at 65-100 mph with hyzer -15 and
+   +15, first touch within 5 m of each throw's own Tech Disc flight (worst 4.80 m of carry, 4.08 m
+   across) and the flight shape beside it - the tuned model 1.02 deg of roll, 0.43 deg of nose and
+   0.53 m of height off the answer's trail. What the tuning also does not
    know: it is fitted on 36 conditions of drive-shaped throws over three molds (Captain, Explorer,
    Fuse) at 40-65 mph and hyzer -10 to +10, so a putt, a roller, a forehand, a disc with turn
    outside the -2 to 0 range and a mold with no section of its own are outside the data, and
@@ -163,8 +167,45 @@ panel is what the installer is for".
    (`WindDrift.FeelsWind`, where the shipped step gates only its push), and `TechDisc.WindStrength`
    defaults to 0.5 rather than 1, which is half the acceleration the rows above were measured at - so
    a headwind now costs a path-driven disc roughly half of that 40.8 m and a tailwind returns about
-   half of the 27.7 m, neither of them re-thrown. Re-measuring both directions at the default, on the
-   same tee and with the game's own disc beside them, is the row this item still owes, and so is a
-   flight on the shipped build since the disc's rotation changed: the spin the path carries
-   (`DiscAttitude.cs`) is measured by `tools\panel-test.cmd` and not yet by a trail file, because the
-   machine was locked (`LockApp`) before the menu walk reached a hole.
+   half of the 27.7 m, neither of them re-thrown. Half is a stopgap, not a fit: the headwind's own
+   fitted value is 0.35, a tailwind needs far less than half, and the crosswind push already matches
+   at strength 1, so one multiplier halves the term that transfers well. The refit is planned in
+   [wind-refit-on-a-path.md](wind-refit-on-a-path.md) - the cells to throw at Minoka and on the
+   Driving Range, the two-branch drag curve they fit, where that curve lives, and the gate. Re-
+   measuring both directions at the default, on the same tee and with the game's own disc beside
+   them, is the row this item still owes, and so is a flight on the shipped build since the disc's
+   rotation changed: the spin the path carries (`DiscAttitude.cs`) is measured by
+   `tools\panel-test.cmd` and not yet by a trail file, because the machine was locked (`LockApp`)
+   before the menu walk reached a hole.
+
+10. **One transfer number per mold does not hold two grounds.** On the Driving Range's flat field the
+    DistanceDriver's first touch sits -4.32/-1.75 m from the model's flight of the same throw
+    (`analysis\tuned-physics\game-transfer-range.csv`), where the Minoka fairway measured -2.55/-0.06 m
+    (`game-transfer.csv`, the bias the tuning is fitted with). `GameTransfer` holds one pair per mold,
+    so a fit scored through either of them pays for the other: refitting on both target sets at once
+    improves the range's own numbers (0.66 deg of roll, 0.22 deg of nose, game-side worst 4.03 m) and
+    puts the worst Minoka row outside 5 m, at -5.12 m of carry on `CAP-18`. What would settle it is a
+    transfer read per row rather than per mold - the touch depth a row already carries, asked of a
+    table keyed by mold and depth - which `fit --game-bias` and `eval --game-bias` cannot do today.
+    Until then the range answer is thrown in the game rather than predicted, which is how round dr-1
+    was reported.
+11. **The Driving Range card has not been reached from the front end.** The field works on the hole the
+    game is playing - `Debug.DrivingRangeOnHole`, measured with ten throws - while the card route
+    (`TechDisc.DrivingRangeCourse`) has been measured only as far as `driving range: driving range
+    offered (card added)`. This build's front end opens on the course-picker page rather than the main
+    menu's SOLO row, and the range card was not among the pointer's entries there. Whether it appears
+    from another entry, and what a round played *as* the card does with its borrowed par and basket,
+    are unmeasured. See [driving-range-course.md](driving-range-course.md), "The field in a loaded
+    hole, and a round thrown on it".
+12. **The game's disc loses spin about twice as fast as the model's, and nothing scores it.** On the
+    Driving Range round the flying disc gave up 9-37% of its rpm before the field and the model's
+    flight of the same release 5-19% - RNG-04 1408 rpm to 1192 in game against 1423 to 1307 in the
+    model, mean 123 rpm apart at the touch and 80 rpm over the answer's five sample times - because
+    `spinBleedRadPerStep` is fitted through what a flight lands at, never through what it arrives at in
+    rpm. It is worth doing because spin is the denominator of the precession rate, so it is the same
+    error as the roll one step back. The Tech Disc side cannot settle it: the saved answers state no
+    spin, and the rotation their quaternions make about the disc's own axis sums to 495-694 rpm
+    whatever the throw was asked at - the answer carries the tilt, not the spin rate. What would settle
+    it is the game's own `Debug.AttitudeProbeFile` trail as a residual of its own in stage 1, on the
+    capture this round already wrote (`analysis\flight-comparison\data\dr-range-captain-r1-attitude.csv`);
+    `_sandbox\spin-trail.py` (scratch) is the reading that found it. The round's lie holds either way.

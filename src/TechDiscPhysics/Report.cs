@@ -138,12 +138,13 @@ namespace TechDiscPhysics
                 if (r.Path.Count == 0) continue;
                 string file = Path.Combine(dir, Sanitize(c.Origin + "-" + c.Throw.Label) + ".csv");
                 StringBuilder sb = new StringBuilder();
-                sb.AppendLine("t_sec,carry_m,right_m,height_m,speed_mps,spin_rpm,aoa_deg,tilt_deg,target_carry,target_right,target_apex,target_air_sec");
+                sb.AppendLine("t_sec,carry_m,right_m,height_m,speed_mps,spin_rpm,aoa_deg,tilt_deg,roll_deg,nose_deg,target_carry,target_right,target_apex,target_air_sec");
                 foreach (FlightSample s in r.Path)
                 {
                     StringBuilder line = new StringBuilder();
                     Num(line, s.TimeSec); Num(line, s.CarryM); Num(line, s.RightM); Num(line, s.HeightM);
                     Num(line, s.SpeedMps); Num(line, s.SpinRpm); Num(line, s.AoaDeg); Num(line, s.TiltDeg);
+                    Num(line, s.RollDeg); Num(line, s.NoseDeg);
                     Num(line, c.Target.CarryM); Num(line, c.Target.RightM); Num(line, c.Target.ApexAboveReleaseM);
                     Num(line, c.Target.AirTimeSec);
                     sb.AppendLine(line.ToString());
@@ -213,6 +214,20 @@ namespace TechDiscPhysics
                                                           : OrNaN(stage.MeanAbsErrorAfter, name);
                     double a = OrNaN(stage.MeanAbsErrorFitted, name);
                     sb.AppendLine("| " + name + " | " + Fmt(b) + " | " + Fmt(a) + " |");
+                }
+                // The flight part way through, which is how the plan asks for the lie to be
+                // reached: the disc's lean through the flight is what turns it, so a fit that only
+                // matched the lie would be a fit that got the right answer the wrong way.
+                for (int kind = 0; kind < Residuals.AttitudeSlots; kind += Residuals.AttitudeSamples)
+                {
+                    int which = kind / Residuals.AttitudeSamples;
+                    string name = Residuals.AttitudeName(which);
+                    double b = stage.Name == "calibrate" ? OrNaN(stage.MeanAbsErrorIdentity, name)
+                                                          : OrNaN(stage.MeanAbsErrorAfter, name);
+                    double a = OrNaN(stage.MeanAbsErrorFitted, name);
+                    if (double.IsNaN(b) && double.IsNaN(a)) continue;
+                    sb.AppendLine("| " + name + " part way through (" + (which == 2 ? "m" : "deg")
+                                  + ") | " + Fmt(b) + " | " + Fmt(a) + " |");
                 }
                 sb.AppendLine();
                 sb.AppendLine("Sum of squared normalised residuals: "

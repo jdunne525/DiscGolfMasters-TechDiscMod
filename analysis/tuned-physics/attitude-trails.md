@@ -81,6 +81,65 @@ approximates. It is left as a known floor rather than fitted away, because the t
 scale buys the same few degrees and the acceptance is measured in the game, where the game's own
 rate holds.
 
+## The Driving Range capture, with the tune on
+
+`data\dr-range-captain-r1-attitude.csv` is a second capture, thrown on the Driving Range's flat
+field (`_sandbox\cfg\DR-tune.cfg`, tag `dr-tune`): 10 Captain releases at 65-100 mph, hyzer -15, 0
+and +15, `TechDisc.FlightEngine = TunedBaseGameEngine`. That is the tuned disc, not the game as
+installed, so it is compared against the tuned model and not used as evidence about the law - the
+three throws above stay the measurement of the unmodified flight.
+
+`trail --file data\dr-range-captain-r1-attitude.csv --all --tuning tuned-flight.cfg` flies each
+release again in the model and writes both, frame by frame. That dump is sampled over the whole
+captured throw, and the game's disc rolls on for seconds after it meets the field while the model's
+stands where it landed, so the means below are read only over the frames up to each throw's own first
+touch - the number the acceptance row measures (`_sandbox\trail-means.py`, scratch, pairs the dump
+with the telemetry's `touch_time`):
+
+| throw | mean roll error | mean nose error | mean height error | mean carry error along the frames |
+|---|---|---|---|---|
+| RNG-20, 65 mph, hyzer -15 | 1.68 deg | 0.25 deg | 0.47 m | 0.37 m |
+| RNG-21, 65 mph, hyzer +15 | 1.72 deg | 0.57 deg | 0.77 m | 0.48 m |
+| RNG-01, 70 mph, hyzer -15 | 2.06 deg | 0.28 deg | 0.54 m | 0.47 m |
+| RNG-04, 70 mph, hyzer 0 | 2.31 deg | 0.47 deg | 0.80 m | 0.39 m |
+| RNG-07, 70 mph, hyzer +15 | 2.04 deg | 0.25 deg | 1.19 m | 0.29 m |
+| RNG-08, 80 mph, hyzer -15 | 2.61 deg | 0.29 deg | 0.59 m | 0.33 m |
+| RNG-11, 80 mph, hyzer 0 | 2.87 deg | 0.47 deg | 0.87 m | 0.48 m |
+| RNG-14, 80 mph, hyzer +15 | 3.23 deg | 0.68 deg | 1.22 m | 0.40 m |
+| RNG-16, 90 mph, hyzer 0 | 3.28 deg | 0.42 deg | 0.91 m | 0.54 m |
+| RNG-24, 100 mph, hyzer 0 | 3.78 deg | 0.37 deg | 0.93 m | 0.38 m |
+
+Over the 2919 frames those ten throws reach: roll 2.45 deg, nose 0.43 deg, height 0.88 m, carry
+0.41 m, sideways 0.72 m, spin 50-134 rpm. The roll error grows with speed, which is the same
+7%-slow axis step named above showing up where there is more of it to see: on RNG-24, 100 mph, the
+game's disc has rolled 93 deg by the frame it meets the field and the model is 9 deg behind it there,
+and that row's 3.78 deg is its mean over a flight that starts with the two agreeing. The same row is
+0.38 m off on carry, which is the shape paid for rather than the lean.
+
+Against the Tech Disc answer's own trail the two are read at the answer's five sample times
+(`sim_att_*` in `data\techdisc-flights-range-targets.csv`), each reading before that throw's first
+touch - 41 readings over the ten throws. The game's disc is 2.17 deg of roll, 0.37 deg of nose and
+0.41 m of height from the answer at those times; the tuned model's flight of the same release is
+0.98 deg, 0.24 deg and 0.46 m from it; the model against the game at the same times is 2.56 deg,
+0.40 deg and 0.81 m, which is the 2-3 deg the frame table above measures. Both lean a little harder
+than the answer does, the game about twice as much as the model, and the lean is the biggest error
+left rather than a one-way bias: the round's largest miss, RNG-07 at -4.80 m of carry, is a hyzer +15
+row, while the other +15 row, RNG-21, lands 3.64 m long of the answer.
+
+Spin goes the other way, and is the one number the round says the tune does not hold. The game's disc
+gives up roughly twice the fraction of its spin that the model's does before the field: RNG-04 starts
+at 1408 rpm (the swing asks 1423) and reads 1192 rpm at the field, 15% gone, where the model's flight
+of the same release reads 1307 rpm, 8% gone; over the ten throws the game loses 9-37% and the model
+5-19%, the two largest losses being the round's two longest flights, RNG-21 and RNG-07. Mean gap at the
+touch 123 rpm, over the answer's five sample times 80 rpm - `_sandbox\spin-trail.py` (scratch) reads
+the probe's `spin_rpm`, the model path's `spin_rpm` and the answer's orientations at those five times.
+That script is also how the Tech Disc side was found out: the answer states no spin, and the rotation
+its quaternion makes about the disc's own axis sums to 31-89 turns over a flight, 495-694 rpm, whatever
+the throw was asked at - 47 turns over RNG-24's 4.09 s against a release of 2033 rpm. The answer
+therefore checks the disc's tilt and not its spin rate, and the spin gap can only be closed against the
+game's own trail: `spinBleedRadPerStep` is fitted today through what a flight lands at, not through
+what it arrives at in rpm.
+
 ## What it changed
 
 * `DiscSpec.PrecessionInertia` - `(jz - jxy) * mass`, the denominator the trail divides by, kept

@@ -301,6 +301,16 @@ wind stays out of scope, and `todo-left-open.md` item 9 still says so.
   path overwrites cannot have, and the Minoka measurement is 40.8 m of carry lost to a 5 m/s headwind
   against the game's 14.1 m. `WindDragFraction` stays at 1 so the two halves stay separately readable,
   and a run wanting the shipped acceleration asks for `WindStrength = 1`.
+* **The half is a stopgap, and the refit is written down.** Asked afterwards why half was chosen when
+  the game's wind response is that different, the answer is that half was the task's own number and
+  one knob - and it is wrong in three directions at once: the headwind's fitted value is 0.35, a
+  tailwind needs far less than half, and the crosswind push already matches at strength 1, so one
+  multiplier halves the term that transfers well. `plans\wind-refit-on-a-path.md` is the refit: the
+  cells to throw at Minoka Springs and on the Driving Range, the two-branch fitted drag curve they
+  produce (`WindResponse.cs`, checkable in the panel), the `WindDragShape` and `WindPushFraction`
+  keys that make the two halves independently fittable, the gate, and what the defaults become when
+  it is met. The first four throws of that plan are the `0.5` default's own head/tail/cross rows,
+  which have never been thrown.
 * **Checked:** 515 panel checks (31 new: the gate, the default, the spin conversion and its RPM
   readback, the aliased turn refused, the lean clamp, the bleed, what the handback points at, and 100
   steps of the game's own moment on a spinning body against one that is not), 242 panel selftest
@@ -316,6 +326,80 @@ wind stays out of scope, and `todo-left-open.md` item 9 still says so.
   handback's `handed back spinning at NNNN rpm about its own axis (0.9x of the release spin)` with
   `N sampled under 1 m off the ground, where no wind term is applied`, and the trail file's
   `spin_rpm` column holding near the release RPM instead of near zero.
+
+## Added 2026-12-06 (task `aYkw39wp5Ysk`): the tune measured at 65-100 mph and hyzer +-15, on the Driving Range
+
+The ask was the Captain's physics at speeds and leans the first acceptance round never reached,
+measured in the Driving Range with the disc's **first touch** as the lie, inside 5 m of its Tech Disc
+flight on carry and sideways, and the flight itself matched as closely as it can be - roll, nose,
+spin, height.
+
+* **It holds, and the shipped `tuned-flight.cfg` stands unchanged.** Round dr-1: 10 throws at 65,
+  70, 80, 90 and 100 mph with hyzer -15, 0 and +15, launch 8, nose 0, wind off, on the flat field -
+  worst carry 4.80 m (`RNG-07`, 70 mph at hyzer +15), worst sideways 4.08 m, every row inside 5 m on
+  both. `analysis\flight-comparison\acceptance-dr-1.csv` scores it; `data\dr-range-captain-r1.csv`
+  and `data\dr-range-captain-r1-attitude.csv` are the telemetry and the per-frame capture;
+  `analysis\flight-comparison\data\flight-requests-range.csv` and `data\techdisc-flights-range\`
+  are the releases and the saved answers; `data\techdisc-flights-range-targets.csv` is those answers
+  read at each throw's own touch depth. The write-up is
+  [../analysis/tuned-physics/acceptance.md](../analysis/tuned-physics/acceptance.md) and its
+  attitude section is in [../analysis/tuned-physics/attitude-trails.md](../analysis/tuned-physics/attitude-trails.md).
+* **The flight shape, not only the lie.** Scored against the answer's quaternion trail at the
+  answer's own five sample times, the tuned model is 1.02 deg of roll, 0.43 deg of nose and 0.53 m of
+  height off across the 24 range conditions (20.65 deg, 3.66 deg, 2.53 m with the option off), apex
+  0.41 m and air time 0.14 s off. Against the game's own capture of the same ten throws, read to each
+  throw's first touch, it is 2.45 deg of roll, 0.43 deg of nose, 0.88 m of height and 0.41 m of carry.
+  At those same five times over the ten thrown rows the shipped disc is 2.17 deg of roll, 0.37 deg of
+  nose and 0.41 m of height from the answer and the tuned model's flight of the same release is 0.98
+  deg, 0.24 deg and 0.46 m - the tune sits closer to the server's flight than the shipped disc does.
+  Spin is where it does not hold: the game's disc gives up about twice the fraction the model's does
+  before the field (RNG-04 1408 rpm to 1193 in game against 1423 to 1307 in the model; 9-37% over the
+  round against 5-19%, mean 123 rpm apart at the touch), and the losses follow how long the disc is in
+  the air.
+* **Four tool bugs found on the way, all fixed.**
+  `tools\techdisc-flights.py --targets --depths` read a game row's `touch_above_release` as the depth
+  itself; the telemetry writes the touch's height *relative to the release*, negative below it, and the
+  depth is the distance below, so it is negated now. Before that every thrown row was read 1.3 m above
+  its own release - on the way down, which `sample_at_height` accepts - and the target carries came out
+  30-40 m short of the flights they stood for.
+  `eval` flew the code's preset curve tables unless `--curves` was given, unlike `predict` and `trail`;
+  read that way the same rows showed 37 m of mean carry error, which is a different disc and not a
+  verdict on the tuning. `eval` now defaults to `analysis\tuned-physics\curve-capture.csv`, says which
+  curves it flew, and `help` says so.
+  The trail means in `Tuner.MeanAbs` and in `Program`'s eval loop indexed the *slot* where they meant
+  the *kind*, so the nose line printed the height error and both lines read the same number (0.534).
+  `MathTests.TheTrailMeansSayWhichOfTheThreeTheyAre` holds the three apart now.
+  `throw` flew the code's preset tables unless `--curves` was given, and flew the named mold with turn
+  and fade 0 whatever mold was named - and the tuned engine's turn and fade terms are multiplied by
+  those numbers, so a Captain thrown as turn -2, fade 2 was flown as a disc that neither turns nor
+  fades. `throw` now defaults to `analysis\tuned-physics\curve-capture.csv` like the other commands,
+  takes `--turn` and `--fade` and sets them on the spec it flies; with turn -2 and fade 2 it
+  reproduces `predict`'s landing to the last digit (RNG-07, 144.428 m both ways).
+* **What the flat field measures.** Every touch came 1.28-1.39 m below its release, which is the height
+  this game releases a disc from; `transfer` over the round's clean rows gives DistanceDriver
+  -4.32/-1.75 m against the model's flight of the same throw where the Minoka fairway gave
+  -2.55/-0.06 m, and that is written to `analysis\tuned-physics\game-transfer-range.csv` as a reading,
+  not as the bias the tuning is fitted with.
+* **A refit that buys fidelity and spends the Minoka margin.** Fitting the 36 Minoka and 24 range
+  conditions together, trail scored, `--game-bias game-transfer.csv`, improves everything on the range
+  (0.66 deg roll, 0.22 deg nose, 0.12 m height, 0.11 m apex, 0.04 s air, game-side worst 4.03 m) and
+  puts the worst Minoka row at -5.12 m of carry on `CAP-18` where the shipped tune reads -3.98 m. Not
+  promoted: one transfer number per mold cannot hold a fairway touch and a flat touch at once, and the
+  acceptance test is the lie. Its output is scratch (`_sandbox\fit-r8`); nothing in `analysis\tuned-physics\`
+  came from it.
+* **Checked:** `tests\TechDiscPhysics.Tests` 74 passing, four of them new - the trail scored at the
+  times its row names rather than at the flight's own end, what a flight says when it met the ground
+  before a named time, the three trail means each naming their own kind, and a saved path's quaternion
+  reading back the hyzer it was asked at - and `src\TechDiscPhysics` builds 0 warnings 0 errors. The
+  plugin is untouched this task, so the panel, selftest, reader and uninstall suites had nothing to
+  re-read.
+* **Scratch, not in git:** `_sandbox\cfg\DR-tune.cfg` and `dr-tune-script.csv` (the round),
+  `_sandbox\dr-range.sh` (dialog dismissal, front-end walk), `_sandbox\press-needle.sh` (one pointer
+  step, read from the pointer's own line), `_sandbox\dr-attitude.py` (the game's capture against the
+  answer's trail, stopped at the first touch, and the model's paths against both),
+  `_sandbox\model-paths-dr1\` (the ten model paths, each at its throw's own touch depth),
+  `_sandbox\trail-means.py` and `_sandbox\trail-dr-tuned.txt` (the `trail --all` dump the frame means
+  are read from), `_sandbox\throw-loop.sh`, `_sandbox\fg.ps1`.
 
 ## Since this file was written: the TechDisc API side
 

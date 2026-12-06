@@ -126,6 +126,11 @@ namespace TechDiscPhysics
                 bool hasSpin = false;
                 foreach (FlightCase x in group) if (x.Target.HasEndSpin) hasSpin = true;
                 t.HasEndSpin = hasSpin;
+                // The trail is not averaged: repeats of one release fly the same path, so the
+                // readings of the row that has them are the condition's. Times averaged across a
+                // row that states them and one that does not would name a time no flight was read at.
+                foreach (FlightCase x in group)
+                    if (x.Target.Attitude != null && x.Target.Attitude.Has) { t.Attitude = x.Target.Attitude; break; }
                 FlightCase avg = new FlightCase
                 {
                     Throw = first.Throw,
@@ -210,6 +215,11 @@ namespace TechDiscPhysics
                 AirTimeSec = air,
                 EndSpinRpm = spinRpm,
                 HasEndSpin = !double.IsNaN(spinRpm),
+                // What the flight looked like part way through, when this row states it. Read only
+                // from a row that flew the path it carries, for the same reason its sim_carry is
+                // read only then: the recorder leaves the last request's numbers in the columns of
+                // the game throw that followed it.
+                Attitude = fromPath ? ReadAttitude(f, col) : null,
             };
             return new FlightCase
             {
@@ -218,6 +228,27 @@ namespace TechDiscPhysics
                 Source = file,
                 Origin = origin,
             };
+        }
+
+        /// <summary>The flight part way through, from the columns tools\techdisc-flights.py writes
+        /// beside the end numbers: the time, the roll, the nose and the height at each of the named
+        /// times through the flight. A column missing, or a time that is not a time, leaves that
+        /// reading out rather than inventing one, so a file written before these columns existed
+        /// reads as a flight with no trail and pays nothing for it.</summary>
+        private static AttitudeTarget ReadAttitude(string[] f, Dictionary<string, int> col)
+        {
+            AttitudeTarget trail = new AttitudeTarget();
+            for (int i = 1; i <= AttitudeTarget.MaxSamples; i++)
+            {
+                double t = Num(f, col, "sim_att_sec" + i);
+                double roll = Num(f, col, "sim_att_roll" + i);
+                double nose = Num(f, col, "sim_att_nose" + i);
+                double height = Num(f, col, "sim_att_height" + i);
+                if (double.IsNaN(t) || t <= 0 || double.IsNaN(roll) || double.IsNaN(nose)
+                    || double.IsNaN(height)) continue;
+                trail.Add(t, roll, nose, height);
+            }
+            return trail;
         }
 
         /// The release, rounded: two rows that differ by 0.01 mph are the same throw. The side is
