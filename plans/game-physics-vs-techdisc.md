@@ -448,6 +448,20 @@ The patch, and why it stays inside the game's rules:
 * fail open — a slow, rejected or absent flight falls back to A, which is what the plugin does
   for every other failure today.
 
+**One line of that list was wrong in play, and it is the line about the spin.** The returned
+quaternions do contain the axial spin, and that is the problem rather than the convenience: a disc
+spinning 18 times a second turns further than half a revolution between two samples tens of
+milliseconds apart, so the turn between them is only ever reported the short way round, and dividing it by the frame's time writes up to 157 rad/s about an axis that changes frame to frame
+onto the body as its angular velocity. Two things came of that in play — a body with nothing along
+its own axis carries no angular momentum, so its axis holds nothing up and the disc tumbles, and at
+the handback `PitchingMoment` pushes a torque on a body with no angular momentum, which swings the
+axis to where the torque points instead of precessing it, so a disc that was flying level rolled
+over on the fairway. What the path player writes now is stated in
+`plans\techdisc-implementation.md` and held in `src\TechDiscInput.Il2Cpp\DiscAttitude.cs`: the spin
+comes from the throw — the game's own `launchRPM * 0.10472`, read off the body `AccelerateDisc` just
+wrote — bled at the shipped `AngularDragForce` rate, and the samples contribute only the tilt of the
+disc's face normal, clamped.
+
 What it costs in play: the airborne part stops responding to wind, gusts and terrain
 following, and the sim's ground is a plane, so `maxVerticalDrop` has to match the hole (or the
 disc must be handed over above the real ground). Replay and multiplayer keep working because

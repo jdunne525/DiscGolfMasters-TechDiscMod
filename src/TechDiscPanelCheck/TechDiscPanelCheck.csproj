@@ -61,6 +61,13 @@
     <Compile Include="..\TechDiscInput.Il2Cpp\ArmStyleRule.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscFlight.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\WindDrift.cs" />
+    <!-- DiscAttitude.cs is how a disc flying a played-back path is spun: the throw's own spin about
+         the disc's axis, plus the clamped part of the path's reported turn that lies across that
+         axis. It is the file that says why writing the path's quaternion delta onto the body as its
+         angular velocity tumbles the disc, and it is doubles with no Unity in it, so the spin a disc
+         is handed back with - the thing its first frame of the game's aerodynamics depends on - is
+         measured here rather than by watching a disc roll over on the fairway. -->
+    <Compile Include="..\TechDiscInput.Il2Cpp\DiscAttitude.cs" />
     <!-- FlightRule.cs is which engine flies a disc - the game's own unmodified, the tuned game
          engine, or a Tech Disc path - decided from how the disc was thrown, plus the ranges the
          flight request's four disc numbers have to sit inside. It is doubles and bools with no

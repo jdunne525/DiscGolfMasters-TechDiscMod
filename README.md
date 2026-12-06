@@ -179,13 +179,33 @@ path - `WindPushForce`, the downwind push the game applies above a metre off the
 drag the changed airspeed adds - so a headwind shortens such a flight and a crosswind drifts it.
 The path flown is still the still-air path that came back: the wind's lift and pitching-moment
 halves cannot be put on a disc whose pose is written from the path every frame, and a lift delta on
-top of a path that already balances gravity climbs the disc out of it. `TechDisc.WindStrength` sets
-how hard both terms push, and `TechDisc.WindDragFraction` the drag half alone - which is the half
+top of a path that already balances gravity climbs the disc out of it. Both terms are applied only
+above a metre off the ground, where a disc catches no wind at all - the shipped step gates only its
+push there, and reading the hole's wind into the drag of a disc that has already met the ground is
+what moved a disc that should have been rolling. `TechDisc.WindStrength` sets how hard both terms
+push and is **0.5 by default**, half the shipped step's accelerations, because those accelerations
+belong to a response - the lift the same airspeed adds, the moment that turns the disc into the
+wind, the climb and the longer flight that follow - none of which a disc whose pose comes from a
+still-air path can have. `TechDisc.WindDragFraction` sets the drag half alone, which is the half
 that does not transfer well: at Minoka Springs a 5 m/s crosswind moved the game's disc 13.1 m
 downwind and a disc flying the path 11.7 m, which matches, while a 5 m/s headwind cost the game's
-throw 14.1 m of carry and cost the same throw on the path 40.8 m.
+throw 14.1 m of carry and cost the same throw on the path 40.8 m at strength 1.
 [analysis/flight-comparison/wind-minoka/README.md](analysis/flight-comparison/wind-minoka/README.md)
 is that measurement.
+
+**A disc flying a path keeps the spin the throw gave it.** The path drives the disc's position and
+velocity, but a disc's rotation is not a position: it is the state the game inherits the frame it
+takes the disc back, and it is what holds the disc's axis up. A body written with no spin along its
+own axis carries no angular momentum, so the pitching moment `DiscFlightBehaviour.PitchingMoment`
+pushes every step swings that axis to wherever the moment points instead of precessing it - which is
+a disc tumbling through the air and rolling over as it lands. The turn the path's quaternion samples
+report between frames is not the disc's angular velocity either: a disc spinning 18 times a second
+moves further than half a turn between frames, so the reported turn is the aliased short way round,
+and 180 degrees in a 20 ms frame is 157 rad/s about an axis that changes frame to frame.
+`src/TechDiscInput.Il2Cpp/DiscAttitude.cs` is the rule: the spin comes from the throw - the game's
+own `launchRPM * 0.10472`, read off the body it just wrote - bled at the game's own rate, and the
+path contributes only the tilt of the disc's face normal, clamped. `tools\panel-test.cmd` checks the
+arithmetic, including that the spin handed back points within a few degrees of the disc's own axis.
 
 **The disc the path is computed for is the disc that flies.** A path is a flight for one disc, and
 the game plays it back onto the disc it is throwing, so the request asks for that disc's own

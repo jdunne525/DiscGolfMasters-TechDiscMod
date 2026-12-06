@@ -158,3 +158,13 @@ panel is what the installer is for".
    half answered; and nothing has been measured with `TechDisc.TunedFlight` and the wind term
    together, or on a hole whose own breeze is the wind rather than a named one. The path's ground
    is still its own flat plane, so wind cannot move a disc onto terrain the path never saw.
+   Two things changed since that measurement, both of them about how hard a wind should move a disc
+   the game's aerodynamics are not flying: both terms now hold below 1 m off the ground
+   (`WindDrift.FeelsWind`, where the shipped step gates only its push), and `TechDisc.WindStrength`
+   defaults to 0.5 rather than 1, which is half the acceleration the rows above were measured at - so
+   a headwind now costs a path-driven disc roughly half of that 40.8 m and a tailwind returns about
+   half of the 27.7 m, neither of them re-thrown. Re-measuring both directions at the default, on the
+   same tee and with the game's own disc beside them, is the row this item still owes, and so is a
+   flight on the shipped build since the disc's rotation changed: the spin the path carries
+   (`DiscAttitude.cs`) is measured by `tools\panel-test.cmd` and not yet by a trail file, because the
+   machine was locked (`LockApp`) before the menu walk reached a hole.

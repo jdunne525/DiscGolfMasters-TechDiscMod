@@ -34,6 +34,22 @@
 // so a torque has nothing to turn, and a lift delta pushed on top of a path that already balances
 // gravity climbs the disc out of it (WindDrift's header does that arithmetic). The option is off
 // by default, and off asks for nothing and adds nothing.
+// Two things that term holds which the shipped step does not, both of them because a driven disc is
+// not a disc the game's aerodynamics are flying: it catches no wind below a metre off the ground,
+// both terms (`WindDrift.FeelsWind`), and its strength is half the shipped step's accelerations by
+// default (`WindDrift.DefaultStrength`), because those accelerations belong to a response - the lift
+// the same airspeed adds, the moment that turns the disc into the wind, the climb and the longer
+// flight that follow - none of which a disc whose pose comes from a still-air path can have.
+//
+// The disc's rotation is the other half of flying a path, and it is the half that says whether the
+// disc reads as a disc or as something tumbling. `DiscAttitude.cs` states it: the disc keeps the spin
+// the throw gave it, bled at the game's own rate, and the path's quaternion samples contribute only
+// the part of their turn that lies across the disc's axis, clamped. The reason is in that file, and it
+// is the same reason the ground contact used to go wrong - a body with no spin along its own axis has
+// no angular momentum, so the pitching moment the game pushes the frame it takes the disc back swings
+// the axis instead of precessing it, and a disc that was flying level rolls over on the fairway.
+// The handback leaves a spinning disc, gravity on and the two dampings at the game's own airborne
+// values, which is the state a normal throw's last frame leaves.
 // The disc it flies is the one the game is throwing - its mold's four flight numbers are what
 // the request asks for, with the throw record's own numbers as the fallback when no disc can be
 // read - and its distance is the path's carry while the game scores the roll to the final lie.
@@ -100,7 +116,9 @@ namespace TechDiscInput
         internal static BepInEx.Configuration.ConfigEntry<bool> WindOption;
 
         /// <summary>TechDisc.WindStrength: how much of the game's own wind terms are applied,
-        /// 0 to 2. 1 is the shipped step's own accelerations.</summary>
+        /// 0 to 2. 1 is the shipped step's own accelerations; the default is
+        /// WindDrift.DefaultStrength, half of them, because a disc the game's aerodynamics are not
+        /// flying has none of the response those accelerations belong to.</summary>
         internal static BepInEx.Configuration.ConfigEntry<float> WindStrengthOption;
 
         /// <summary>TechDisc.WindDragFraction: how much of the drag delta is applied, on its own,
@@ -138,12 +156,13 @@ namespace TechDiscInput
         /// throw rather than at the next restart. Off is the whole of normal play.</summary>
         internal static bool WindOn => OptionOn && FlightEngine.WindOnDisc();
 
-        /// The strength in force, clamped to what the option's own range says.
+        /// The strength in force, clamped to what the option's own range says. An unreadable entry
+        /// answers the default rather than the shipped step's whole acceleration.
         internal static double WindStrength()
         {
-            float v = WindStrengthOption == null ? 1f : WindStrengthOption.Value;
+            float v = WindStrengthOption == null ? (float)WindDrift.DefaultStrength : WindStrengthOption.Value;
             if (float.IsNaN(v) || v < 0f) return 0.0;
-            return v > 2f ? 2.0 : v;
+            return v > WindDrift.MaxStrength ? WindDrift.MaxStrength : v;
         }
 
         /// How much of the drag delta is applied. Clamped to 0..1: it is a fraction of a term the
@@ -194,7 +213,22 @@ namespace TechDiscInput
         private D3 _windBias;
         private int _windSamples;
         private double _windSampleMax;
+        /// Frames the wind was sampled on but not applied, because the disc was under a metre off
+        /// the ground. Said in the handback line, because a flight that took ten wind samples and
+        /// moved nothing is otherwise read as the term not running.
+        private int _windGatedFrames;
         private string _windSaid = "";
+
+        // The disc's rotation. `_releaseSpinRad` is the spin about the disc's own axis the game put
+        // on the body when it threw it, `_spinRad` the same spin bled at the game's own rate to
+        // where the flight has got to, and `_lastAngVel` the angular velocity last written - which
+        // is the state the game inherits the frame this component lets the disc go.
+        private double _releaseSpinRad;
+        private double _spinRad;
+        private D3 _lastAngVel;
+        /// Frames the angular velocity was written on. Zero means this component never touched the
+        /// disc's rotation, so the handback leaves whatever the game's release left.
+        private int _spinFrames;
         private Vector3 _release;
         private Quaternion _releaseRot;
         private double _clock;
@@ -236,7 +270,11 @@ namespace TechDiscInput
                                             " asks for and no other option does, "
                                           : "a still-air path (the flight request carries no wind), ") +
                                        "handed back to the game at the " +
-                                       "real ground or when the path runs out. A disc thrown with the in-game controls and every putt " +
+                                       "real ground or when the path runs out, spinning about its own axis as the throw released it " +
+                                       "(DiscAttitude.cs: the disc's spin comes from the throw, not from the path's quaternion " +
+                                       "samples, because those samples alias against the spin they carry and writing that as the " +
+                                       "body's angular velocity tumbles the disc and leaves it with no angular momentum for the " +
+                                       "game's aerodynamics to hold up). A disc thrown with the in-game controls and every putt " +
                                        "fly the game's own physics engine unmodified, and so does a disc from the moment it touches " +
                                        "anything; TechDisc.AlwaysUseSelectedEngine flies the selected engine however the disc was thrown"
                                      : "off - the selection " + FlightRule.Key(FlightEngine.SelectedOption()) +
@@ -267,11 +305,16 @@ namespace TechDiscInput
             return $"ON at strength {WindStrength():0.##} - the wind the game would hand its aerodynamics " +
                    "(WeatherManager.GetWindAtPos at the disc, so Debug.NoWind and Debug.WindOverride " +
                    "are both in it) is applied as the shipped step's own WindPushForce and as the drag " +
-                   "its airspeed term adds, integrated into the disc's velocity beside the path. " +
+                   "its airspeed term adds, integrated into the disc's velocity beside the path, and only " +
+                   $"while the disc is above {WindDrift.PushHeightM:0.#} m off the ground - below that it catches no " +
+                   "wind at all, both terms, where the shipped step gates only its push (WindDrift.FeelsWind). " +
                    "The lift and moment halves of the airspeed term are not applied: the pose comes " +
                    "from the path every frame, so there is nothing for a torque to turn and a lift " +
-                   "delta would climb the disc out of the path (TechDisc.SimulatedFlightWind, " +
-                   $"TechDisc.WindStrength), with the drag half at {WindDragFraction():0.##} of itself " +
+                   $"delta would climb the disc out of the path (TechDisc.SimulatedFlightWind, " +
+                   $"TechDisc.WindStrength, {WindDrift.DefaultStrength:0.##} by default - the shipped step's whole " +
+                   "acceleration on a disc that has none of the game's response to a wind took three times " +
+                   "the carry a headwind cost the game's own disc, which is why the default is half of it), " +
+                   $"with the drag half at {WindDragFraction():0.##} of itself " +
                    "(TechDisc.WindDragFraction - the two halves are separate switches because the push " +
                    "half drifts a path about where the game drifts a disc and the drag half does not; " +
                    "analysis\\flight-comparison\\wind-minoka\\README.md measures that)";
@@ -469,7 +512,27 @@ namespace TechDiscInput
             c._windBias = new D3(0, 0, 0);
             c._windSamples = 0;
             c._windSampleMax = 0;
+            c._windGatedFrames = 0;
             c._windSaid = "";
+
+            // The disc's spin, taken from the body the game just threw. `DiscBehaviour.Throw` calls
+            // `DiscFlightBehaviour.Throw`, which calls `AccelerateDisc`, which adds
+            // `transform.up * launchRPM * 0.10472 * (lefty ? -1 : 1) * (forehand ? -1 : 1)` as a
+            // VelocityChange torque - so by the time this postfix runs, the spin a disc flies with is
+            // already on the body, and reading it off the body is reading the game's own answer. The
+            // throw's launchRPM is the fallback for a body that answers no spin, which is the same
+            // number the game would have written.
+            var upAtRelease = disc.transform.up;
+            double spinFromBody = DiscAttitude.SpinAlongAxis(
+                new D3(c._rb.angularVelocity.x, c._rb.angularVelocity.y, c._rb.angularVelocity.z),
+                new D3(upAtRelease.x, upAtRelease.y, upAtRelease.z));
+            double spinFromThrow = t.launchRPM > 0f
+                ? DiscAttitude.ReleaseSpinRadPerSec(t.launchRPM, t.lefty, t.forehand)
+                : 0.0;
+            c._releaseSpinRad = Math.Abs(spinFromBody) >= 1.0 ? spinFromBody : spinFromThrow;
+            c._spinRad = c._releaseSpinRad;
+            c._lastAngVel = new D3(0, 0, 0);
+            c._spinFrames = 0;
 
             // The path leaves the shelf here: it belongs to this disc and to no later one.
             c._flying = c._path;
@@ -495,7 +558,6 @@ namespace TechDiscInput
             // The attitude the path's first sample starts from: the simulation's own release
             // attitude, held so every later sample is measured as a change from it.
             c._q0w = 1; c._q0x = 0; c._q0y = 0; c._q0z = 0;
-            c._qSet = false;
             if (c._flying.Qw != null)
             {
                 c._flying.SampleAt(0.0, out _, out _, out _, out _, out _, out _,
@@ -504,21 +566,28 @@ namespace TechDiscInput
             }
             else c._q0Set = false;
 
-            // The only physics state this option changes: gravity, and the two dampings. With
-            // the path driving the disc the game's gravity would pull it off the path, and the
-            // dampings are what the aerodynamics step zeroes every physics step - and that step
-            // is the one the patch turns off, so they are zeroed here instead, or the disc would
-            // slow away from the path. The handback puts gravity back; the game's own step puts
-            // the dampings back, to the same values it sets in normal play.
+            // The only physics state this option changes: gravity, the two dampings, and the body's
+            // ceiling for angular velocity. With the path driving the disc the game's gravity would
+            // pull it off the path, and the dampings are what the aerodynamics step zeroes every
+            // physics step - and that step is the one the patch turns off, so they are zeroed here
+            // instead, or the disc would slow away from the path. The ceiling is the game's own
+            // number from `DiscFlightBehaviour.Start` (99999), re-stated rather than invented: a
+            // Rigidbody clamps what it integrates at its own maxAngularVelocity, and Unity's default
+            // of 7 rad/s would silently swallow the 113 rad/s a drive spins at, which is the whole
+            // of a disc's gyroscopic stability. The handback puts gravity back and says the dampings
+            // again; the ceiling stays where the game put it.
             c._rb.useGravity = false;
             c._rb.linearDamping = 0f;
             c._rb.angularDamping = 0f;
+            c._rb.maxAngularVelocity = DiscAttitude.BodyMaxAngularVelocity;
 
             TechDiscInputPlugin.Log.LogInfo($"simulated flight: throw {c._flyThrowId ?? "?"} drives the disc " +
                                  $"({c._flying.Summary()}; hyzer {c._throw.initialHyzerAngle:0.#} deg at the release; " +
+                                 $"spin carried {DiscAttitude.SpinText(c._releaseSpinRad)} about the disc's own axis, " +
+                                 $"with {DiscAttitude.SpinBleedRadPerSec * DiscAttitude.RpmPerRadPerSec:0.#} rpm bled per second as the game bleeds it; " +
                                  $"flown on a path asked for {c._askedDisc}: {FlightRequest.DiscNumbers(c._askedNumbers)}; " +
                                  (WindOn
-                                     ? $"wind term on at strength {WindStrength():0.##}, so the wind the game samples moves it"
+                                     ? $"wind term on at strength {WindStrength():0.##}, applied above {WindDrift.PushHeightM:0.#} m off the ground only, so the wind the game samples moves it"
                                      : "no wind term on, so it flies the still-air path whatever the hole's wind is") +
                                  "; its flat ground sits below the hole's; " + decision.Why + ")");
         }
@@ -742,12 +811,31 @@ namespace TechDiscInput
 
         /// <summary>Give the disc back: gravity on, the game's aerodynamics back in charge, the
         /// velocity the simulation had it moving at left in place so the handover is a throw the
-        /// game can finish rather than a disc dropped out of the sky.</summary>
+        /// game can finish rather than a disc dropped out of the sky.
+        ///
+        /// The rotation is part of that handover, and it is the part that decides whether the game's
+        /// first step of the disc it just took over behaves. `DiscFlightBehaviour.FixedUpdate` pushes
+        /// `PitchingMoment` as a torque every step, and a body carrying no angular momentum answers a
+        /// torque by swinging its axis wherever the torque points - which is a disc rolling over and
+        /// tumbling the instant the game gets it, the thing a simulated flight used to be read as.
+        /// The angular velocity this component last wrote carries the disc's spin along its own axis,
+        /// so the disc is handed back as a spinning disc and the same torque precesses it instead of
+        /// flipping it. The two dampings are said again at the same moment, at the values the game's
+        /// own step writes for a disc that is still moving, so the frame after the handback does not
+        /// depend on whether the aerodynamics patch ever fired on this build.</summary>
         private void Detach(string why)
         {
             if (!_driving) return;
             _driving = false;
-            if (_rb != null) _rb.useGravity = true;
+            if (_rb != null)
+            {
+                _rb.useGravity = true;
+                _rb.linearDamping = 0f;
+                _rb.angularDamping = 0f;
+                if (_spinFrames > 0)
+                    _rb.angularVelocity = new Vector3((float)_lastAngVel.X,
+                                                      (float)_lastAngVel.Y, (float)_lastAngVel.Z);
+            }
 
             if (_haveLast)
             {
@@ -771,9 +859,15 @@ namespace TechDiscInput
                                  $"{carry:0.#} m along the throw's line ({why}); " +
                                  $"the game's aerodynamics were skipped for {_aeroStepsSkipped} steps" +
                                  (_aeroStepsSkipped == 0 ? " - the patch did not fire, so the game's aero kept pushing while the path held the pose" : "") +
+                                 $"; the disc is handed back spinning at {DiscAttitude.SpinText(_spinRad)} about its own axis " +
+                                 $"({DiscAttitude.SpinFraction(_releaseSpinRad, _spinRad):0.##} of the release spin" +
+                                 (_spinFrames == 0 ? ", and no frame of this flight wrote a rotation, so what the release left stands" : ")") +
                                  (WindOn
-                                     ? $"; wind term at strength {WindStrength():0.##}, drag half at {WindDragFraction():0.##}, on {_windSamples} frames, " +
-                                       $"strongest sample {_windSampleMax:0.0} m/s, bias at the handback " +
+                                     ? $"; wind term at strength {WindStrength():0.##}, drag half at {WindDragFraction():0.##}, on {_windSamples} frames" +
+                                       (_windGatedFrames > 0
+                                           ? $" ({_windGatedFrames} sampled under {WindDrift.PushHeightM:0.#} m off the ground, where no wind term is applied)"
+                                           : "") +
+                                       $", strongest sample {_windSampleMax:0.0} m/s, bias at the handback " +
                                        $"{_windBiasAlong():0.##} m/s along and {_windBiasRight():0.##} m/s right" +
                                        (_windSaid.Length > 0 ? " (" + _windSaid + ")" : "")
                                      : "; no wind term on"));
@@ -782,7 +876,6 @@ namespace TechDiscInput
             _flying = null;
             _flyThrowId = null;
             _q0Set = false;
-            _qSet = false;
         }
 
         private void Update()
@@ -849,19 +942,54 @@ namespace TechDiscInput
                                                new Vector3((float)ax, (float)ay, (float)az)) * _releaseRot;
                     turned = true;
                 }
+            }
 
-                // The spin the game reads for its audio and its minimap arrow, taken from the
-                // turn in this frame rather than the turn since the release: this build's
-                // UpdateThrowData reads rb.angularVelocity in the disc's own frame, and a
-                // positive rotation about its +Y is a clockwise spin from above.
-                if (dt > 1e-4 && _qSet &&
-                    FlightRotation.ToUnity(_axes, qw, qx, qy, qz, _qw1, _qx1, _qy1, _qz1,
-                                           out var wx, out var wy, out var wz, out var stepDeg))
-                {
-                    var radPerSec = (float)(stepDeg * Math.PI / 180.0 / dt);
-                    _rb.angularVelocity = new Vector3((float)wx * radPerSec, (float)wy * radPerSec, (float)wz * radPerSec);
-                }
-                _qw1 = qw; _qx1 = qx; _qy1 = qy; _qz1 = qz; _qSet = true;
+            // The disc's own axis as this frame writes it: the pose above is the release pose turned
+            // by the path's change of attitude, so the disc's face normal is that pose's +Y.
+            var discUpUnity = rot * UnityEngine.Vector3.up;
+            var UP = new D3(discUpUnity.x, discUpUnity.y, discUpUnity.z);
+
+            // The disc's rotation, which is the state the game inherits at the handback and the
+            // reason a driven disc reads as a disc in flight rather than as something tumbling.
+            //
+            // A disc spinning 18 times a second moves further than half a turn between frames, so
+            // any turn read between two of the path's attitude samples is aliased -
+            // FlightRotation.Delta reports 200 degrees about an axis as -160 degrees about it - and
+            // 180 degrees in a 20 ms frame is 157 rad/s. Written onto the body as its angular
+            // velocity, that is a tumble at twenty revolutions a second about an axis with no
+            // relation to the disc, and with nothing along the disc's own axis there is no angular
+            // momentum to hold the axis up: that is "no gyroscopic stability" from the camera, and
+            // it is what makes the game's own aerodynamics flip the disc the frame it takes the disc
+            // back. DiscAttitude splits a reported turn into the two things it means: the part along
+            // the disc's axis is its spin, and the spin comes from the throw instead (bled at the
+            // game's own rate); the part across it is the disc's lean, kept inside a ceiling.
+            //
+            // The lean is asked off the disc's axis rather than off its full pose: the turn that
+            // would bring the disc's face normal to the face normal the path says it has this frame.
+            // Asked that way, a pose that has drifted is corrected instead of integrated - what is
+            // written here is what PhysX then turns the body by, so a rate measured from the samples
+            // would carry every error it ever measured into the pose for the rest of the flight - and
+            // the disc's spin phase is not asked for at all, because a disc is symmetric about its
+            // own axis and the only thing that phase moves is its stamp. A disc's lean is the
+            // direction of its face normal: hyzer and nose are both tilts of that normal, so the two
+            // degrees of freedom the path flies are the two this measures.
+            if (dt > 1e-4)
+            {
+                var lean = new D3(0, 0, 0);
+                var bodyUp = _rb.rotation * UnityEngine.Vector3.up;
+                var tiltAxis = UnityEngine.Vector3.Cross(bodyUp, discUpUnity);
+                double tiltDeg = Math.Acos(Math.Clamp(UnityEngine.Vector3.Dot(
+                                     bodyUp.normalized, discUpUnity.normalized), -1.0, 1.0))
+                                 * 180.0 / Math.PI;
+                if (tiltDeg > 1e-3 && tiltAxis.sqrMagnitude > 1e-8f)
+                    DiscAttitude.AttitudeRate(new D3(tiltAxis.x, tiltAxis.y, tiltAxis.z),
+                                              tiltDeg, dt, UP, out lean);
+
+                _spinRad = DiscAttitude.SpinRadPerSec(_releaseSpinRad, _clock);
+                _lastAngVel = DiscAttitude.AngularVelocity(DiscAttitude.SpinVector(UP, _spinRad), lean);
+                _rb.angularVelocity = new Vector3((float)_lastAngVel.X, (float)_lastAngVel.Y,
+                                                  (float)_lastAngVel.Z);
+                _spinFrames++;
             }
 
             _axes.Map(vx, vy, vz, out var mvx, out var mvy, out var mvz);
@@ -892,7 +1020,10 @@ namespace TechDiscInput
 
             // What the game would have written had it flown the disc: its own throw record's
             // speed and spin. UpdateThrowData is not called while the disc is held up, so these
-            // are written here, in the same units the game's own lines use (mph, RPM).
+            // are written here, in the same units the game's own lines use (mph, RPM) and by the
+            // game's own formula. The spin is the disc's own now rather than the projection of the
+            // frame's aliased turn, which is what the harness's touch_rpm column and the disc's
+            // audio read.
             if (_throw != null)
             {
                 _throw.currentSpeed = (float)(vel.magnitude * 2.23694);
@@ -910,9 +1041,16 @@ namespace TechDiscInput
         /// and the patched one, so Debug.NoWind answers calm here and Debug.WindOverride (or a
         /// harness row's `wind` column) answers a named wind here - one wind for both physics
         /// engines of a measurement run, which is the only way the two sides of a comparison mean
-        /// the same weather. The height above the ground is the game's own `GroundDistance`, so
-        /// the wind ramps down near the ground as the game's own sampler does and WindPushForce's
-        /// 1 m gate means what it means in a normal flight.
+        /// the same weather. The height above the ground is the game's own `GroundDistance`.
+        ///
+        /// Below `WindDrift.PushHeightM` - one metre - nothing is applied at all, both terms, and
+        /// the frame is counted as gated rather than skipped: a disc down there is landing, rolling
+        /// or about to be handed back, and the wind it is sitting in is the ground's boundary layer
+        /// rather than the air the throw flew through. The shipped step gates only its push there;
+        /// its airspeed term reads the hole's wind at any height, and carrying that drag onto a disc
+        /// whose whole flight is a played-back path is what moved a disc that had already met the
+        /// ground. What the wind took off the path above a metre stays in the disc's velocity below
+        /// it - that momentum is the disc's own.
         /// </summary>
         private Vector3 WindStep(Vector3 pos, Vector3 vel, double dt)
         {
@@ -934,6 +1072,15 @@ namespace TechDiscInput
             _windSamples++;
             if (w.sqrMagnitude < 1e-8f) return Vector3.zero;
             if (w.magnitude > _windSampleMax) _windSampleMax = w.magnitude;
+
+            // The height gate, before either term is read. The sample is counted above because it
+            // says what the air was doing; what is not done is applying it to a disc that is already
+            // on its way along the ground.
+            if (!WindDrift.FeelsWind(ground))
+            {
+                _windGatedFrames++;
+                return Vector3.zero;
+            }
 
             var W = new D3(w.x, w.y, w.z);
             var V = new D3(vel.x, vel.y, vel.z);
@@ -989,9 +1136,6 @@ namespace TechDiscInput
 
         private double _q0w, _q0x, _q0y, _q0z;
         private bool _q0Set;
-        // The attitude at the last frame, so the spin the game reads is the turn in a frame.
-        private double _qw1, _qx1, _qy1, _qz1;
-        private bool _qSet;
 
         /// <summary>How far below the release the simulator may fly: the configured allowance,
         /// plus the hole's own drop from the player to the basket. The plane is a floor for the

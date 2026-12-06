@@ -267,6 +267,56 @@ now one string, and it is worked out rather than typed.
   stamped const compiled into the dll (`ModVersionInfo.Value`, which `Plugin.PluginVersion` is)
   rather than from a log line.
 
+## Added 2026-12-06 (task `v9sBt_nJ6rsb`): a disc flying a path keeps its spin, and the wind holds to a metre and to half
+
+The complaint was that a Tech Disc simulated flight has "basically no gyroscopic stability", tends
+to tumble, should feel no wind under a metre off the ground, misbehaves once it meets the ground,
+and that a light wind is far too strong - about half as much as it is now. Turnover relative to the
+wind stays out of scope, and `todo-left-open.md` item 9 still says so.
+
+* **The tumble was the rotation the path player wrote.** `SimulatedFlight` read the turn between two
+  of the path's quaternion samples, divided it by the frame, and wrote that as `rb.angularVelocity`.
+  A disc at 18 rev/s turns further than half a revolution between samples, so `FlightRotation.Delta`
+  reports the aliased short way round - up to 180 degrees about an axis that changes frame to frame,
+  which is 157 rad/s. The body then had nothing along its own axis: no angular momentum, so no
+  gyroscopic stability, and the frame it is handed back `PitchingMoment` pushes a torque on a body
+  with no angular momentum and swings its axis to where the torque points. That is both the tumbling
+  in the air and the odd behaviour on the ground.
+* **The spin now comes from the throw**, stated in `src/TechDiscInput.Il2Cpp/DiscAttitude.cs` and
+  checked by `tools\panel-test.cmd`: the game's own `launchRPM * 0.10472` with its lefty/forehand
+  signs, read off the body `AccelerateDisc` just wrote with the throw record as fallback, bled at
+  the shipped `AngularDragForce` rate (1 rad/s per second). The path contributes only the tilt of the
+  disc's face normal toward the tilt the path asks for this frame - hyzer and nose are both tilts of
+  that normal - clamped to 3 rad/s, measured against the body's own pose so a drifted pose is
+  corrected rather than integrated. `maxAngularVelocity` is re-stated at the game's 99999, because
+  Unity's 7 rad/s default would swallow a drive's 117 rad/s silently.
+* **The handback leaves a spinning disc**: gravity on, the two dampings said again at the game's
+  airborne values (so the frame after does not depend on whether the aero patch ever fired), and the
+  angular velocity the last frame wrote left on the body.
+* **The wind is one gate and half the acceleration.** `WindDrift.FeelsWind` holds both terms below
+  `PushHeightM` (1 m), where the shipped step gates only `WindPushForce` and reads the hole's wind
+  into `AirSpeed` at any height; the gated frames are counted and said in the handback line. The
+  default `TechDisc.WindStrength` is `WindDrift.DefaultStrength` = 0.5 rather than 1 - the shipped
+  accelerations belong to a response (lift, pitching moment, climb, longer flight) that a pose the
+  path overwrites cannot have, and the Minoka measurement is 40.8 m of carry lost to a 5 m/s headwind
+  against the game's 14.1 m. `WindDragFraction` stays at 1 so the two halves stay separately readable,
+  and a run wanting the shipped acceleration asks for `WindStrength = 1`.
+* **Checked:** 515 panel checks (31 new: the gate, the default, the spin conversion and its RPM
+  readback, the aliased turn refused, the lean clamp, the bleed, what the handback points at, and 100
+  steps of the game's own moment on a spinning body against one that is not), 242 panel selftest
+  checks, 70 physics tests, plugin builds with the one known CS0472 warning.
+* **Partly measured in the shipped build, and stopped by the machine.** `_sandbox\game-full` booted
+  on the new dll and logged `Harmony patches applied: 24`, the `FLIGHT PHYSICS` line naming the
+  rotation rule and `PATH WIND: ON at strength 0.5 ... only while the disc is above 1 m off the
+  ground`. The menu walk then died: `LockApp.exe` was running, `GetForegroundWindow()` returned a
+  window with an empty title and the game process went away, so every injected key went to the lock
+  screen and no throw was flown. `_sandbox\run-spin.sh SPIN-wind SPIN` with `_sandbox\cfg\SPIN-wind.cfg`
+  is the walk for it - it steps the UI pointer relative to the plugin's own `UI pointer: [i/N]` line,
+  which the older drivers assumed was 0 - and on an unlocked desktop the lines to read are the
+  handback's `handed back spinning at NNNN rpm about its own axis (0.9x of the release spin)` with
+  `N sampled under 1 m off the ground, where no wind term is applied`, and the trail file's
+  `spin_rpm` column holding near the release RPM instead of near zero.
+
 ## Since this file was written: the TechDisc API side
 
 The next step the task asked for — read speed, spin, hyzer and launch angle from the

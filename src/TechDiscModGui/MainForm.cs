@@ -730,7 +730,8 @@ namespace TechDiscModGui
                 "path runs out. The option with wind puts the game's own wind terms on that path: its " +
                 "WindPushForce, the downwind push it applies above a metre off the ground, and the drag " +
                 "the changed airspeed adds, which is what makes a headwind shorten a flight and a " +
-                "crosswind drift it. The disc's pose comes from the path every frame, so the game's lift " +
+                "crosswind drift it - both of them only above that metre, so a disc close to the ground " +
+                "catches no wind at all. The disc's pose comes from the path every frame, so the game's lift " +
                 "and pitching moment are NOT put back on it: a torque has nothing to turn, and the lift " +
                 "the wind would add is about four tenths of a g at a 5 m/s headwind, which climbs a disc " +
                 "out of its own path. How hard those two push is two keys of the file's own, " +
@@ -780,7 +781,9 @@ namespace TechDiscModGui
                 "repeated row repeats. Empty leaves the hole's own wind, and a harness row's own wind " +
                 "column outranks the box. Both are harness switches: normal play leaves them off and " +
                 "empty. Two more keys in the file set how hard the wind pushes: TechDisc.WindStrength " +
-                "on both terms together (1 is the game's own accelerations) and TechDisc.WindDragFraction " +
+                "on both terms together (1 is the game's own accelerations, and 0.5 is the default, half of " +
+                "them, because the accelerations belong to a response a path cannot carry) and " +
+                "TechDisc.WindDragFraction " +
                 "on the drag half alone, which is the half that does not transfer well - at Minoka Springs " +
                 "a 5 m/s crosswind moved the game's disc 13.1 m downwind and a disc flying the path 11.7 m, " +
                 "which matches, while a 5 m/s headwind cost the game's throw 14.1 m of carry and cost the " +

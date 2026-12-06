@@ -106,6 +106,7 @@ namespace TechDiscPanelCheck
             TheFlightPathReadsBack();
             TheFlightFrameAndTheSpin();
             TheWindTerms();
+            TheDiscSpinOnAPath();
             TheEngineFollowsHowTheDiscWasThrown();
             TheFiveEngineOptions();
             TheWindOptionAndTheBoxThatOverridesIt();
@@ -1843,6 +1844,25 @@ namespace TechDiscPanelCheck
             Check("a wind of zero pushes nothing",
                   !WindDrift.PushAccel(new D3(0, 0, 0), flying, flatDisc, 5.0, 0.175, out _));
 
+            // The height the air stops meaning anything, which is one rule for both of this file's
+            // terms rather than the shipped step's one rule for its push alone. Its `AirSpeed()` -
+            // and so the lift, drag and moment that read it - uses the hole's wind at any height,
+            // including the last metre of a flight; a disc driven along a path has no such response
+            // down there, and a wind applied to a disc that is already landing is what reads as the
+            // disc misbehaving at contact.
+            Check("the gate is the game's own metre, stated once",
+                  Near(WindDrift.PushHeightM, 1.0, 1e-12));
+            Check("at exactly a metre the disc still catches nothing, as the shipped step's > does",
+                  !WindDrift.FeelsWind(1.0) && !WindDrift.FeelsWind(0.999) && !WindDrift.FeelsWind(0.0));
+            Check("below the ground - a disc that has met it - it catches nothing either",
+                  !WindDrift.FeelsWind(-2.0));
+            Check("above it the disc catches the wind, and the push agrees with the gate",
+                  WindDrift.FeelsWind(1.001) && WindDrift.FeelsWind(25.0) &&
+                  WindDrift.PushAccel(new D3(10, 0, 0), flying, flatDisc, 1.001, 0.175, out _));
+            Check("and the push refuses exactly where the gate refuses",
+                  WindDrift.FeelsWind(0.9) == WindDrift.PushAccel(new D3(10, 0, 0), flying, flatDisc, 0.9, 0.175, out _) &&
+                  WindDrift.FeelsWind(1.001) == WindDrift.PushAccel(new D3(10, 0, 0), flying, flatDisc, 1.001, 0.175, out _));
+
             // The drag the wind's airspeed adds: the shipped DragForce at the wind's airspeed
             // minus the same force in calm air, which is all the wind accounts for in the drag.
             double area = WindDrift.DiscArea(0.21);
@@ -1859,6 +1879,23 @@ namespace TechDiscPanelCheck
                   slow.Length > 0.5 && slow.Length < 4.0);
             Check("a wind straight across does not change the airspeed, so it changes no drag",
                   !WindDrift.DragDeltaAccel(new D3(5, 0, 0), flying, 0.053, area, 0.175, out _));
+
+            // How much of the shipped step's accelerations a driven disc is given. Half, by default:
+            // the two terms are the game's accelerations, and the game's response to a wind - the
+            // lift the same airspeed adds, the moment that turns the disc into it, the climb and the
+            // longer flight that follow - cannot be put on a pose the path overwrites every frame.
+            // Whole, that measured as a 5 m/s headwind taking 40.8 m of carry off a path-driven disc
+            // where the game's own throw lost 14.1 m (analysis\flight-comparison\wind-minoka\README.md).
+            Check("a light wind is worth half the shipped step's acceleration by default",
+                  Near(WindDrift.DefaultStrength, 0.5, 1e-12) &&
+                  Near(WindDrift.DefaultStrength, 1.0 / 2.0, 1e-12));
+            Check("and the default sits inside the switch's own range",
+                  WindDrift.DefaultStrength > 0.0 && WindDrift.DefaultStrength <= WindDrift.MaxStrength &&
+                  Near(WindDrift.MaxStrength, 2.0, 1e-12));
+            Check("so a headwind's drag term at the default is half of what strength 1 applies",
+                  WindDrift.DragDeltaAccel(new D3(0, 0, -5), flying, 0.053, area, 0.175, out var whole) &&
+                  Near(whole.Length * WindDrift.DefaultStrength, whole.Length / 2.0, 1e-9) &&
+                  whole.Length * WindDrift.DefaultStrength < 2.0);
 
             // The bias is what the terms accumulate, and it is flown: a disc 30 m/s off its path
             // is not on its path, so the cap is part of the option rather than a detail.
@@ -1900,6 +1937,146 @@ namespace TechDiscPanelCheck
 
         private static bool Back(D3 a, D3 b) =>
             Near(a.X, b.X, 1e-6) && Near(a.Y, b.Y, 1e-6) && Near(a.Z, b.Z, 1e-6);
+
+        // ---- the disc's spin on a played-back path --------------------------------------
+        //
+        // A disc flying a Tech Disc path is held up: the game's aerodynamics are skipped for it and
+        // SimulatedFlight writes its velocity and its rotation every frame. The rotation is the part
+        // that says whether the disc reads as a disc in flight or as something tumbling, and it is
+        // the state the game inherits the frame it takes the disc back - so it is measured here, with
+        // doubles and no game, rather than by watching a drive roll over on the fairway.
+
+        private static void TheDiscSpinOnAPath()
+        {
+            var up = new D3(0, 1, 0);                       // a level disc: its own axis is the world's up
+            var drive = DiscAttitude.ReleaseSpinRadPerSec(1118, false, false);
+
+            // The spin a disc flies with, in the units the game's own lines use.
+            Check("a drive's release spin is the game's own conversion, launchRPM * 0.10472",
+                  Near(drive, 1118 * 0.10472, 1e-9) && Near(drive, 117.1, 0.05));
+            Check("and read back through the body it is the RPM that went in",
+                  Near(DiscAttitude.RpmOf(DiscAttitude.SpinVector(up, drive), up), 1118, 0.5) &&
+                  DiscAttitude.SpinText(drive) == "1118 rpm");
+            Check("a lefty spins the other way round, and a lefty forehand spins it right again",
+                  Near(DiscAttitude.ReleaseSpinRadPerSec(1118, true, false), -drive, 1e-9) &&
+                  Near(DiscAttitude.ReleaseSpinRadPerSec(1118, true, true), drive, 1e-9) &&
+                  DiscAttitude.SpinAlongAxis(DiscAttitude.SpinVector(up, drive), up) > 0);
+            // Unity's maxAngularVelocity default is 7 rad/s, and a Rigidbody clamps what it
+            // integrates at that ceiling - so a driven disc written with a drive's spin on a body
+            // still on the default would carry 7 rad/s of a 117 rad/s spin and hold nothing up.
+            // `DiscFlightBehaviour.Start` writes 99999; the player re-states that number.
+            Check("the spin is far past the Rigidbody's own ceiling, which is why the game's is re-stated",
+                  drive > 7.0 && Near(DiscAttitude.BodyMaxAngularVelocity, 99999f, 0.0));
+            Check("and the ceiling on a written angular velocity sits above the fastest spin a throw asks for",
+                  Near(DiscAttitude.MaxAngularVelocityRadPerSec, 220.0, 1e-12) &&
+                  2000 * DiscAttitude.RadPerSecPerRpm < DiscAttitude.MaxAngularVelocityRadPerSec);
+
+            // What the path player used to do, and why it tumbled the disc: read the turn the path's
+            // quaternion samples reported since the last frame, divide it by the frame's time, write
+            // that as the body's angular velocity. Those samples carry the disc's own spin, and a
+            // disc spinning 18 times a second moves further than half a turn between samples tens of
+            // milliseconds apart, so FlightRotation.Delta reports the aliased short way round - a
+            // turn of up to 180 degrees about an axis that changes frame to frame.
+            var aliased = new D3(0.7, 0.7, 0.14);
+            double reported = 179.0 * Math.PI / 180.0 / 0.02;
+            Check("a frame's aliased turn is a tumble at well over a hundred rad/s",
+                  reported > 150.0 && reported > 50.0 * DiscAttitude.MaxAttitudeRateRadPerSec);
+            Check("so the part of it along the disc's axis is dropped rather than written",
+                  DiscAttitude.AttitudeRate(aliased, 179.0, 0.02, up, out var lean) &&
+                  lean.Length <= DiscAttitude.MaxAttitudeRateRadPerSec + 1e-9 &&
+                  Near(lean.Dot(up), 0.0, 1e-9));
+            Check("a turn that is pure spin about the disc's own axis adds nothing at all",
+                  !DiscAttitude.AttitudeRate(up, 120.0, 0.02, up, out _));
+            Check("a lean across that axis is kept, at the rate the frame reported",
+                  DiscAttitude.AttitudeRate(new D3(1, 0, 0), 3.0, 0.05, up, out var held) &&
+                  Near(held.X, 3.0 * Math.PI / 180.0 / 0.05, 1e-9) && Near(held.Y, 0.0) && Near(held.Z, 0.0));
+            Check("but a lean asked for faster than any disc leans is clamped rather than flown",
+                  DiscAttitude.AttitudeRate(new D3(1, 0, 0), 10.0, 0.05, up, out var clamped) &&
+                  Near(clamped.Length, DiscAttitude.MaxAttitudeRateRadPerSec, 1e-9));
+            Check("no time, no axis and no turn are each no rate",
+                  !DiscAttitude.AttitudeRate(new D3(1, 0, 0), 5.0, 0.0, up, out _) &&
+                  !DiscAttitude.AttitudeRate(new D3(0, 0, 0), 5.0, 0.02, up, out _) &&
+                  !DiscAttitude.AttitudeRate(new D3(1, 0, 0), 0.0, 0.02, up, out _));
+
+            // The spin itself comes from the throw, bled at the rate the game bleeds it:
+            // `AngularDragForce` does `Mathf.MoveTowards(vector.y, 0f, 0.02f)` once per 0.02 s step.
+            Check("a flight starts on the release spin, whole",
+                  Near(DiscAttitude.SpinRadPerSec(drive, 0.0), drive, 1e-9));
+            Check("the bleed is the shipped step's own, one rad/s per second of flight",
+                  Near(DiscAttitude.SpinBleedRadPerSec, 0.02 / 0.02, 1e-12) &&
+                  Near(DiscAttitude.SpinRadPerSec(drive, 4.0), drive - 4.0, 1e-9) &&
+                  DiscAttitude.SpinFraction(drive, DiscAttitude.SpinRadPerSec(drive, 4.0)) > 0.96);
+            Check("and it never crosses zero or runs the other way",
+                  DiscAttitude.SpinRadPerSec(drive, 10000.0) == 0.0 &&
+                  Near(DiscAttitude.SpinRadPerSec(-drive, 4.0), -(drive - 4.0), 1e-9));
+
+            // The state the game is handed at the ground: the angular velocity the last frame wrote.
+            // What makes it a disc rather than a tumbling body is that the spin dominates what is
+            // across it, because the axis a sideways torque moves is the axis of the angular
+            // momentum and the tilt one impulse costs is that impulse over the spin.
+            var handed = DiscAttitude.AngularVelocity(
+                DiscAttitude.SpinVector(up, DiscAttitude.SpinRadPerSec(drive, 4.0)), lean);
+            Check("what is handed back carries the disc's spin along its own axis",
+                  Near(DiscAttitude.SpinAlongAxis(handed, up), drive - 4.0, 1e-9) &&
+                  handed.Length <= DiscAttitude.MaxAngularVelocityRadPerSec + 1e-9);
+            Check("so it points within a few degrees of the disc's own axis",
+                  TiltDeg(handed, up) > 0.0 && TiltDeg(handed, up) < 5.0);
+            Check("the same turn across the axis on a body with no spin points it straight at the torque",
+                  TiltDeg(lean, up) > 89.0);
+            Check("and one rad/s across the axis leans a drive's axis by a fraction of a degree",
+                  Near(TiltDeg(DiscAttitude.AngularVelocity(DiscAttitude.SpinVector(up, drive), new D3(1, 0, 0)), up),
+                       Math.Atan(1.0 / drive) * 180.0 / Math.PI, 1e-6) &&
+                  TiltDeg(DiscAttitude.AngularVelocity(DiscAttitude.SpinVector(up, drive), new D3(1, 0, 0)), up) < 1.0);
+            Check("a slow spin still holds itself up: an order of magnitude over the fastest lean",
+                  DiscAttitude.ReleaseSpinRadPerSec(600, false, false) >
+                      10.0 * DiscAttitude.MaxAttitudeRateRadPerSec);
+
+            // Flown, not only sized: the game's `PitchingMoment` pushes a torque across the disc's
+            // axis every physics step, and `AngularDragForce` damps whatever that produces by 5% per
+            // step while bleeding the spin along the axis by 0.02 rad/s. With the spin a driven disc
+            // now carries, the axis that torque can move is the axis of the angular momentum, so it
+            // leans a little and is damped; with none of it - what the old path player handed back -
+            // the same torque is all the body's angular velocity is made of, and the axis goes where
+            // the torque points. One hundred 0.02 s steps of an impulse across the axis, the shipped
+            // step's own two numbers on it.
+            var axis = new D3(0, 1, 0);
+            var across = new D3(1, 0, 0);
+            double omegaSpin = drive, omegaAcross = 0.0, tip = 0.0;
+            double omegaSpinAlone = 0.0, omegaAcrossAlone = 0.0, tipAlone = 0.0;
+            for (int step = 1; step <= 100; step++)
+            {
+                omegaAcross = omegaAcross * 0.95 + 0.6;              // damped, as AngularDragForce damps
+                omegaSpin = DiscAttitude.SpinRadPerSec(drive, step * 0.02);
+                var spinning = DiscAttitude.AngularVelocity(DiscAttitude.SpinVector(axis, omegaSpin),
+                                                        new D3(omegaAcross, 0, 0));
+                tip = TiltDeg(spinning, axis);
+                omegaAcrossAlone = omegaAcrossAlone * 0.95 + 0.6;
+                omegaSpinAlone = 0.0;
+                tipAlone = TiltDeg(new D3(omegaAcrossAlone, omegaSpinAlone, 0), axis);
+            }
+            Check("flown, the spin is still there after two seconds of the game's moment",
+                  Near(omegaSpin, drive - 100 * 0.02, 1e-6) &&
+                  DiscAttitude.SpinFraction(drive, omegaSpin) > 0.97);
+            Check("and its axis leans only a few degrees, because the transverse part is damped",
+                  omegaAcross < 12.5 && tip > 0.0 && tip < 8.0);
+            Check("with no spin in the body the same torque points it at the torque",
+                  tipAlone > 89.0);
+            Check("so the axis a spinning disc keeps is the thing the handback is made of",
+                  tip * 12.0 < tipAlone);
+        }
+
+        /// <summary>How far a body's angular velocity points away from the disc's own axis, in
+        /// degrees. A small angle means the disc is spinning about its own axis, which is what lets a
+        /// sideways torque lean that axis slowly instead of flipping the disc over.</summary>
+        private static double TiltDeg(D3 w, D3 up)
+        {
+            double n = w.Length;
+            if (n < 1e-9) return 0.0;
+            double c = w.Dot(up.Normalized()) / n;
+            if (c > 1.0) c = 1.0;
+            if (c < -1.0) c = -1.0;
+            return Math.Acos(c) * 180.0 / Math.PI;
+        }
 
         private static bool HasNumber(Dictionary<string, object> o, string key, double want) =>
             MiniJson.TryDouble(o, key, out var v) && Near(v, want, 1e-6);

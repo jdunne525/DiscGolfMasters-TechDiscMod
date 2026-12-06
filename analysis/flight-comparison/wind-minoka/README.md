@@ -130,7 +130,7 @@ Three things follow, and they are the answer:
 | key | default | what it is |
 | --- | --- | --- |
 | `TechDisc.SimulatedFlightWind` | `false` | put the game's two transferable wind terms on a disc flying a path. Off asks for nothing and adds nothing, and normal play leaves it off |
-| `TechDisc.WindStrength` | `1` | both terms together, 0 to 2. 1 is the shipped step's own accelerations |
+| `TechDisc.WindStrength` | `0.5` | both terms together, 0 to 2. `1` is the shipped step's own accelerations, which is what every run below was measured at; `0.5` is the default for play, because the shipped accelerations belong to a response a path cannot carry (see below) |
 | `TechDisc.WindDragFraction` | `1` | the drag half alone, 0 to 1. `0.35` is where a headwind's carry loss matches the game's at this tee; `1` is the shipped drag, which overshoots by ~3× |
 | `Debug.WindOverride` | empty | the wind a session throws, `along/across/up` m/s against each throw's aim, steady |
 | a row's `wind` column | absent | one row's wind, outranking the box |
@@ -139,6 +139,22 @@ Three things follow, and they are the answer:
 The default drag fraction stays at `1` on purpose: that is the reference implementation's own
 acceleration, and the fitted value is a measurement of one tee, not the shipped behaviour. A run
 that wants the game's *flight* rather than the game's *accelerations* sets `0.35`.
+
+The default strength does not stay at `1`, and the two overshoots above are why: the shipped step's
+accelerations are one part of a response, and the other parts - the lift the same airspeed adds, the
+pitching moment that settles the disc at a new angle of attack, the climb and the longer flight that
+follow - are precisely the halves a disc whose pose is written from a path every frame cannot have.
+Whole, the accelerations took 40.8 m of carry off a 5 m/s headwind where the game's own throw lost
+14.1 m, and gave 27.7 m back on a tailwind where the game's disc gained 1.7 m. `0.5` is the default
+for play: a light wind moves the disc plainly without taking the flight away from the path, and a run
+that wants the shipped acceleration asks for `1` in its own config, as the three runs here do.
+
+One more thing both terms now hold, which the shipped step does not: nothing is applied below one
+metre off the ground. `WindPushForce` already gates itself there; `AirSpeed()` - and with it the drag
+this file copies - reads the hole's wind at any height, including the last metre of a flight, where a
+disc is landing, rolling or about to be handed back. `WindDrift.FeelsWind` is that single gate, and
+the handback line counts the frames it gated, so a flight that sampled the wind and moved nothing
+reads as the gate rather than as a term that never ran.
 
 ## What the record carries
 

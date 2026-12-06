@@ -32,6 +32,23 @@
 // that is 11 m/s of climb nobody flew; the path has no attitude feedback to settle it back. Drag
 // has no such problem, because it only ever takes speed away.
 //
+// Two rules this file holds that the shipped step does not, and both of them are about how hard a
+// wind should move a disc the game's aerodynamics are not flying:
+//
+//   * `FeelsWind` gates *both* terms below 1 m above the ground, where the shipped step gates only
+//     its push and leaves AirSpeed - and so its lift, drag and moment - reading the hole's wind at
+//     any height. One height, `PushHeightM`, gates everything, so a disc near the ground catches no
+//     wind at all rather than a drag nothing down there can see.
+//   * `DefaultStrength` is 0.5 rather than the shipped step's 1. The two terms are the accelerations
+//     the game would have applied to a disc of its own, and the game has a whole response to a wind
+//     beside those accelerations - the lift the same airspeed adds, the pitching moment that turns
+//     the disc into the wind, the climb and the longer flight that follow - none of which a disc
+//     whose pose comes from a still-air path can have. Applying the accelerations whole without any
+//     of that response is what measured as a 5 m/s headwind taking 40.8 m of carry off a path-driven
+//     disc where the game's own disc lost 14.1 m
+//     (analysis\flight-comparison\wind-minoka\README.md), so half is what a wind is worth on a path
+//     and `TechDisc.WindStrength` is the knob a run turns when it wants the shipped acceleration.
+//
 // Everything here is doubles rather than Vector3 so that src\TechDiscPanelCheck compiles it and
 // tools\panel-test.cmd checks the arithmetic with no game (see the wind section there). The
 // accelerations are per kilogram: the shipped step calls `rb.AddForce(...)`, which is ForceMode.Force
@@ -56,6 +73,7 @@ namespace TechDiscInput
             new D3(Y * o.Z - Z * o.Y, Z * o.X - X * o.Z, X * o.Y - Y * o.X);
         internal D3 Times(double k) => new D3(X * k, Y * k, Z * k);
         internal D3 Plus(in D3 o) => new D3(X + o.X, Y + o.Y, Z + o.Z);
+        internal D3 Minus(in D3 o) => new D3(X - o.X, Y - o.Y, Z - o.Z);
         internal D3 Normalized()
         {
             var l = Length;
@@ -75,8 +93,40 @@ namespace TechDiscInput
         public const double AirConstant = 0.59;
 
         /// <summary>WindPushForce pushes only while the disc is this far above the ground -
-        /// `discBehaviour.GroundDistance > 1f` in the shipped step.</summary>
+        /// `discBehaviour.GroundDistance > 1f` in the shipped step. It is also the height this
+        /// mod gates *both* of its terms at: see `FeelsWind`.</summary>
         public const double PushHeightM = 1.0;
+
+        /// <summary>
+        /// Whether the air moves a disc at this height above the ground. Below `PushHeightM` the
+        /// answer is no for every term, not only for the push.
+        ///
+        /// The shipped step gates only `WindPushForce` at 1 m; its `AirSpeed()` - and so the lift,
+        /// drag and moment that read it - uses the hole's wind at any height. Both of the terms this
+        /// file offers are gated, because a disc close to the ground is a disc that has almost
+        /// finished flying: it is landing, rolling, or about to be handed back to the game's engine,
+        /// and a wind sample taken there is the boundary layer rather than the air the throw flew
+        /// through. A headwind that stops costing carry in the last metre of a flight is not a flight
+        /// anyone can tell apart, while a wind that keeps pushing there moves a disc that is already
+        /// on its way along the ground, which is what reads as the disc misbehaving at contact.
+        /// </summary>
+        public static bool FeelsWind(double groundDistanceM) => groundDistanceM > PushHeightM;
+
+        /// <summary>How much of the game's own wind terms a driven disc is given by default: half
+        /// of the shipped step's accelerations. The two terms are the accelerations the game would
+        /// have applied to a disc it was flying itself, and they are applied to a disc whose pose
+        /// and velocity come from a still-air path, so the whole of the shipped response to a wind -
+        /// the climb, the longer flight, the turnover into the wind - is absent. Measured at Minoka
+        /// Springs YELLOW 1 (analysis\flight-comparison\wind-minoka\README.md), a 5 m/s headwind at
+        /// strength 1 cost that disc 40.8 m of carry where the game's own disc lost 14.1 m, so the
+        /// shipped acceleration on a path-driven disc is about three times what the same wind does to
+        /// a disc the game flew. Half is the setting for play: a light wind moves the disc plainly
+        /// without taking the flight away from the path.</summary>
+        public const double DefaultStrength = 0.5;
+
+        /// <summary>The most `TechDisc.WindStrength` may be asked for, unchanged from the switch's
+        /// own range: 2 is twice the shipped step's accelerations.</summary>
+        public const double MaxStrength = 2.0;
 
         /// The most any single term may push, in m/s^2. A wind sample is the game's own and a
         /// gust can multiply it, and this term is integrated into a velocity that is then flown,
@@ -170,7 +220,8 @@ namespace TechDiscInput
         {
             accel = new D3(0, 0, 0);
             if (wind.IsZero || massKg <= 1e-6) return false;
-            if (groundDistanceM <= PushHeightM) return false;
+            // The shipped step's own gate, which `FeelsWind` states for every term this file offers.
+            if (!FeelsWind(groundDistanceM)) return false;
 
             var windN = wind.Normalized();
             double upAngleDeg = AngleDeg(discUp, windN);

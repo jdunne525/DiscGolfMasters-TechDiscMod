@@ -1136,7 +1136,29 @@ asserts the mapped turn comes out exactly that way. The attitude is applied as a
 path's first sample onto the pose the game gave the disc at the release, because nobody has
 published how the simulator's local disc axes line up with the game's and a difference would
 otherwise read as a disc lying on its side. `Delta` also says the turn the short way round, so a
-frame past half a spin does not report the complement of the turn to the game's RPM readout.
+frame past half a spin reports the complement of the turn rather than the turn itself.
+
+**The rotation is not that turn.** A turn said the short way round, divided by a 20 ms frame, is up
+to 157 rad/s about an axis that changes frame to frame, and the first version of the path player
+wrote exactly that onto the body as its `angularVelocity`. Two things came of it. A disc with
+nothing along its own axis has no angular momentum, so its axis holds nothing up - which is what
+"no gyroscopic stability" looks like from the camera - and the frame the game takes the disc back,
+`PitchingMoment` pushes a torque at a body with no angular momentum, which swings the axis to where
+the torque points instead of precessing it, so a disc that was flying level rolled over on the
+fairway. So the spin is not read from the path at all: `DiscAttitude.cs` takes it from the throw -
+the game's own `launchRPM * 0.10472` with its lefty and forehand signs, read off the body
+`AccelerateDisc` has just written and fallen back to the throw record when the body answers no
+spin - and bleeds it at the shipped `AngularDragForce` rate, `MoveTowards(y, 0, 0.02)` per 0.02 s
+step. What the path contributes to the angular velocity is only the tilt of the disc's face normal
+toward the tilt the path asks for this frame, which is the disc's lean (hyzer and nose are both
+tilts of that normal) and is clamped to 3 rad/s; the spin phase is not asked for, because a disc is
+symmetric about its own axis and asking for it is what aliased. Measured against the body's own pose
+rather than against the previous sample, so a pose that has drifted is corrected instead of
+integrated. `maxAngularVelocity` is re-stated at the game's own 99999 (`DiscFlightBehaviour.Start`),
+because Unity's default of 7 rad/s would swallow a drive's 117 rad/s silently, and the handback
+leaves that angular velocity on the body with gravity back on and the two dampings at the game's
+airborne values. The panel check measures the arithmetic, including that what is handed back points
+within a few degrees of the disc's own axis.
 
 **What is switched off, and what is not.** One Harmony prefix on
 `Dgm.DiscFlightBehaviour.FixedUpdate` returns `false` while the simulation drives that disc, and
@@ -1147,12 +1169,15 @@ in the same units and formulas the game's own lines use (`* 2.23694`, `y * 30/π
 `DiscBehaviour.FixedUpdate` - `GroundAction`, `CollisionChecker`, the throw's end rules,
 `Throw.FlightUpdate` for replay - is untouched, which is what lets the handback happen at the
 game's own `IsGrounded`. Gravity and the two dampings are set by hand while driving (the patched
-step is what zeroes them) and gravity goes back on at the handback. The disc is driven **by
-velocity**, which is the plan's rule, because a velocity-driven body still collides - chains,
-basket, trees, the ground solver; if the aerodynamics patch did not fire, which this build is
-known for on a MonoBehaviour's own `Update`/`FixedUpdate`, the pose is set instead so the disc
-visibly flies the path, and the handback line says which mode ran by counting the steps the
-patch skipped.
+step is what zeroes them), gravity goes back on at the handback and the dampings are said again
+there, so the frame after the handback does not depend on whether the patched step ever ran. The
+disc is driven **by velocity**, which is the plan's rule, because a velocity-driven body still
+collides - chains, basket, trees, the ground solver; if the aerodynamics patch did not fire, which
+this build is known for on a MonoBehaviour's own `Update`/`FixedUpdate`, the pose is set instead so
+the disc visibly flies the path, and the handback line says which mode ran by counting the steps the
+patch skipped. The wind is applied the same way the velocity is - as a bias added beside the path,
+not as `AddForce`, which the next frame's velocity write would erase - and both of its terms hold
+above one metre off the ground, where the shipped step gates only its `WindPushForce`.
 
 **Measured on the shipped build, Canon Park 1, against `tools\techdisc-stub.py`, option on.**
 The patch does fire on `DiscFlightBehaviour.FixedUpdate` (unlike the `PlayerInput.Update` case
