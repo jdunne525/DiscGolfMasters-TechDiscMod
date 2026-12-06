@@ -191,7 +191,13 @@ that does not transfer well: at Minoka Springs a 5 m/s crosswind moved the game'
 downwind and a disc flying the path 11.7 m, which matches, while a 5 m/s headwind cost the game's
 throw 14.1 m of carry and cost the same throw on the path 40.8 m at strength 1.
 [analysis/flight-comparison/wind-minoka/README.md](analysis/flight-comparison/wind-minoka/README.md)
-is that measurement.
+is that measurement, and that same table is why `0.5` is a **stopgap rather than a fit**: the
+headwind's own fitted value is `0.35`, a tailwind needs far less than that (the game's disc gains
+1.7 m where a path's disc gained 27.7 m at strength 1), and the crosswind push already matches at
+strength 1 - so one multiplier over both terms halves the term that transfers well and still leaves
+the term that does not. [plans/wind-refit-on-a-path.md](plans/wind-refit-on-a-path.md) is the refit:
+what to throw, the fitted two-branch drag curve it produces, where those numbers live, and the gate
+that says it landed.
 
 **A disc flying a path keeps the spin the throw gave it.** The path drives the disc's position and
 velocity, but a disc's rotation is not a position: it is the state the game inherits the frame it
@@ -466,6 +472,7 @@ number only ever goes up. A build made with edits that are not committed says so
 | [plans/techdisc-input-feasibility.md](plans/techdisc-input-feasibility.md) | everything about modding this game, and the proof a mod can reach the throw code |
 | [plans/game-physics-vs-techdisc.md](plans/game-physics-vs-techdisc.md) | the game's flight physics read out of the decompiled game: why a disc can fly shorter in game than the TechDisc simulation says, what the two sides do not share, and what it would take to have the game fly a simulated path |
 | [plans/driving-range-course.md](plans/driving-range-course.md) | the Driving Range: the course of one huge flat field with no wind that the tunes are measured on, how a course is added to a shipped IL2CPP build at runtime, which scene it borrows, the three ground reads it answers, what is cleared off the field, and what a run has to check in the game |
+| [plans/wind-refit-on-a-path.md](plans/wind-refit-on-a-path.md) | why the wind on a simulated path is currently halved rather than fitted, what the Minoka rows say each direction needs, and the measurement, the fitted curve and the gate that would replace the half |
 | [analysis/flight-comparison/README.md](analysis/flight-comparison/README.md) | the same releases flown on both engines and measured: the throw matrix, the wind off, 80-plus telemetry columns per throw, and `flight-comparison-report.md` saying how far the two engines disagree and how far a repeat throw repeats |
 | [analysis/tuned-physics/README.md](analysis/tuned-physics/README.md) | the tuned flight engine's other half: the ten numbers it puts on the game's aerodynamics, how they were fitted against the saved Tech Disc flights with the wind off, what that leaves wrong, and how to re-fit |
 | [analysis/tuned-physics/acceptance.md](analysis/tuned-physics/acceptance.md) | the same option measured in the shipped game: eighteen throws, three discs, wind off, the game's first touch against the server's flight read at that throw's own touch height, and the metres per row |

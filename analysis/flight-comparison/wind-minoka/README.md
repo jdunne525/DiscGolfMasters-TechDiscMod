@@ -180,7 +180,12 @@ ran is this build's known hazard, so the counts are the check that it did.
 - **The along-line wind's carry effect is a drag correction, not a coupled flight.** Matching it
   at every wind strength and both directions at once needs the lift and moment halves, so one
   fraction cannot fit head and tail together; 0.35 fits a headwind and leaves a tailwind
-  over-carried.
+  over-carried. The measurement above also says a *constant* fraction cannot fit one direction at
+  two speeds - 0.35 lands the 5 m/s headwind and misses the 10 m/s one by 5 m, because the drag
+  delta is read off the disc's own velocity and a disc slowed less keeps a bigger airspeed
+  difference. [../../../plans/wind-refit-on-a-path.md](../../../plans/wind-refit-on-a-path.md) is the refit
+  that replaces the halved default with a fitted two-branch curve, and what it has to throw to get
+  one.
 - **The path's ground is still its own flat plane**, `maxVerticalDrop` below the release, so the
   wind cannot move a disc onto terrain the path never saw; the disc is handed back to the game at
   the real ground, and the roll from there is the game's.
