@@ -91,16 +91,29 @@ refuses a path computed for a different mold than the disc leaving (outside a me
 flies the game's own engine instead. A harness row names its own disc in its `flightNumbers`
 column and keeps that.
 
-What is checked: 397 panel checks, 190 panel selftest checks, 70 physics tests, the plugin builds
-with the one known CS0472 warning, `tools/mod.ps1 status` notes the two new keys, and the shipped
-build loaded in `_sandbox/game-full` logged `Harmony patches applied: 18` and
+What is checked: 397 panel checks, 206 panel selftest checks, 70 physics tests, 32 reader tests,
+the plugin builds with the one known CS0472 warning, `tools/mod.ps1 status` notes the two new keys,
+and the shipped build loaded in `_sandbox/game-full` logged `Harmony patches applied: 18` and
 `WHICH ENGINE FLIES A DISC: ...`. **What is not measured: a throw in the shipped game.** The
 machine's GPU was near full (nvidia-smi 14989/16376 MiB) and the game died on
 `d3d11: failed to create 2D texture ... 8007000e` while loading a hole, so no launch line was
 read for a game-controls throw with a flight switch on, a Tech Disc throw's request line, or a
-contact handback. `tools/build-deploy-il2cpp.ps1` staged the build; the installed plugin in
-`C:\Games\DiscGolfMasters_TechDiscMod` is the previous build until `tools\mod.cmd install` or
-`tools\install-mod.ps1` is run.
+contact handback.
+
+The gate that rule reaches, found by reading the patched seams rather than trusting the switch:
+`TunedFlight.Applies(f)` asks a `DiscFlightBehaviour`, and a `DiscFlightCurves.GetCl/GetCd/GetCm`
+call hands Harmony a curves asset with no disc in it, so those three patches read their numbers
+only through `TunedFlight.Current`. `Current` answered `Tuning ?? Loaded.Base` on the strength of
+the switch alone, which meant `TechDisc.TunedFlight` on scaled the lift, drag and moment of a
+swing made with the game's own controls and of every putt - refused in the log, tuned in the
+flight. `Current` now reads the same `_onCurrentDisc` gate `Applies` does, set at the release from
+`FlightEngine.DecideForThrow`, so a refused disc flies its own curve asset at the game's own angle
+of attack. `src/TechDiscReader` compiles `FlightRule.cs` too, because `TrySimFlightNumbers` now
+borrows its ranges from there, and `tools/normal-play.cfg` writes `AlwaysUseSelectedEngine` and
+`TestFlightEngine` as `false` - what the loader itself writes for a Boolean key.
+`tools/build-deploy-il2cpp.ps1` staged that build and the plugin the game loads in
+`C:\Games\DiscGolfMasters_TechDiscMod` is byte-identical to it (same md5), so the installed mod
+carries this code; `tools/mod.cmd status` says installed and nothing armed.
 
 ## Since this file was written: the TechDisc API side
 

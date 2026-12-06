@@ -5,9 +5,9 @@
 
     It is the piece that answers "can we read the numbers" and "can we pull throw data"
     without touching the game, and it is what the plugin's own polling is checked against:
-    MiniJson.cs, ServerClock.cs, TechDiscTokenStore.cs and TechDiscPayload.cs are compiled
-    into both projects, so the parsing, the server clock and the token location are one
-    implementation tested here and used there.
+    MiniJson.cs, ServerClock.cs, TechDiscTokenStore.cs, TechDiscPayload.cs and FlightRule.cs
+    are compiled into both projects, so the parsing, the server clock, the token location and
+    the ranges a flight request is built from are one implementation tested here and used there.
 
     Run it through dotnet, e.g.:
       dotnet run -project src\TechDiscReader -time            (see Program.cs Usage for the form)
@@ -33,6 +33,12 @@
     <Compile Include="..\TechDiscInput.Il2Cpp\ServerClock.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscTokenStore.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscPayload.cs" />
+    <!-- FlightRule.cs goes in beside TechDiscPayload.cs because the ranges a throw's four
+         flight numbers are checked against now live there: the same four ranges decide whether
+         a mold's numbers can be sent to the flight endpoint, so one file holds them and a
+         request cannot be built from a check written twice. It holds nothing from Unity, which
+         is what lets this tool compile it. -->
+    <Compile Include="..\TechDiscInput.Il2Cpp\FlightRule.cs" />
   </ItemGroup>
 
 </Project>

@@ -192,12 +192,22 @@ namespace TechDiscInput
 
         /// <summary>The tuning the disc in flight is given, or null when nothing applies: every
         /// patch reads its numbers through this, so a Captain flies the Captain section and a
-        /// putter flies the base rather than both flying whichever disc was thrown last.</summary>
+        /// putter flies the base rather than both flying whichever disc was thrown last.
+        ///
+        /// This is also the one gate the three coefficient patches have. `DiscFlightCurves`
+        /// is what a GetCl/GetCd/GetCm call hands Harmony, and a curves asset carries no disc -
+        /// there is no `Applies(f)` to ask for those three, so the answer of the rule in
+        /// FlightRule.cs reaches them only through this property. Read the gate out of it and a
+        /// disc the rule refused - a swing made with the game's own controls, a putt - would fly
+        /// with its lift, drag and moment scaled and its angle of attack shifted, which is the
+        /// thing the rule exists to stop: those three patches are the tuning, and the tuning is a
+        /// Tech Disc correction.</summary>
         private static AeroTuning Current
         {
             get
             {
                 if (Enabled == null || !Enabled.Value || Loaded == null) return null;
+                if (!_onCurrentDisc) return null;
                 return Tuning ?? Loaded.Base;
             }
         }
