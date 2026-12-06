@@ -19,7 +19,11 @@ param(
     # only used to report where the proxies came from; the compile reads ProxyDir
     [string]$GameDir = 'G:\Games\steam_joe\steamapps\common\Disc Golf Masters',
     # a BepInEx-Unity.IL2CPP-win-x64 zip (or the CI bundle of them) to use instead of downloading
-    [string]$BepInExZip = ''
+    [string]$BepInExZip = '',
+    # The version to stamp into the plugin. Left out, the plugin's own StampModVersion target
+    # works it out from git with tools\mod-version.ps1. tools\build-installer.ps1 passes the
+    # string it names its setup program for, so the dll and the setup program are one version.
+    [string]$ModVersion = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -100,14 +104,30 @@ $unityLibs = Join-Path $DeployDir 'BepInEx\unity-libs'
 if (Test-Path $unityLibs) { Remove-Item $unityLibs -Recurse -Force }
 
 # ---- 3. build --------------------------------------------------------------------
-dotnet build "$RepoDir\src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj" -c Release `
-    -p:ProxyDir="$ProxyDir" -p:BepInExDir="$bepInExDir" | Out-Host
+# The version is passed only when it was asked for: with nothing passed, the plugin's own
+# StampModVersion target runs tools\mod-version.ps1 and stamps what git answers.
+if ($ModVersion) {
+    dotnet build "$RepoDir\src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj" -c Release `
+        -p:ProxyDir="$ProxyDir" -p:BepInExDir="$bepInExDir" -p:ModVersion="$ModVersion" | Out-Host
+} else {
+    dotnet build "$RepoDir\src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj" -c Release `
+        -p:ProxyDir="$ProxyDir" -p:BepInExDir="$bepInExDir" | Out-Host
+}
 # bin/ keeps the previous build's dll, so staging only what the build just produced is
 # what stops a failed compile from being run as if it had succeeded
 if ($LASTEXITCODE -ne 0) { throw "plugin build failed ($LASTEXITCODE) - nothing staged" }
 
 $dll = "$RepoDir\src\TechDiscInput.Il2Cpp\bin\Release\net6.0\TechDiscInput.Il2Cpp.dll"
 if (-not (Test-Path $dll)) { throw "build produced no $dll" }
+
+# What the build stamped, read back out of the dll rather than from what was asked for: this is
+# the string the game logs at Awake and the string tools\mod.cmd status reports, so saying it
+# here is saying what the staged file actually carries.
+$Stamped = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($dll).ProductVersion
+if ($ModVersion -and $Stamped -ne $ModVersion) {
+    throw "the plugin built as '$Stamped' but this build asked for '$ModVersion' - the version the dll carries is not the version the build was named for"
+}
+Write-Host "plugin version: $(if ($Stamped) { $Stamped } else { 'none stamped (no git in reach, so the project Version was used)' })"
 
 New-Item -ItemType Directory -Force -Path (Join-Path $DeployDir 'BepInEx\plugins') | Out-Null
 Copy-Item $dll (Join-Path $DeployDir 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll') -Force

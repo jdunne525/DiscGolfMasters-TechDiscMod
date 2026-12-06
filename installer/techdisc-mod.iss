@@ -30,17 +30,32 @@
 ;
 ; Built by tools\build-installer.ps1, which stages the payload folder this reads and then runs
 ; Inno Setup's compiler (ISCC, from Inno Setup 6 - https://jrsoftware.org/). The version comes
-; from that script, which reads it from the plugin project - one place, not two.
+; from that script, which works it out with tools\mod-version.ps1 and hands it to the plugin build
+; as well, so the file name, the version the game logs and this setup program are one version.
 ;
 ;   tools\build-installer.cmd
 ;   -> installer\TechDiscMod-Setup-<version>.exe  (this folder)
+;
+; tools\mod-version.cmd prints the version on its own, and tools\mod-version.ps1 -SelfTest checks
+; how it is worked out.
 
 #define AppName "Tech Disc mod for Disc Golf Masters"
-; The version comes from tools\build-installer.ps1, which reads it from the plugin project -
-; one place, so the setup program and the plugin it carries cannot disagree.
+; The version comes from tools\build-installer.ps1, which takes it from tools\mod-version.ps1 -
+; one place, so the setup program and the plugin it carries cannot disagree. It reads like
+; 0.1.16+ca6fca8a: the build number the release tag handed out, plus the commits since that tag,
+; then the first 8 characters of the commit this was built from. The plugin dll in the payload
+; carries the same string, and build-installer.ps1 refuses to compile a setup program whose
+; version is not the plugin's.
 #ifndef AppVersion
   #error AppVersion must be defined: build this with tools\build-installer.ps1
 #endif
+#define PaddedVersion AppVersion + '+0'
+#define AppVersionNumeric Copy(PaddedVersion, 1, Pos('+', PaddedVersion) - 1)
+; The numeric part of the same version (0.1.16 above), which is all a setup program's file
+; version info can hold - that field takes no text, so the commit part comes off it here. The
+; '+' is put on the end so the cut point always exists, whether or not the version carries a
+; commit. A version with no numeric part at all is refused by tools\build-installer.ps1 rather
+; than by a compile error here.
 ; Where the mod's own files go when the person does not pick another folder. Named for the mod,
 ; not for the game: the game folder is given only winhttp.dll and doorstop_config.ini, which
 ; point back here.
@@ -86,6 +101,12 @@ WizardStyle=modern
 OutputDir={#OutDir}
 OutputBaseFilename=TechDiscMod-Setup-{#AppVersion}
 DisableWelcomePage=no
+; Windows reads these out of the setup file's own properties, so "0.1.16" is what a folder shows
+; beside the name that carries the commit too. This version of Inno Setup accepts no preprocessor
+; conditionals inside a section, which is why the number above is always there rather than
+; wrapped in one.
+VersionInfoVersion={#AppVersionNumeric}
+VersionInfoProductVersion={#AppVersionNumeric}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

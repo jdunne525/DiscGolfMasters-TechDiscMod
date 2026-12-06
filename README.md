@@ -378,7 +378,10 @@ script. One build target: the shipped IL2CPP build.
 
 ```bat
 tools\build-installer.cmd      :: stages the plugin, BepInEx and the panel, compiles the setup
-                                 :: program into installer\TechDiscMod-Setup-1.0.0.exe
+                                 :: program into installer\TechDiscMod-Setup-<version>.exe,
+                                 :: e.g. TechDiscMod-Setup-0.1.16+ca6fca8a.exe (see "The version" below)
+tools\mod-version.cmd          :: the version string on its own; -show for its parts,
+                                 :: -selftest to check how it is worked out
 tools\build-deploy-il2cpp.ps1  :: just the plugin and its deploy folder
 tools\mod-gui.cmd              :: the panel from a repo checkout
 tools\mod.cmd status           :: what is where, and what the next launch does
@@ -391,6 +394,16 @@ dotnet test tests\TechDiscPhysics.Tests
                                  :: the tuner's own checks: the game's step as arithmetic, the saved
                                  :: flights read back, and what the fit is allowed to move
 ```
+
+**The version** is one string, and nothing types it by hand. `tools\mod-version.ps1` reads the
+release tag the last release was cut at (`v0.1.0`, the initial release), adds the commits since it
+to the last number, and puts the first 8 characters of the newest commit on the end:
+`0.1.16+ca6fca8a`. The plugin build stamps it, so the version the game logs at startup
+(`TechDiscInput v0.1.16+ca6fca8a awake`) is that string; `tools\build-installer.cmd` names the
+setup program for the same string and refuses to compile a setup program whose version is not the
+plugin's; and `tools\mod.cmd status` reads the version out of the plugin dll the game loads. A tag
+cut at a new release continues the count from the number that release is named for, so the last
+number only ever goes up. A build made with edits that are not committed says so with `-dirty`.
 
 | document | what it answers |
 |---|---|

@@ -199,6 +199,64 @@ hole was reached. The 1.1 multiplying a Tech Disc throw's `Throw.launchSpeed`, a
 it, are therefore read from the code, the patch binding and the panel checks rather than from a
 launch line. `_sandbox\run-mode.sh` is the route to that line when a desktop is back.
 
+## Added 2026-12-06 (task `ma33tRWr4igB`): one version string, worked out from git
+
+The setup program was named `TechDiscMod-Setup-1.0.0.exe` while the plugin inside it logged
+`TechDiscInput v0.0.1 awake`: two numbers written in two files, one of them by hand. There is
+now one string, and it is worked out rather than typed.
+
+* **The scheme** (`tools\mod-version.psm1`, the only place it is written; `tools\mod-version.cmd`
+  runs it): the newest release tag reachable from HEAD gives the base and the build number that
+  release handed out - the initial release is `v0.1.0`, which is tagged in git - and the commits
+  since that tag are added to the last number, so the build number climbs by one per commit with
+  nobody editing a file. The first 8 characters of HEAD's hash go on the end after a `+`, so a
+  version read anywhere names the commit it came from. At this commit the answer is
+  `0.1.16+ca6fca8a`.
+* **A tag cut at the next release continues the count** rather than restarting it: tag a commit
+  `v0.1.16` and that commit answers `0.1.16`, the commit after it `0.1.17`. The number never goes
+  backwards, which is why the build number is read *off the tag* rather than taken as commits
+  since zero.
+* **`-dirty`** is appended while tracked files are edited and uncommitted, because the hash then
+  names a commit the built files do not match. Untracked files do not count - the scratch this
+  repo keeps untracked is not a version.
+* **It is a module on purpose.** A script dot-sourced into another script runs in *that* script's
+  scope, so a `param` block at the top of the helper writes its defaults over the caller's own
+  variables: dot-sourcing a `mod-version.ps1` that had a `$RepoDir` parameter blanked
+  `tools\build-installer.ps1`'s `$RepoDir`, and the payload then staged into an empty path. The
+  functions are in `mod-version.psm1`, `Import-Module`d by the build scripts, and `mod-version.ps1`
+  is the command line over the module - nothing dot-sources the helper.
+* **`tools\mod-version.cmd`** prints the string; `-show` prints the parts it came from, `-selftest`
+  checks the scheme, `-PropertyValue` and `-OutFile <path>` are how the plugin's build asks.
+* **No tag and no git** (a source zip, a checkout without tags) falls back to the plugin project's
+  `<Version>`, which is `0.1.0`, and counts the whole commit count, so the number still climbs.
+* **The plugin carries it.** The `StampModVersion` target of `TechDiscInput.Il2Cpp.csproj` writes
+  `obj\ModVersion.g.cs` on every build: the const `ModVersionInfo.Value` that
+  `Plugin.PluginVersion` is now defined as, and the assembly's `AssemblyVersion`,
+  `AssemblyFileVersion` and `AssemblyInformationalVersion`. That is why the version can be stamped
+  at all: a `[BepInPlugin]` argument has to be a compile-time constant, so the string cannot be
+  read at runtime. The dll's `ProductVersion` is the stamped string, which is how a file on disk
+  can be asked what version it is.
+* **The installer's build makes them match, and checks it.** `tools\build-installer.ps1` takes the
+  string from the same function, passes it to `build-deploy-il2cpp.ps1 -ModVersion` (which passes
+  `-p:ModVersion=` to the plugin compile), names the setup program and `AppVersion` from it, and
+  then reads `ProductVersion` out of the plugin dll it staged and **refuses to compile** a setup
+  program whose version is not the plugin's. `-NoBuild` is exactly when that catches an older dll.
+  `techdisc-mod.iss` still `#error`s without `AppVersion`, and now also takes
+  `AppVersionNumeric` (`0.1.16`) for the setup program's own file version info, since that field
+  holds no text.
+* **`tools\mod.cmd status`** now prints the version of the plugin dll it found - the one the game
+  loads, because `Resolve-DgmDeployDir` answers from the game's own ini.
+* **Checked**: `tools\mod-version.cmd -selftest` 19 passed, 0 failed - throwaway repos in `%TEMP%`
+  with `--template=` so this machine's `init.templatedir` hooks do not run - covering the tag
+  commit answering `0.1.0`, two commits answering `0.1.2`, a `v0.1.7` tag continuing at `0.1.8`,
+  the dirty flag on an uncommitted edit and not on an untracked file, the no-tag fallback, and the
+  hash being 8 characters of HEAD. The plugin builds with its one known CS0472 warning, and its
+  dll answers `ProductVersion 0.1.16+…` and `AssemblyVersion 0.1.16`; 439 panel checks, 228 panel
+  selftest checks, 70 physics tests, 32 reader tests and 64 uninstall tests still pass; the panel
+  is unchanged, so `--status` still matches `tools\mod.cmd status` in substance.
+* **The old `installer\TechDiscMod-Setup-1.0.0.exe`** (gitignored, and the mismatch itself) is
+  deleted, and the setup program built after this commit is `TechDiscMod-Setup-0.1.17+<hash>.exe`.
+
 ## Since this file was written: the TechDisc API side
 
 The next step the task asked for — read speed, spin, hyzer and launch angle from the
@@ -1015,9 +1073,11 @@ Written 2026-11-29 at the end of task `9gw0gdMGyfGR`.
   folders the script creates, and the build now refuses to compile unless `winhttp.dll`,
   `BepInEx\core\BepInEx.Unity.IL2CPP.dll`, `dotnet\coreclr.dll`, the plugin dll and its config are in
   the payload at the exact paths the ini will name.
-* **The version has one home**: `<Version>1.0.0</Version>` in
-  `src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj`. `tools\build-installer.ps1` reads it when
-  `-Version` is left out and passes it to ISCC; `techdisc-mod.iss` `#error`s without `AppVersion`.
+* **The version has one home**: `tools\mod-version.ps1`, which works it out from git (the release
+  tag `v0.1.0`, the commits since it, and HEAD's hash - see "one version string, worked out from
+  git" above). It was `<Version>1.0.0</Version>` in `src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj`
+  read by `tools\build-installer.ps1` while the plugin logged `0.0.1` from its own const, which is
+  the disagreement that task closed. `techdisc-mod.iss` `#error`s without `AppVersion`.
 * **The panel's scrolling is measured, not asserted** (`_sandbox\scroll-measure.ps1` at 656x459):
   the wheel clamps (bottom 930 px with nothing below the client's bottom edge, top 0), a wheel inside
   the log scrolls the log and leaves the page at 930, a wheel over a label scrolls the page
@@ -1327,7 +1387,7 @@ what has not" before claiming anything about the TechDisc side.
 | Repo | `G:\work\git\DiscGolfMasters_TechDiscMod` |
 | Standing brief | `G:\work\git\pithagoras\data\task-briefs\U6kwEJAlN8Kz\task-brief.md` — attempt 4 of up to 5, work alone, finish with the literal completion marker in a fenced code block, commit neither the brief nor `_sandbox/` |
 | Steam install | `G:\Games\steam_joe\steamapps\common\Disc Golf Masters` — two files added by `tools\install-mod.ps1` (`winhttp.dll`, `doorstop_config.ini`) and nothing else; `tools\mod.cmd uninstall` removes them. Its BepInEx, plugin, config and log live in `_sandbox\deploy-il2cpp`. An install made by `TechDiscMod-Setup.exe` keeps BepInEx, `dotnet` and `TechDiscMod\` in the mod's own folder — `C:\Games\DiscGolfMasters_TechDiscMod` unless another was chosen — and its ini points there, which is what every tool here reads rather than assuming; a mod folder chosen inside the game is still read correctly |
-| Installer | `installer\techdisc-mod.iss` + `tools\build-installer.cmd` → `installer\TechDiscMod-Setup-<version>.exe` (gitignored, built from this repo); payload staged at `_sandbox\installer-payload` with the mod's files under `mod\`; Inno Setup 6.7.4 at `_sandbox\innosetup\` |
+| Installer | `installer\techdisc-mod.iss` + `tools\build-installer.cmd` → `installer\TechDiscMod-Setup-<version>.exe` (gitignored, built from this repo; `<version>` comes from `tools\mod-version.ps1`, e.g. `0.1.17+ca6fca8a`); payload staged at `_sandbox\installer-payload` with the mod's files under `mod\`; Inno Setup 6.7.4 at `_sandbox\innosetup\` |
 | Game copy used for testing | `_sandbox\game-full` |
 | Deploy folder | `_sandbox\deploy-il2cpp` (BepInEx 6 Unity.IL2CPP `6.0.0-be.793`); plugin at `BepInEx\plugins\TechDiscInput.Il2Cpp.dll` |
 | Mod runtime log | `_sandbox\deploy-il2cpp\BepInEx\LogOutput.log` |

@@ -91,6 +91,19 @@ $log    = DgmPath $DeployDir 'BepInEx\LogOutput.log'
 # panel cannot describe the same folder three different ways.
 function Game-Folder-State { Get-DgmGameFolderState -GameDir $GameDir -DeployDir $DeployDir }
 
+# The version the plugin dll carries, which is what the game logs at Awake: the build number and
+# the commit the build was made from (tools\mod-version.psm1 works it out, the plugin project's
+# StampModVersion target stamps it, and tools\build-installer.ps1 names the setup program for the
+# same string). A dll built where git could not answer says so rather than reading as versionless.
+function Plugin-Version([string]$Path) {
+    if (-not (Test-Path $Path)) { return '' }
+    $v = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path).ProductVersion
+    # A dll with no version resource at all reads as 0.0.0.0 rather than as nothing, which is
+    # every dll built before the version was stamped into the assembly.
+    if (-not $v -or $v -eq '0.0.0.0') { return 'no version stamped (built before versions were stamped)' }
+    return $v
+}
+
 function Is-Installed { (Game-Folder-State).Installed }
 
 # The half-uninstalled state: the loader is still in the game folder and the ini that named it is
@@ -416,7 +429,7 @@ switch ($Action) {
         Write-Host "deploy: $DeployDir $(if (Test-Path $DeployDir) { '' } else { '(missing)' })"
         if (Test-Path $plugin) {
             $i = Get-Item $plugin
-            Write-Host "plugin: $plugin  built $($i.LastWriteTime)"
+            Write-Host "plugin: $plugin  v$(Plugin-Version $plugin)  built $($i.LastWriteTime)"
         } else {
             Write-Host 'plugin: none staged - run tools\build-deploy-il2cpp.ps1'
         }

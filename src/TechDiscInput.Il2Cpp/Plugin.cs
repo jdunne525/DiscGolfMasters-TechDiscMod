@@ -139,7 +139,13 @@ namespace TechDiscInput
     {
         public const string PluginGuid = "com.techdisc.input";
         public const string PluginName = "TechDiscInput";
-        public const string PluginVersion = "0.0.1";
+        // The version this build carries, stamped at build time from git by the StampModVersion
+        // target of TechDiscInput.Il2Cpp.csproj: the release tag's build number plus the commits
+        // since it, plus the first 8 characters of the commit it was built from (0.1.16+ca6fca8a).
+        // The same string names the setup program that carries this dll, so what the game logs
+        // here is what the installer was called, and tools\mod.cmd status reads it back out of
+        // the dll.
+        public const string PluginVersion = ModVersionInfo.Value;
 
         internal static new ManualLogSource Log;
 

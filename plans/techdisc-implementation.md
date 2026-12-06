@@ -30,7 +30,8 @@ hold are still written down in one place.
 | `tools/dgm-paths.ps1` | Where the game install is and where the mod's files are, dot-sourced by the scripts below so they all answer the same way: Steam's registry entry, its library folders, the app manifest for app 2819400, then the usual library roots; and the deploy folder read out of the game's own `doorstop_config.ini` |
 | `tools/install-mod.ps1`, `tools/uninstall-mod.ps1` | Put the mod's two files in a game folder and take them out again; `install-mod.ps1` writes its own marker in the ini and refuses a folder with no `GameAssembly.dll` |
 | `installer/techdisc-mod.iss`, `installer/install-notes.txt`, `installer/README-installed.txt` | The setup program: Inno Setup script that finds the game the same way and puts BepInEx, the plugin, the panel and the tools in the mod's own folder - `C:\Games\DiscGolfMasters_TechDiscMod` unless another is chosen - gives the game the two files that load them, and writes the ini from its own paths; what it says before installing, and the readme it leaves behind |
-| `tools/build-installer.ps1`, `tools/build-installer.cmd` | Stage the payload (loader, BepInEx, dotnet, plugin, config with the launch override off, panel publish, tools), refuse to compile when a staged file is missing, read the version from the plugin project and compile the setup program with ISCC |
+| `tools/build-installer.ps1`, `tools/build-installer.cmd` | Stage the payload (loader, BepInEx, dotnet, plugin, config with the launch override off, panel publish, tools), refuse to compile when a staged file is missing, take the version from `tools/mod-version.ps1` and hand it to the plugin build, refuse to compile a setup program whose version is not the plugin's, and compile the setup program with ISCC |
+| `tools/mod-version.ps1`, `tools/mod-version.cmd` | The mod's version string, worked out from git rather than typed: the release tag (`v0.1.0`, the initial release), the commits since it added to the last number, and the first 8 characters of HEAD after a `+` — `0.1.16+ca6fca8a`. `-SelfTest` checks the scheme on throwaway repos |
 | `tools/techdisc-token.ps1`, `tools/techdisc-token.cmd` | Where the play token lives, when it expires, and how to change it (the token is never printed) |
 | `tools/reader.cmd` | The command-line reader without needing to type the `dotnet run` line |
 | `tools/techdisc-stub.py`, `tools/techdisc-reader-test.sh` | A local stand-in for the API's contract, and the checks that run the reader against it — the cursor rules, the low-speed rule, the skew rule, and the replay of a throw captured from the real API with `--raw-out`. `--forehand` says its injected drive as a sidearm throw and `--inject-second-after` sends a second throw with the other arm, which is how a game run measures the stance switch in both directions. It answers `POST /v2/flights` too — a flight path in the documented arrays, with the endpoint's two refusals — so `TechDisc.SimulatedFlight` can be run in the game with nothing real asked of it |
@@ -459,9 +460,13 @@ is the walk that gets both right:
 `tools\build-installer.cmd` → `installer\TechDiscMod-Setup-<version>.exe`, the same folder as the
 `.iss` it was compiled from (the `.iss` names its own folder as `OutputDir`, so a plain `ISCC` run
 lands there too). The
-version is read from `<Version>` in `src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj` — one
-place, so the setup program, the dll it carries and the marker line it writes into the ini cannot
-disagree; `installer\techdisc-mod.iss` refuses to compile without it.
+version is worked out by `tools\mod-version.ps1` from git — the release tag `v0.1.0`, the commits
+since it on the last number, and the first 8 characters of HEAD — and the same string is passed to
+the plugin build and stamped into the dll (`Plugin.PluginVersion` is that stamp), so the setup
+program, the dll it carries, the version the game logs and the marker line the installer writes
+into the ini cannot disagree. `build-installer.ps1` reads `ProductVersion` back out of the plugin
+it staged and refuses to compile when it is not the version the setup program is named for;
+`installer\techdisc-mod.iss` refuses to compile without `AppVersion`.
 
 The mod's files are in the mod's own folder and the game folder is given only `winhttp.dll` and
 `doorstop_config.ini`, which points at that folder — the same shape `tools\install-mod.ps1` has

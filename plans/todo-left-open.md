@@ -14,10 +14,12 @@ panel is what the installer is for".
   `4196270` gone from the tree, docs corrected; a folder with no `GameAssembly.dll` is refused.
 * `tools\dgm-paths.ps1` — one Steam lookup for the scripts; `ModPaths.cs` and the installer's
   Pascal follow the same rules.
-* `tools\build-installer.cmd` → `installer\TechDiscMod-Setup-1.0.0.exe` (~70 MB, in the repo's
+* `tools\build-installer.cmd` → `installer\TechDiscMod-Setup-<version>.exe` (~70 MB, in the repo's
   installer folder next to the `.iss`, and gitignored — it is built from this repo, not committed),
-  compiled with Inno Setup 6.7.4 at `_sandbox\innosetup\`. Re-run `cmd /c tools\build-installer.cmd`
-  after any change to `tools\` or `src\TechDiscModGui\` — the payload is staged from the working tree.
+  compiled with Inno Setup 6.7.4 at `_sandbox\innosetup\`. The version is worked out by
+  `tools\mod-version.ps1` from the release tag, the commits since it and HEAD's hash. Re-run
+  `cmd /c tools\build-installer.cmd` after any change to `tools\` or `src\TechDiscModGui\` — the
+  payload is staged from the working tree.
 * **The payload is flat and checked.** `dotnet\*` and `BepInEx\core\*` are copied into the staged
   `mod\` folders (a folder copied into an existing folder nests one level and hides `coreclr.dll`
   from the path the ini names), and the build refuses to compile unless `winhttp.dll`,

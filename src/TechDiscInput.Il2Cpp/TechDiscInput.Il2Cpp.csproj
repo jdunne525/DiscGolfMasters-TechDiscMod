@@ -25,10 +25,22 @@
     <Nullable>disable</Nullable>
     <AssemblyName>TechDiscInput.Il2Cpp</AssemblyName>
     <RootNamespace>TechDiscInput</RootNamespace>
-    <!-- The mod's version, and the only place it is written: tools\build-installer.ps1 reads
-         this tag and passes it to Inno Setup, so the setup program, the plugin and its file
-         name cannot disagree. -->
-    <Version>1.0.0</Version>
+    <!--
+      The mod's version, and the only version number typed by hand: the initial release was
+      V0.1.0, and that release is tagged v0.1.0 in git.
+
+      What is actually stamped is worked out by tools\mod-version.psm1 (the same answer
+      tools\build-installer.ps1 uses): the release tag, plus the commits since it on the last
+      number, plus the first 8 characters of the newest commit, e.g. 0.1.16+ca6fca8a. The
+      StampModVersion target at the bottom of this file writes that string into the assembly
+      and into the plugin's own version string, and the installer is named for the same string,
+      so the setup program, the plugin it carries and the game's log cannot disagree.
+
+      This tag is what a build falls back to when git answers nothing at all (a source zip, a
+      checkout with no tags, a machine without git), and it is the base such a build counts up
+      from. tools\mod-version.psm1 reads it for that fallback.
+    -->
+    <Version>0.1.0</Version>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <!-- proxy assemblies use unsafe pointer access to the native fields -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -75,6 +87,76 @@
       <Private>false</Private>
     </Reference>
   </ItemGroup>
+
+  <!--
+    The version stamped at build time, from tools\mod-version.psm1, so a plugin built any way
+    (this csproj directly, build-deploy-il2cpp.ps1, or the installer's build, which passes
+    -p:ModVersion= so the setup program and the dll it carries are named for one string) reports
+    the version of the commit it was built from.
+
+    The answer comes through a file rather than through the command's output: the Exec task on
+    this SDK cannot capture stdout into a property, so the script writes obj\modversion.probe
+    and ReadLinesFromFile reads it.
+
+    obj\ModVersion.g.cs is rewritten only when the version changed, so a build of an unchanged
+    tree stays an unchanged build. When powershell or git cannot answer, the build says so and
+    stamps this project's <Version> instead: a plugin carrying a version is worth more than a
+    build that refused to run a script.
+  -->
+  <Target Name="StampModVersion" BeforeTargets="BeforeCompile;CoreCompile">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <PropertyGroup>
+      <ModVersionProbe>$(IntermediateOutputPath)modversion.probe</ModVersionProbe>
+      <ModVersionFile>$(IntermediateOutputPath)ModVersion.g.cs</ModVersionFile>
+    </PropertyGroup>
+    <Exec Condition="'$(ModVersion)' == ''"
+          Command='powershell -NoProfile -ExecutionPolicy Bypass -File "$(MSBuildThisFileDirectory)..\..\tools\mod-version.ps1" -PropertyValue -OutFile "$(ModVersionProbe)"'
+          WorkingDirectory="$(MSBuildProjectDirectory)"
+          ContinueOnError="WarnAndContinue" />
+    <ReadLinesFromFile Condition="'$(ModVersion)' == ''" File="$(ModVersionProbe)">
+      <Output TaskParameter="Lines" ItemName="ModVersionProbeLines" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <ModVersion Condition="'$(ModVersion)' == '' and '@(ModVersionProbeLines)' != ''">@(ModVersionProbeLines)</ModVersion>
+      <ModVersion Condition="'$(ModVersion)' == ''">$(Version)</ModVersion>
+      <ModVersionNumeric Condition="'$(ModVersionNumeric)' == ''">$([System.Text.RegularExpressions.Regex]::Match($(ModVersion), '^\d+\.\d+\.\d+').Value)</ModVersionNumeric>
+      <ModVersionNumeric Condition="'$(ModVersionNumeric)' == ''">$(Version)</ModVersionNumeric>
+    </PropertyGroup>
+    <!--
+      The source the version is carried in. WriteLinesToFile splits what it is given on
+      semicolons and trims each line, so the punctuation and the indentation are written as the
+      escapes MSBuild hands back: %3B for a semicolon, %20 for a space that has to stay.
+    -->
+    <ItemGroup>
+      <ModVersionLine Include="// Written by the StampModVersion target of this project's own csproj, from" />
+      <ModVersionLine Include="// tools\mod-version.psm1 - tools\mod-version.cmd prints it. Regenerated on every build%3B do not edit it, and do not" />
+      <ModVersionLine Include="// commit it: the answer depends on the commit this folder sits in." />
+      <ModVersionLine Include="// One string, so the plugin's own version, its assembly metadata and the setup" />
+      <ModVersionLine Include="// program named for the same build cannot disagree about which build they are." />
+      <ModVersionLine Include="[assembly: global::System.Reflection.AssemblyVersionAttribute(&quot;$(ModVersionNumeric)&quot;)]" />
+      <ModVersionLine Include="[assembly: global::System.Reflection.AssemblyFileVersionAttribute(&quot;$(ModVersionNumeric)&quot;)]" />
+      <ModVersionLine Include="[assembly: global::System.Reflection.AssemblyInformationalVersionAttribute(&quot;$(ModVersion)&quot;)]" />
+      <ModVersionLine Include="namespace TechDiscInput" />
+      <ModVersionLine Include="{" />
+      <ModVersionLine Include="%20%20%20%20internal static class ModVersionInfo" />
+      <ModVersionLine Include="%20%20%20%20{" />
+      <ModVersionLine Include="%20%20%20%20%20%20%20%20// The stamped version: the build number, and the commit it was built from." />
+      <ModVersionLine Include="%20%20%20%20%20%20%20%20public const string Value = &quot;$(ModVersion)&quot;%3B" />
+      <ModVersionLine Include="%20%20%20%20%20%20%20%20// The same version without the commit hash, which is what an assembly version is." />
+      <ModVersionLine Include="%20%20%20%20%20%20%20%20public const string Numeric = &quot;$(ModVersionNumeric)&quot;%3B" />
+      <ModVersionLine Include="%20%20%20%20}" />
+      <ModVersionLine Include="}" />
+    </ItemGroup>
+    <Message Importance="low" Text="TechDiscInput version $(ModVersion) (assembly version $(ModVersionNumeric))" />
+    <WriteLinesToFile File="$(ModVersionFile)"
+                      Lines="@(ModVersionLine)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(ModVersionFile)" />
+      <FileWrites Include="$(ModVersionFile)" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <Reference Include="Assembly-CSharp">

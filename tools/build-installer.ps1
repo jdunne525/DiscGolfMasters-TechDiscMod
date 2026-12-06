@@ -23,9 +23,13 @@
     install locations. If none is found it prints how to get one and stops.
 
 .PARAMETER Version
-    Written into the setup program and its file name. Left out, it is read from the plugin
-    project's <Version> tag (src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj), which is
-    the one place the mod's version is written.
+    Written into the setup program and its file name. Left out, it is worked out from git by
+    tools\mod-version.psm1, which tools\mod-version.cmd runs: the release tag this repo's initial
+    release was cut at (v0.1.0), plus the commits since it on the last number, plus the first 8
+    characters of the newest commit - e.g. 0.1.16+ca6fca8a. The same string is passed to the plugin
+    build, so the setup program and the plugin it carries are named for one version; the script
+    checks the dll it staged before it compiles. Passing -Version overrides the automatic string in
+    full, and is still handed to the plugin build, so an override still matches.
 
 .PARAMETER DeployDir
     Stage from a specific deploy folder instead of the one this machine's install points at.
@@ -53,21 +57,33 @@ $ErrorActionPreference = 'Stop'
 $RepoDir = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'dgm-paths.ps1')
 
-# One place holds the mod's version: the plugin project. The setup program's name, its
-# AppVersion and the marker line in the ini it writes all come from here, so they cannot drift
-# from the plugin they carry.
-if (-not $Version) {
-    $PluginProj = DgmPath $RepoDir 'src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj'
-    $Hit = Select-String -Path $PluginProj -Pattern '<Version>([^<]+)</Version>' | Select-Object -First 1
-    if (-not $Hit) {
-        throw "no <Version> in $PluginProj - the setup program's version is read from there, or pass -Version"
-    }
-    $Version = $Hit.Matches[0].Groups[1].Value.Trim()
-    Write-Host "version: $Version (from $PluginProj)"
+# One place holds the mod's version: tools\mod-version.psm1, which reads the release tag and the
+# commits since it from git. The setup program's name, its AppVersion, its file version info, the
+# marker line in the ini it writes and the plugin dll it carries all come from the same string,
+# so they cannot drift from each other. Imported as a module rather than dot-sourced: a dot-sourced
+# script runs in this script's scope and would write its own parameter defaults over $RepoDir.
+Import-Module (Join-Path $PSScriptRoot 'mod-version.psm1') -Force -Verbose:$false
+if ($Version) {
+    $Version = $Version.Trim()
+    Write-Host "version: $Version (as asked for, with -Version)"
+} else {
+    $V = Get-ModVersion -RepoDir $RepoDir
+    $Version = $V.Full
+    Write-Host "version: $Version  ($($V.Source), $($V.CommitsSinceBase) commit(s) since, build $($V.Build))"
+    if ($V.Dirty) { Write-Host '  note: tracked files are edited and not committed, so this build is not the commit the version names' }
+}
+# The setup program's own file version info holds a plain number - 0.1.16 out of 0.1.16+ca6fca8a -
+# and the .iss takes that part off the version itself. A version with no numeric part to take would
+# fail in Inno Setup with a message about a directive, so it is refused here instead.
+if ($Version -notmatch '^\d+\.\d+\.\d+') {
+    throw "the version '$Version' has no numeric part like 0.1.16 for the setup program's file version info"
 }
 
 $GameDir = Find-DgmInstallDir -Chosen $GameDir
-$DeployDir = Resolve-DgmDeployDir -GameDir $GameDir -RepoDir $RepoDir
+# A deploy folder named on the command line is what gets staged; otherwise the game's own ini
+# answers, which is what makes this stage what this machine's install actually points at rather
+# than a folder of the same name nearby.
+if (-not $DeployDir) { $DeployDir = Resolve-DgmDeployDir -GameDir $GameDir -RepoDir $RepoDir }
 $PayloadDir = DgmPath $RepoDir '_sandbox\installer-payload'
 # The compiled setup program goes in the installer folder, next to the .iss. (The .iss names
 # the same folder as its own OutputDir, so a plain ISCC run lands there too.)
@@ -76,7 +92,7 @@ $OutDir = DgmPath $RepoDir 'installer'
 Write-Host "staging from: $DeployDir"
 
 if (-not $NoBuild) {
-    & (Join-Path $PSScriptRoot 'build-deploy-il2cpp.ps1') -DeployDir $DeployDir -GameDir $GameDir
+    & (Join-Path $PSScriptRoot 'build-deploy-il2cpp.ps1') -DeployDir $DeployDir -GameDir $GameDir -ModVersion $Version
 }
 
 # ---- what has to be in place before anything is copied ------------------------------------
@@ -142,6 +158,16 @@ $InPayload = @(
 $Absent = $InPayload | Where-Object { -not (Test-Path $_) }
 if ($Absent) { throw "the staged payload is missing $($Absent -join ', ') - the loader would look at those paths and find nothing" }
 
+# The version the payload carries, read out of the plugin dll rather than assumed: the game logs
+# this string at Awake, so a setup program named for a different one would promise a build the
+# game then contradicts. -NoBuild stages what is already deployed, which is exactly when this
+# catches an older dll.
+$Stamped = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((DgmPath $PayloadDir 'mod\BepInEx\plugins\TechDiscInput.Il2Cpp.dll')).ProductVersion
+if ($Stamped -ne $Version) {
+    throw "the plugin in the payload says '$Stamped' and this setup program would be named '$Version' - they must match. Run tools\build-deploy-il2cpp.ps1 -ModVersion `"$Version`" (which build-installer.ps1 does itself unless -NoBuild was passed)."
+}
+Write-Host "the plugin the payload carries: v$Stamped"
+
 foreach ($f in @('mod.cmd', 'mod.ps1', 'dgm-paths.ps1', 'techdisc-token.cmd', 'techdisc-token.ps1',
                  'install-mod.ps1', 'uninstall-mod.ps1', 'normal-play.cfg')) {
     $src = DgmPath $RepoDir "tools\$f"
@@ -196,6 +222,8 @@ if (-not (Test-Path $Setup)) { throw "ISCC reported success but no $Setup" }
 $Mb = [math]::Round((Get-Item $Setup).Length / 1MB, 1)
 Write-Host ''
 Write-Host "installer: $Setup  ($Mb MB)"
+$From = if ($V) { "$($V.Tag), $($V.CommitsSinceBase) commit(s) since it, built at commit $($V.Hash)" } else { 'the -Version argument' }
+Write-Host "  version v$Version, from $From"
 Write-Host 'Hand that file to whoever plays: it finds the game through Steam, puts the mod in'
 Write-Host 'C:\Games\DiscGolfMasters_TechDiscMod by default (or wherever is chosen), gives the'
 Write-Host 'game folder the two files that load it - installed means it loads - leaves a'
