@@ -49,6 +49,22 @@ namespace TechDiscInput
         /// Debug.NoWind. Off = the game's wind reading runs untouched.
         internal static bool Off;
 
+        /// TechDisc.ForceDisableWind, the app's box: the wind off whatever the flight selection
+        /// asks for. Read live rather than held here, so a radio or box moved mid-session is
+        /// answered on the next sample rather than at the next restart.
+        private static bool ForcedOff => FlightEngine.ForceDisableWind();
+
+        /// Whether the air is calm for the game: the harness's own switch, or the app's box. Both
+        /// answer calm, and both count the sample they answered, because "wind off" that never
+        /// fired would quietly be wind on. Internal so a telemetry row says wind off for the box
+        /// as it does for Debug.NoWind: a row flown in still air that says wind on is a row that
+        /// will be compared against a windy one.
+        internal static bool Calm => Off || ForcedOff;
+
+        /// Whether the calm is the app's box rather than the harness's switch. A record naming the
+        /// wrong key is a record that sends the next reader to a switch nobody touched.
+        internal static bool ForcedOffOnly => !Off && ForcedOff;
+
         /// Debug.WindOverride: "along/across/up" m/s against the throw's aim, or empty. Parsed
         /// once at startup; a spec that does not parse is reported and then ignored.
         internal static string OverrideSpec = "";
@@ -124,7 +140,7 @@ namespace TechDiscInput
         internal static bool WindPrefix(ref UnityEngine.Vector3 __result)
         {
             _asked++;
-            if (Off)
+            if (Calm)
             {
                 __result = UnityEngine.Vector3.zero;
                 _answered++;
@@ -139,7 +155,7 @@ namespace TechDiscInput
         internal static bool WindPrefixGust(ref UnityEngine.Vector3 __result, ref float gustFactor)
         {
             _asked++;
-            if (Off)
+            if (Calm)
             {
                 __result = UnityEngine.Vector3.zero;
                 gustFactor = 0f;
@@ -169,10 +185,11 @@ namespace TechDiscInput
             // A throw that never completes - a stall, a hole restart - would otherwise hand its
             // wind to the next throw, which is a different row and maybe no row at all.
             _rowOverride = null;
-            if (Off)
+            if (Calm)
             {
-                // Still air outranks a named wind: NoWind is the switch that makes a repeat
-                // repeatable, and a run that set both means "calm" in every measurement so far.
+                // Still air outranks a named wind: Debug.NoWind is the switch that makes a repeat
+                // repeatable and TechDisc.ForceDisableWind is the app's version of the same ask, so
+                // a run that set both means "calm" in every measurement so far.
                 _hasAnswer = false;
                 _answerText = "";
                 return;
@@ -208,6 +225,10 @@ namespace TechDiscInput
             if (Off)
                 return $"OFF ({hole}; every sample this throw asks for answers calm - the count is in the telemetry row, " +
                        "because the flight has not started yet at this line)";
+            if (ForcedOff)
+                return $"OFF, FORCIBLY ({hole}; TechDisc.ForceDisableWind overrides the flight selection, so every " +
+                       "sample this throw asks for answers calm and no wind term goes on a simulated path - the " +
+                       "count is in the telemetry row)";
             if (_hasAnswer)
                 return $"OVERIDDEN to {_answerText} - the game's aerodynamics are handed that vector every step " +
                        $"(the hole's own is {CourseWind}); the sample count is in the telemetry row";
@@ -221,6 +242,12 @@ namespace TechDiscInput
             if (Off)
                 return "WIND OFF - WeatherManager.GetWindAtPos answers Vector3.zero, so the game's " +
                        "aerodynamics fly in still air (Debug.NoWind; a harness switch, normal play leaves it off)";
+            if (ForcedOff)
+                return "WIND OFF, FORCIBLY - TechDisc.ForceDisableWind is on, so WeatherManager.GetWindAtPos " +
+                       "answers Vector3.zero whatever the hole's CourseCondition says and whatever the flight " +
+                       "selection asks for, and no wind term is put on a disc flying a simulated path. It is the " +
+                       "box that overrides the selection about the wind alone; a wind named by Debug.WindOverride " +
+                       "or by a harness row's `wind` column is answered calm while it is on";
             if (OverrideSpec.Trim().Length > 0)
                 return OverrideParsed
                     ? $"WIND OVERRIDE - WeatherManager.GetWindAtPos answers {OverrideSpec} " +

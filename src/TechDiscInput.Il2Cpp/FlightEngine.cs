@@ -1,15 +1,26 @@
 // FlightEngine.cs - the config side of the rule in FlightRule.cs, and the contact that ends it.
 //
 // FlightRule.cs states the rule as bools and numbers so tools\panel-test.cmd can check every
-// branch of it without the game. This file is the half that reads the real world: the two flight
-// switches, the override box, the measurement-harness keys that say a session is testing an
-// engine on purpose, and whether the disc about to fly left with a Tech Disc throw's numbers.
+// branch of it without the game. This file is the half that reads the real world: the engine the
+// app's radio selects, the box that overrides it about the wind, the three switches a build before
+// the selection wrote, the override box, the measurement-harness keys that say a session is
+// testing an engine on purpose, and whether the disc about to fly left with a Tech Disc throw's
+// numbers.
+//
+// The selection lives in one key, TechDisc.FlightEngine, and the panel's radio writes it. The
+// three switches that selection replaced - TechDisc.SimulatedFlight, TechDisc.TunedFlight and
+// TechDisc.SimulatedFlightWind - are still read, and they are still what the two engines drive: a
+// config file that says one of them is on means that engine, because a harness cfg or a file an
+// older build left was written to fly it, and silently reading it as the new default would change
+// a flight nobody asked to have changed. The plugin writes those switches back to match the
+// selection it settled on, so a config says one thing rather than two.
 //
 // It also owns the one rule that no config key can soften: a disc that comes into contact with
 // anything goes back to the game's unmodified engine for the rest of that flight. The two
 // engines hold their own state, so the contact is handed to both - SimulatedFlight gives the
 // disc back, TunedFlight stops editing the game's aerodynamics - and each says so in its own
-// words, once per flight.
+// words, once per flight. The simple tune is the exception that sentence has to be honest about:
+// its scalar is on the release alone, so a contact has nothing to take back.
 //
 // A contact in the first fraction of a second after the release is not treated as a contact:
 // the disc starts inside the player's own collider, at the hand it was thrown from, and the
@@ -25,20 +36,35 @@ namespace TechDiscInput
 {
     internal static class FlightEngine
     {
-        /// TechDisc.AlwaysUseSelectedEngine: the override box. On, the engine the two flight
-        /// switches select flies every disc however it was thrown.
+        /// TechDisc.AlwaysUseSelectedEngine: the override box. On, the engine the selection names
+        /// flies every disc however it was thrown.
         internal static ConfigEntry<bool> AlwaysSelected;
 
-        /// Debug.TestFlightEngine: says in one key that this session is testing a flight engine,
-        /// so the selected engine flies every throw of it - including a throw made with the game's
-        /// own controls and every putt of it. The measurement harness keys say the same thing;
-        /// this is the key for a session that measures flights without them.
-        internal static ConfigEntry<bool> TestEngine;
+        /// TechDisc.FlightEngine: the app's selection, the one value the panel's radio writes.
+        /// An empty or unknown value is no choice at all - see SelectedOption, which falls back on
+        /// the three switches the selection replaced and then on FlightRule.DefaultOption.
+        internal static ConfigEntry<string> OptionEntry;
 
-        // The two flight switches, read for the selected engine. Same entries SimulatedFlight and
-        // TunedFlight drive.
+        /// TechDisc.ForceDisableWind: the box that overrides the selection about the wind and about
+        /// nothing else. On, the game's wind samples answer calm and no wind term is put on a
+        /// simulated path, whichever option was chosen. It deliberately does not make a session a
+        /// measurement run: a person who plays with the wind forced off still has their own swings
+        /// and putts flown by the game's engine unmodified.
+        internal static ConfigEntry<bool> WindOffOption;
+
+        // The three switches the five radio options replaced. They are the runtime state the two
+        // engines drive - the plugin keeps them equal to whatever the selection settled on - and
+        // an on while the selection key names nothing is also a legacy config naming an engine.
         internal static ConfigEntry<bool> SimulatedFlightOption;
         internal static ConfigEntry<bool> TunedFlightOption;
+        internal static ConfigEntry<bool> PathWindOption;
+
+        /// Debug.TestFlightEngine: says in one key that this session is testing a flight engine,
+        /// so the engine the selection names flies every throw of it - including a throw made with
+        /// the game's own controls and every putt of it. The measurement-harness keys say the same
+        /// thing and are read straight from the config; this key is for a session that measures
+        /// flights without them, and it has no box in the panel.
+        internal static ConfigEntry<bool> TestEngine;
 
         // The measurement harness, read only to answer "is this session measuring flights?".
         // Each of these is off or empty in normal play, and each one is a session that exists to
@@ -57,10 +83,39 @@ namespace TechDiscInput
         /// engine fly anything.
         internal const double ReleaseContactGuardSec = 0.25;
 
-        /// <summary>The engine the two boxes select.</summary>
-        internal static FlightEngineKind Selected() =>
-            FlightRule.Selected(SimulatedFlightOption != null && SimulatedFlightOption.Value,
-                                TunedFlightOption != null && TunedFlightOption.Value);
+        /// <summary>What TechDisc.FlightEngine holds, trimmed, or empty when the key is missing or
+        /// its entry was never bound.</summary>
+        internal static string RawOption() =>
+            OptionEntry == null ? "" : (OptionEntry.Value ?? "").Trim();
+
+        /// <summary>Whether the force-disable-wind box is on.</summary>
+        internal static bool ForceDisableWind() => WindOffOption != null && WindOffOption.Value;
+
+        /// <summary>
+        /// The engine this session is set to fly discs on: the radio's value, or the engine the
+        /// three switches of a build before the selection name when the radio names nothing, or
+        /// FlightRule.DefaultOption when nothing is named at all.
+        /// </summary>
+        internal static FlightEngineOption SelectedOption() =>
+            Effective(out _);
+
+        /// <summary>The selection, and what decided it: null when the radio key named it, a
+        /// sentence naming the old switch when one of those did. Said at startup when it was not
+        /// the radio, because "I chose the base engine and the disc flew a path" is a wrong
+        /// conclusion when a switch an older build left in the file is what answered.</summary>
+        internal static FlightEngineOption Effective(out string saidBy) =>
+            FlightRule.EffectiveOption(RawOption(),
+                                       SimulatedFlightOption != null && SimulatedFlightOption.Value,
+                                       TunedFlightOption != null && TunedFlightOption.Value,
+                                       PathWindOption != null && PathWindOption.Value,
+                                       out saidBy);
+
+        /// <summary>The engine the selection names, whatever the wind box says.</summary>
+        internal static FlightEngineKind Selected() => FlightRule.Selected(SelectedOption());
+
+        /// <summary>Whether a disc flying this session has a wind in it: only the option that asks
+        /// for one, and only while the force-disable box is off.</summary>
+        internal static bool WindOnDisc() => FlightRule.WindFlies(SelectedOption(), ForceDisableWind());
 
         /// <summary>Whether this session is measuring flights on purpose, and the key that says
         /// so - named, because a run whose throws flew the tuned engine when the person expected
@@ -112,13 +167,12 @@ namespace TechDiscInput
             catch (Exception) { return false; }
         }
 
-        /// <summary>Which engine flies this disc, and why. Called at the release by both engines,
-        /// so the two cannot disagree about one throw.</summary>
+        /// <summary>Which engine flies this disc, and why. Called at the release by every engine,
+        /// so they cannot disagree about one throw.</summary>
         internal static FlightDecision DecideForThrow(bool throwIsPutt)
         {
             DebugMode(out var debugKey);
-            return FlightRule.Decide(SimulatedFlightOption != null && SimulatedFlightOption.Value,
-                                     TunedFlightOption != null && TunedFlightOption.Value,
+            return FlightRule.Decide(SelectedOption(), ForceDisableWind(),
                                      ThrownByTechDisc(), Putting(throwIsPutt), debugKey,
                                      AlwaysSelected != null && AlwaysSelected.Value);
         }
@@ -153,15 +207,22 @@ namespace TechDiscInput
             TunedFlight.NoteContact(null, what);
         }
 
-        /// <summary>Said once at startup: the rule, and the two switches that bend it. A disc that
-        /// flies differently from the last run is the wrong conclusion if the override box was
-        /// ticked and nobody said so.</summary>
+        /// <summary>Said once at startup: the selection, what decided it, the rule, and the two
+        /// switches that bend it. A disc that flies differently from the last run is the wrong
+        /// conclusion if the override box was ticked, an old switch is holding an engine, or the
+        /// wind box is what changed the air.</summary>
         internal static string StartupText()
         {
+            var option = Effective(out var saidBy);
             var sb = new StringBuilder();
-            sb.Append("a disc thrown with a Tech Disc throw flies ").Append(FlightRule.Name(Selected()))
-              .Append("; a disc thrown with the in-game controls flies the game's own physics engine unmodified, ")
-              .Append("and so does every putt; the first thing the disc touches hands it back to that engine");
+            sb.Append(FlightRule.OptionText(option, ForceDisableWind()))
+              .Append(" (TechDisc.FlightEngine = ").Append(FlightRule.Key(option)).Append(')');
+            if (saidBy != null)
+                sb.Append(" - taken from ").Append(saidBy).Append(", because ").Append(FlightRule.OptionKey)
+                  .Append(" names nothing yet; the panel's radio writes that key");
+            sb.Append("; a disc thrown with the in-game controls flies the game's own physics engine unmodified, ")
+              .Append("and so does every putt; the first thing the disc touches hands it back to that engine,")
+              .Append(" except for a speed scalar, which is put on the release and has nothing to hand back");
 
             if (AlwaysSelected != null && AlwaysSelected.Value)
                 sb.Append(" - EXCEPT HERE: TechDisc.AlwaysUseSelectedEngine is on, so the selected engine flies " +
@@ -173,9 +234,9 @@ namespace TechDiscInput
                 sb.Append(" - AND HERE: this session is measuring flights (" + which + "), so the selected engine " +
                           "flies every throw of it, however it was thrown (a contact still hands it back)");
 
-            if (Selected() == FlightEngineKind.GameUnmodified)
-                sb.Append(" - with both flight switches off there is nothing selected, so every disc flies the " +
-                          "game's own aerodynamics exactly as installed");
+            if (FlightRule.KindOf(option) == FlightEngineKind.GameUnmodified)
+                sb.Append(" - that option moves nothing, so every disc flies the game's own aerodynamics " +
+                          "exactly as installed");
             return sb.ToString();
         }
     }

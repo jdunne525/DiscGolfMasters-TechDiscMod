@@ -19,10 +19,11 @@
 //   1,B-g1,game,55,1100,0,0,8,0,10/5/-1/175,-5/0/0
 //
 // `mode` is `game` or `sim`: `sim` asks POST /v2/flights for this row's path and flies the disc
-// along it (TechDisc.SimulatedFlight has to be on for that to mean anything, and the request is
-// only made for a `sim` row, so a `game` row in a session that has the option on still flies the
-// game's own physics). `game` writes the row's numbers onto the disc and leaves the flight to the
-// game. `aimOffsetDeg` turns the release direction sideways by that many degrees in the game's
+// along it (TechDisc.FlightEngine has to name one of the two TechDisc options - TechDiscNoWind,
+// TechDiscWithWind - for that to mean anything, and the request is only made for a `sim` row, so
+// a `game` row in a session that flies a path still flies the game's own physics). `game`
+// writes the row's numbers onto the disc and leaves the flight to the game. `aimOffsetDeg`
+// turns the release direction sideways by that many degrees in the game's
 // own sense - positive to the thrower's RIGHT - which is how a throw that met a tree is moved a
 // few degrees and tried again without touching the aim the mouse holds.
 //
@@ -33,8 +34,8 @@
 // headwind is air moving at the thrower. The wind is steady for the length of the throw - no
 // gust, no perlin swing - so a repeat of the row repeats. A `game` row throws it through the
 // game's own aerodynamics, which is the reference; a `sim` row throws it through the wind term
-// TechDisc.SimulatedFlightWind puts on the path, which is the thing being compared. Row 1 above
-// is a 5 m/s headwind.
+// TechDisc.SimulatedFlightWind puts on the path - the selection asks for that as
+// TechDiscWithWind - which is the thing being compared. Row 1 above is a 5 m/s headwind.
 //
 // Nothing here is a gameplay feature: `Debug.ThrowScriptFile` empty means no file is read, no
 // row is armed, no aim is turned, and a throw is the game's own swing or the Tech Disc throw the
@@ -155,7 +156,9 @@ namespace TechDiscInput
             if (!SimulatedFlight.OptionOn)
             {
                 TechDiscInputPlugin.Log.LogWarning($"measurement script row {row.Id} asks for a simulated flight, but " +
-                                                  "TechDisc.SimulatedFlight is off - the game's own physics flies this disc");
+                                                  "the selection TechDisc.FlightEngine = " +
+                                                  FlightRule.Key(FlightEngine.SelectedOption()) +
+                                                  " flies no simulated path - the game's own physics flies this disc");
                 return false;
             }
 

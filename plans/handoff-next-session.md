@@ -115,6 +115,90 @@ borrows its ranges from there, and `tools/normal-play.cfg` writes `AlwaysUseSele
 `C:\Games\DiscGolfMasters_TechDiscMod` is byte-identical to it (same md5), so the installed mod
 carries this code; `tools/mod.cmd status` says installed and nothing armed.
 
+The two switches this section is about are the ones the radio selection replaced on 2026-12-06; they
+are still read, as the fallback that section describes, and the counts in it are that commit's.
+
+## Added 2026-12-06 (task `xrJnxtU2pTTT`): the flight selection is five radio options
+
+The panel's three flight checkboxes are five radio options now, writing one key -
+`TechDisc.FlightEngine` - in this order, the first being the app's default:
+
+| the radio | what flies a disc thrown with your Tech Disc |
+|---|---|
+| `SimpleTunedBaseGame` (default) | the game's own engine with the throw's release speed times **1.1** and nothing else moved |
+| `BaseGameEngine` | the game's own engine exactly as installed |
+| `TunedBaseGameEngine` | that engine with `tuned-flight.cfg`'s fitted numbers on it |
+| `TechDiscNoWind` | a `POST /v2/flights` path, flown in still air |
+| `TechDiscWithWind` | that path with the game's own two wind terms put on it |
+
+Under them one checkbox, `TechDisc.ForceDisableWind`, forces the wind off whichever engine is
+selected. What the task left open, and what was decided:
+
+* **One key rather than five switches.** A radio has one value and a file that holds one value
+  cannot say two engines at once. `FlightRule.Options` is the order, and the panel builds its radios
+  from that array, so the panel and the plugin cannot list the five differently.
+* **The simple tune is one constant, not a config key.** `FlightRule.SimpleTuneSpeedScale = 1.1` is
+  the option: a file that could move it would be a selection nobody chose, and the task says the
+  value will be readjusted, which is why it is stated once in `FlightRule.cs` and read from there by
+  the patch, the panel's label and the log sentence. `src/TechDiscInput.Il2Cpp/SimpleTune.cs` is a
+  prefix on `DiscBehaviour.Throw` at normal priority - which is after `LaunchTuner.Prefix`
+  (`Priority.High`), so it multiplies the speed this disc actually left with, whether it came from
+  the game, from the `Launch.*` keys or from a Tech Disc throw. The spin is welded to that speed with
+  `LaunchTuner.SpeedToRpm` (now `internal`), because `PlayerDrive` takes RPM from mph and the old RPM
+  on a faster disc describes two different throws. Nothing else is moved: no coefficient, no read
+  angle, no spin bleed, no terrain, no request to the servers.
+* **The wind box overrides the selection about the air alone.** On, `WindHarness.Calm` - the
+  harness's `Debug.NoWind` or this box - answers `WeatherManager.GetWindAtPos` calm,
+  `SimulatedFlight.WindOn` is false, and a `Debug.WindOverride` wind or a harness row's `wind` column
+  is answered calm while it is on. It is deliberately not on `FlightRule.DebugKeys`: a session that
+  ticks it while playing is not a measurement run, so your own swings and putts still fly the game's
+  engine unmodified. A telemetry row says `wind: off, forcibly (calm)` for the box and
+  `off (calm)` for `Debug.NoWind`, so a still-air row is not read against a windy one.
+* **The three switches the selection replaced are a fallback, not dead weight.** While
+  `TechDisc.FlightEngine` names nothing, `TechDisc.SimulatedFlight`, `TechDisc.TunedFlight` and
+  `TechDisc.SimulatedFlightWind` decide the engine - a harness cfg or a file an older build left was
+  written to fly something, and reading it as this app's new default would change a flight nobody
+  asked to have changed. `Plugin.SettleFlightOption()` then writes the key and the three switches
+  back to match what it settled on, so a config says one engine rather than two, and the line under
+  the radios says when an old switch was what chose it. `SimulatedFlight.OptionOn` and
+  `TunedFlight.Applies`/`Current` ask the selection rather than the switch, so a radio moved
+  mid-session answers the next throw instead of the next launch.
+* **A contact still ends a borrowed engine, and the scalar is the honest exception.**
+  `FlightRule.ContactRevertSentence` says there is nothing to hand back for
+  `FlightEngineKind.SimpleTunedGameEngine` - the game's aerodynamics have flown that disc from its
+  first frame - rather than claiming a handback that does not exist.
+* **`tools\normal-play.cfg` names `BaseGameEngine`, not the app's default.** That file is the game
+  exactly as shipped; the app's default is the simple tune. The installed config was left as it was
+  found, key for key, with the two new keys added naming the same thing.
+
+What is checked: the plugin builds with the one known CS0472 warning, 439 panel checks
+(`tools/panel-test.cmd` - the five options and the names they read back as, the scalar and that no
+other engine moves a speed, the wind box over every option, the legacy fallback, the force-off not
+making a measurement run), 228 panel selftest checks (`--selftest` - the two keys read and written
+through `IniFile`, the fallback reading, the `disc flight` report, and each of the five radio labels
+naming the value its click writes), 70 physics tests, 32 reader tests, 64 uninstall tests.
+`tools/build-deploy-il2cpp.ps1` staged this build and the dll the game loads in
+`C:\Games\DiscGolfMasters_TechDiscMod` is byte-identical to it, so the installed mod carries this
+code; `tools\mod.cmd status` says installed and nothing armed.
+
+Checked in the shipped build: it booted in `_sandbox\game-full` on a config holding an empty
+`TechDisc.FlightEngine` with all three switches off. The log shows the new `patched DiscBehaviour.Throw
+with Prefix` line for `SimpleTune` and `Harmony patches applied: 18`, then `FLIGHT PHYSICS: THE GAME'S
+OWN PHYSICS ENGINE, with the release speed times 1.1 on it and nothing else moved
+(SimpleTunedBaseGame)`, `SIMPLE TUNE: ...`, `WHICH ENGINE FLIES A DISC: ...` and
+`PATH WIND: OFF, and nothing to apply it to`, and the config was written back as
+`FlightEngine = SimpleTunedBaseGame` - the default settling an empty key. The panel's five radios were
+read through UI Automation in the order above, invoking one wrote
+`TechDisc.FlightEngine = TunedBaseGameEngine` to the installed config and the line under the radios
+became that option's sentence, and ticking the wind box wrote `TechDisc.ForceDisableWind = true` and
+made the report line read `WIND OFF, FORCIBLY`. That config was then restored as found.
+
+**Not measured: a throw in the shipped game.** This machine has no desktop session at the moment -
+`GetForegroundWindow()` returns 0 and no `explorer.exe` is running - so no key reaches Unity and no
+hole was reached. The 1.1 multiplying a Tech Disc throw's `Throw.launchSpeed`, and the RPM welded to
+it, are therefore read from the code, the patch binding and the panel checks rather than from a
+launch line. `_sandbox\run-mode.sh` is the route to that line when a desktop is back.
+
 ## Since this file was written: the TechDisc API side
 
 The next step the task asked for — read speed, spin, hyzer and launch angle from the

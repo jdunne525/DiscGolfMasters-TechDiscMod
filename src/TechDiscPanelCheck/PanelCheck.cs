@@ -107,6 +107,9 @@ namespace TechDiscPanelCheck
             TheFlightFrameAndTheSpin();
             TheWindTerms();
             TheEngineFollowsHowTheDiscWasThrown();
+            TheFiveEngineOptions();
+            TheWindOptionAndTheBoxThatOverridesIt();
+            AnOldConfigStillNamesItsEngine();
             TheOverrideAndTheMeasurementRun();
             AContactEndsABorrowedEngine();
             TheDiscNumbersAskedForAreTheFlyingDiscs();
@@ -1473,57 +1476,187 @@ namespace TechDiscPanelCheck
         // the disc back. All of that is doubles and bools, so it is checked here rather than by
         // throwing a disc and reading a log.
 
+        // ---- which engine flies the disc (FlightRule.cs) ---------------------------------
+        //
+        // The rule is the mod's whole answer to "did this disc fly the game's physics or the
+        // Tech Disc's", and it is decided from how the disc was thrown: a Tech Disc throw flies
+        // what the selection is set to, a throw made with the game's own controls and every putt
+        // fly the game's engine unmodified, a measurement run flies the engine it is measuring,
+        // the override box flies the selected engine however it was thrown, and a contact hands
+        // the disc back. The selection itself is five radio options and one wind box. All of that
+        // is doubles and bools, so it is checked here rather than by throwing a disc and reading
+        // a log.
+
         private static void TheEngineFollowsHowTheDiscWasThrown()
         {
-            Check("with both flight switches off there is no selected engine at all",
-                  FlightRule.Selected(false, false) == FlightEngineKind.GameUnmodified);
-            Check("a path wins a tuning when both are on, because TunedFlight declines a driven disc",
-                  FlightRule.Selected(true, true) == FlightEngineKind.SimulatedPath);
-            Check("a tuning alone selects the tuned game engine",
-                  FlightRule.Selected(false, true) == FlightEngineKind.TunedGameEngine);
+            Check("the base game engine option names the game's engine and nothing else",
+                  FlightRule.Selected(FlightEngineOption.BaseGameEngine) == FlightEngineKind.GameUnmodified);
+            Check("the simple tune selects the game's engine with the speed moved on it",
+                  FlightRule.Selected(FlightEngineOption.SimpleTunedBaseGame) == FlightEngineKind.SimpleTunedGameEngine);
+            Check("the tuned option selects the game's engine with the fitting on it",
+                  FlightRule.Selected(FlightEngineOption.TunedBaseGameEngine) == FlightEngineKind.TunedGameEngine);
+            Check("both Tech disc options select a server-computed path",
+                  FlightRule.Selected(FlightEngineOption.TechDiscNoWind) == FlightEngineKind.SimulatedPath &&
+                  FlightRule.Selected(FlightEngineOption.TechDiscWithWind) == FlightEngineKind.SimulatedPath);
 
-            var tech = FlightRule.Decide(true, false, true, false, null, false);
-            Check("a disc thrown with a Tech Disc throw flies the engine the switches select",
+            var tech = FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, true, false, null, false);
+            Check("a disc thrown with a Tech Disc throw flies the engine the selection is set to",
                   tech.Engine == FlightEngineKind.SimulatedPath);
             Check("and the sentence says it was a Tech Disc throw", tech.Why.Contains("Tech Disc throw"));
 
-            var swing = FlightRule.Decide(true, false, false, false, null, false);
-            Check("a disc thrown with the in-game controls flies the game's engine unmodified, path switch or not",
+            var swing = FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, false, null, false);
+            Check("a disc thrown with the in-game controls flies the game's engine unmodified, whatever is selected",
                   swing.Engine == FlightEngineKind.GameUnmodified);
             Check("and it is said as the in-game controls rather than as a missing path",
                   swing.Why.Contains("in-game controls"));
-            var swingTuned = FlightRule.Decide(false, true, false, false, null, false);
+            var swingTuned = FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, false, false, null, false);
             Check("the same swing does not take the tuning either",
                   swingTuned.Engine == FlightEngineKind.GameUnmodified);
+            var swingSimple = FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, false, false, null, false);
+            Check("nor the speed scalar: a swing of the person's own keeps the speed the game gave it",
+                  swingSimple.Engine == FlightEngineKind.GameUnmodified);
 
-            var putt = FlightRule.Decide(false, true, false, true, null, false);
-            Check("a putt flies the game's engine unmodified even with the tuning on",
+            var putt = FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, false, true, null, false);
+            Check("a putt flies the game's engine unmodified even with the tuning selected",
                   putt.Engine == FlightEngineKind.GameUnmodified);
             Check("and its sentence names the putt", putt.Why.Contains("putt"));
-            var techPutt = FlightRule.Decide(true, true, true, true, null, false);
+            var techPutt = FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, true, true, null, false);
             Check("a putt thrown while a Tech Disc throw is armed is still the game's own throw",
                   techPutt.Engine == FlightEngineKind.GameUnmodified);
+            var simplePutt = FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, true, true, null, false);
+            Check("and a putt is not given the scalar either",
+                  simplePutt.Engine == FlightEngineKind.GameUnmodified);
+        }
+
+        private static void TheFiveEngineOptions()
+        {
+            Check("the simple tune is the first option listed and the app's default",
+                  FlightRule.Options[0] == FlightEngineOption.SimpleTunedBaseGame &&
+                  FlightRule.DefaultOption == FlightEngineOption.SimpleTunedBaseGame);
+            Check("five options are listed, in the order the panel lists them",
+                  FlightRule.Options.Length == 5);
+
+            foreach (var o in FlightRule.Options)
+                Check("the option " + FlightRule.Key(o) + " reads back from the name it is written as",
+                      FlightRule.TryParseOption(FlightRule.Key(o), out var back) && back == o);
+            Check("an empty value names no option, which is what makes a config fall back",
+                  !FlightRule.TryParseOption("", out _));
+            Check("and a word that names nothing is refused rather than guessed at",
+                  !FlightRule.TryParseOption("SomethingElse", out _));
+            Check("the names the switches this selection replaced still read as engines",
+                  FlightRule.TryParseOption("SimulatedFlight", out var oldSim) && oldSim == FlightEngineOption.TechDiscNoWind &&
+                  FlightRule.TryParseOption("SimulatedFlightWind", out var oldWind) && oldWind == FlightEngineOption.TechDiscWithWind &&
+                  FlightRule.TryParseOption("TunedFlight", out var oldTuned) && oldTuned == FlightEngineOption.TunedBaseGameEngine);
+            Check("spacing and case in a hand-typed value are ignored",
+                  FlightRule.TryParseOption(" tech disc with wind ", out var loose) && loose == FlightEngineOption.TechDiscWithWind);
+
+            Check("the simple tune moves the speed by 1.1 - the one number it is",
+                  FlightRule.SimpleTuneSpeedScale == 1.1 &&
+                  FlightRule.SpeedScale(FlightEngineKind.SimpleTunedGameEngine) == 1.1);
+            Check("the scalar is printed as 1.1, the number the panel and the log both show",
+                  FlightRule.SpeedScaleText() == "1.1");
+            Check("every other engine flies at the game's own speed",
+                  FlightRule.SpeedScale(FlightEngineKind.GameUnmodified) == 1.0 &&
+                  FlightRule.SpeedScale(FlightEngineKind.TunedGameEngine) == 1.0 &&
+                  FlightRule.SpeedScale(FlightEngineKind.SimulatedPath) == 1.0);
+            Check("the simple tune's sentence says only the speed moved",
+                  FlightRule.OptionText(FlightEngineOption.SimpleTunedBaseGame, false).Contains("times 1.1") &&
+                  FlightRule.OptionText(FlightEngineOption.SimpleTunedBaseGame, false).Contains("nothing else"));
+            Check("and a Tech Disc throw on it flies the game's engine with that scalar on it",
+                  FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, true, false, null, false).Engine
+                      == FlightEngineKind.SimpleTunedGameEngine);
+            Check("the base game engine's sentence says installed, not tuned",
+                  FlightRule.OptionText(FlightEngineOption.BaseGameEngine, false).Contains("exactly as installed"));
+        }
+
+        private static void TheWindOptionAndTheBoxThatOverridesIt()
+        {
+            Check("only the with-wind option asks for a wind on the disc",
+                  FlightRule.WindAskedFor(FlightEngineOption.TechDiscWithWind) &&
+                  !FlightRule.WindAskedFor(FlightEngineOption.TechDiscNoWind) &&
+                  !FlightRule.WindAskedFor(FlightEngineOption.SimpleTunedBaseGame) &&
+                  !FlightRule.WindAskedFor(FlightEngineOption.BaseGameEngine) &&
+                  !FlightRule.WindAskedFor(FlightEngineOption.TunedBaseGameEngine));
+            Check("the with-wind option gets a wind when nothing overrides it",
+                  FlightRule.WindFlies(FlightEngineOption.TechDiscWithWind, false));
+            Check("the force-disable box takes the wind away from it",
+                  !FlightRule.WindFlies(FlightEngineOption.TechDiscWithWind, true));
+            Check("and the box overrides nothing else: a path still flies the path",
+                  FlightRule.Decide(FlightEngineOption.TechDiscWithWind, true, true, false, null, false).Engine
+                      == FlightEngineKind.SimulatedPath);
+            Check("the throw's sentence then says the box is why there is no wind",
+                  FlightRule.Decide(FlightEngineOption.TechDiscWithWind, true, true, false, null, false).Why
+                      .Contains("TechDisc.ForceDisableWind"));
+            Check("with the box off the same option says the game's wind terms are on it",
+                  FlightRule.Decide(FlightEngineOption.TechDiscWithWind, false, true, false, null, false).Why
+                      .Contains("wind terms put on it"));
+            Check("the no-wind option says the path is flown in still air",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, true, false, null, false).Why
+                      .Contains("still air"));
+            Check("the startup line for a game-engine option says the hole's wind is in the flight",
+                  FlightRule.WindSentence(FlightEngineOption.BaseGameEngine, false).Contains("WIND ON"));
+            Check("and for the no-wind path option that the request carries no wind field",
+                  FlightRule.WindSentence(FlightEngineOption.TechDiscNoWind, false).Contains("no wind field"));
+            Check("the box says the wind is off forcibly for every option, path or game",
+                  FlightRule.WindSentence(FlightEngineOption.TechDiscWithWind, true).Contains("WIND OFF, FORCIBLY") &&
+                  FlightRule.WindSentence(FlightEngineOption.BaseGameEngine, true).Contains("WIND OFF, FORCIBLY") &&
+                  FlightRule.WindSentence(FlightEngineOption.SimpleTunedBaseGame, true).Contains("WIND OFF, FORCIBLY"));
+        }
+
+        private static void AnOldConfigStillNamesItsEngine()
+        {
+            Check("the selection's own key decides whenever it names an option",
+                  FlightRule.EffectiveOption("BaseGameEngine", true, true, true, out var byRadio) == FlightEngineOption.BaseGameEngine &&
+                  byRadio == null);
+            Check("a config holding no such key falls back on its switches",
+                  FlightRule.EffectiveOption("", true, false, false, out var bySim) == FlightEngineOption.TechDiscNoWind &&
+                  bySim.Contains("TechDisc.SimulatedFlight"));
+            Check("a path switch with its wind switch on is the with-wind engine",
+                  FlightRule.EffectiveOption("", true, false, true, out var byWind) == FlightEngineOption.TechDiscWithWind &&
+                  byWind.Contains("TechDisc.SimulatedFlightWind"));
+            Check("a tuning switch is the tuned base game engine",
+                  FlightRule.EffectiveOption("", false, true, false, out var byTuned) == FlightEngineOption.TunedBaseGameEngine &&
+                  byTuned.Contains("TechDisc.TunedFlight"));
+            Check("a path switch outranks a tuning switch, as the two boxes used to",
+                  FlightRule.EffectiveOption("", true, true, false, out _) == FlightEngineOption.TechDiscNoWind);
+            Check("a config that names nothing and switched nothing is the app's default",
+                  FlightRule.EffectiveOption("", false, false, false, out var byDefault) == FlightEngineOption.SimpleTunedBaseGame &&
+                  byDefault == null);
+            Check("and a value that names no option is read as no choice, not as a fifth engine",
+                  FlightRule.EffectiveOption("nonsense", true, false, false, out _) == FlightEngineOption.TechDiscNoWind);
         }
 
         private static void TheOverrideAndTheMeasurementRun()
         {
             Check("the override box puts the selected engine on a swing made with the controls",
-                  FlightRule.Decide(false, true, false, false, null, true).Engine == FlightEngineKind.TunedGameEngine);
+                  FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, false, false, null, true).Engine
+                      == FlightEngineKind.TunedGameEngine);
             Check("and on a putt",
-                  FlightRule.Decide(true, false, false, true, null, true).Engine == FlightEngineKind.SimulatedPath);
-            Check("the override box cannot select an engine that is switched off",
-                  FlightRule.Decide(false, false, false, false, null, true).Engine == FlightEngineKind.GameUnmodified);
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, null, true).Engine
+                      == FlightEngineKind.SimulatedPath);
+            Check("and on the simple tune, which is what the override box is for",
+                  FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, false, false, null, true).Engine
+                      == FlightEngineKind.SimpleTunedGameEngine);
+            Check("the base game engine is still the game's engine when the box forces it",
+                  FlightRule.Decide(FlightEngineOption.BaseGameEngine, false, false, false, null, true).Engine
+                      == FlightEngineKind.GameUnmodified);
             Check("and it says which box decided the flight",
-                  FlightRule.Decide(false, true, false, false, null, true).Why.Contains("AlwaysUseSelectedEngine"));
+                  FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, false, false, null, true).Why
+                      .Contains("AlwaysUseSelectedEngine"));
 
-            var run = FlightRule.Decide(false, true, false, false, "Debug.RecordFlight", false);
+            var run = FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, false, false, "Debug.RecordFlight", false);
             Check("a measurement run flies the engine under test on a throw of the game's own controls",
                   run.Engine == FlightEngineKind.TunedGameEngine);
             Check("and names the key that made it a run", run.Why.Contains("Debug.RecordFlight"));
             Check("a run flies a putt too, because a run is measured on the throws it makes",
-                  FlightRule.Decide(true, false, false, true, "Debug.ThrowScriptFile", false).Engine == FlightEngineKind.SimulatedPath);
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, "Debug.ThrowScriptFile", false).Engine
+                      == FlightEngineKind.SimulatedPath);
             Check("and the override box is not needed for that",
-                  FlightRule.Decide(false, true, false, false, "Debug.NoWind", false).Engine == FlightEngineKind.TunedGameEngine);
+                  FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, false, false, "Debug.NoWind", false).Engine
+                      == FlightEngineKind.TunedGameEngine);
+            Check("a run throws the simple tune's scalar on every throw of it",
+                  FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, false, false, "Debug.NoWind", false).Engine
+                      == FlightEngineKind.SimpleTunedGameEngine);
 
             Check("a switch key armed with true is a run",
                   FlightRule.DebugMode((s, k) => s == "Debug" && k == "FixDisc" ? "true" : null, out var which) &&
@@ -1543,6 +1676,13 @@ namespace TechDiscPanelCheck
             Check("the first key that arms it is the one named",
                   FlightRule.DebugMode((s, k) => k == "TestFlightEngine" || k == "FixDisc" ? "true" : null, out var first) &&
                   first == "Debug.TestFlightEngine");
+            // The wind box is deliberately not on the list: it turns the air off, not the engine
+            // on, and a session that ticks it while playing is still a session whose own swings
+            // and putts fly the game's engine unmodified.
+            Check("forcing the wind off does not make a session a measurement run",
+                  !FlightRule.DebugMode((s, k) => s == "TechDisc" && k == "ForceDisableWind" ? "true" : null, out _));
+            Check("and no key of the selection is on the measurement list at all",
+                  System.Array.FindIndex(FlightRule.DebugKeys, d => d.Section == "TechDisc") < 0);
         }
 
         private static void AContactEndsABorrowedEngine()
@@ -1555,6 +1695,9 @@ namespace TechDiscPanelCheck
             var t = FlightRule.ContactRevertSentence(FlightEngineKind.TunedGameEngine, "");
             Check("a contact that reports nothing still reads as something touched the disc",
                   t.Contains("something") && t.Contains("fitted tuning"));
+            var simple = FlightRule.ContactRevertSentence(FlightEngineKind.SimpleTunedGameEngine, "Terrain");
+            Check("the speed scalar has nothing to hand back: it was on the release only",
+                  simple.Contains("nothing to hand back") && simple.Contains("1.1"));
         }
 
         /// <summary>Four numbers in the shape a flight request carries them.</summary>

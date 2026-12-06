@@ -81,7 +81,16 @@ namespace TechDiscModGui
         private TextBox _keyBox;
         private TextBox _logBox;
         private CheckBox _chkShowKey;
-        private CheckBox _chkAutoThrow, _chkHud, _chkInvertNose, _chkSimulatedFlight, _chkTunedFlight, _chkSimWind, _chkAlwaysEngine;
+        private CheckBox _chkAutoThrow, _chkHud, _chkInvertNose, _chkWindOff, _chkAlwaysEngine;
+        // The flight selection: one radio per option, in FlightRule.Options' order, the first being
+        // the app's default. One control each because a disc flies one engine, and the label under
+        // them says the same sentence the plugin logs for the option in hand.
+        private RadioButton[] _rbEngine;
+        private Label _lblEngine;
+        // Set when this panel has written the selection key and not yet re-read the file: the state
+        // in hand is the file as it was before that write, so its "an old switch chose the engine"
+        // is a sentence about a file that no longer holds that shape.
+        private bool _engineKeyWritten;
         private TextBox _windBox;
 
         public MainForm()
@@ -515,36 +524,61 @@ namespace TechDiscModGui
                 Margin = new Padding(0, 4, 20, 4),
             };
             _chkInvertNose.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "InvertNose", _chkInvertNose.Checked); };
-            _chkSimulatedFlight = new CheckBox
+            // Which engine flies a disc: five radio options, one key. Radio rather than boxes
+            // because the five are alternatives - a disc flies one engine at a time - and boxes a
+            // person can tick together are how the file used to hold SimulatedFlight and
+            // TunedFlight at once. The order is FlightRule.Options' order, so the panel and the
+            // plugin cannot list the five differently, and the first of them is the app's default.
+            _rbEngine = new RadioButton[FlightRule.Options.Length];
+            var engines = new FlowLayoutPanel
             {
                 AutoSize = true,
-                Text = "Fly the disc on a Tech Disc simulated flight path (TechDisc.SimulatedFlight)",
-                Margin = new Padding(0, 4, 20, 4),
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                MaximumSize = new Size(ValueColWidth, 0),
+                Margin = new Padding(0, 2, 0, 2),
             };
-            _chkSimulatedFlight.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "SimulatedFlight", _chkSimulatedFlight.Checked); };
-            _chkTunedFlight = new CheckBox
+            for (var i = 0; i < FlightRule.Options.Length; i++)
+            {
+                var option = FlightRule.Options[i];
+                var rb = new RadioButton
+                {
+                    AutoSize = true,
+                    Text = EngineOptionLabel(option),
+                    Margin = new Padding(0, 3, 0, 3),
+                    Tag = option,
+                };
+                if (i == 0) rb.Checked = true;    // the app's default, until a config is read
+                rb.CheckedChanged += async (_, _) =>
+                {
+                    // Only the radio being switched on has anything to say: choosing an option
+                    // takes the choice off exactly one other radio, and that one writes nothing.
+                    if (_suppress || _busy || !rb.Checked) return;
+                    await SetConfigStringAsync("TechDisc", "FlightEngine", FlightRule.Key(option));
+                    // The key is written and no radio but this one is checked, so the selection is
+                    // the radio's own answer now, whatever the file held when it was last read.
+                    _engineKeyWritten = true;
+                    ShowEngineOption();
+                };
+                _rbEngine[i] = rb;
+                engines.Controls.Add(rb);
+            }
+            // The wind, off, whatever the selection asks for. It is its own box because it is not a
+            // sixth engine: it overrides the five about the air alone, and it answers for the
+            // engine that asks for a wind as much as for the ones that do not.
+            _chkWindOff = new CheckBox
             {
                 AutoSize = true,
-                Text = "Fly the disc on the tuned game engine (TechDisc.TunedFlight)",
+                Text = "Force the wind off, whichever engine is selected (TechDisc.ForceDisableWind)",
                 Margin = new Padding(0, 4, 20, 4),
             };
-            _chkTunedFlight.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "TunedFlight", _chkTunedFlight.Checked); };
-            // The wind on a disc flying a simulated path. It is a second box rather than part of
-            // the flight box because it is a thing the path cannot have come from the servers:
-            // the flight request has no wind field, so the only wind such a disc can fly is one
-            // put on it here, from the wind the game's own aerodynamics are handed.
-            _chkSimWind = new CheckBox
-            {
-                AutoSize = true,
-                Text = "Move a simulated-path disc with the wind (TechDisc.SimulatedFlightWind)",
-                Margin = new Padding(0, 4, 20, 4),
-            };
-            _chkSimWind.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "SimulatedFlightWind", _chkSimWind.Checked); };
-            // The override on the rule that says which discs a flight option may take. Off, a
-            // throw made with the mouse and every putt fly the game's own engine unmodified, which
-            // is the whole of normal play; on, the engine the two flight boxes select flies them
-            // too. It is its own box because it is a decision about the rule, not a third engine:
-            // ticking it changes which discs the boxes already ticked are put on.
+            _chkWindOff.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "ForceDisableWind", _chkWindOff.Checked); ShowEngineOption(); };
+            // The override on the rule that says which discs the selection may take. Off is normal
+            // play: a throw made with the mouse and every putt fly the game's own engine unmodified;
+            // on, the selected engine flies them too. It is its own box because it is a decision
+            // about the rule, not a sixth engine: ticking it changes which discs the option in hand
+            // is put on.
             _chkAlwaysEngine = new CheckBox
             {
                 AutoSize = true,
@@ -573,11 +607,25 @@ namespace TechDiscModGui
             checks.Controls.Add(_chkAutoThrow);
             checks.Controls.Add(_chkHud);
             checks.Controls.Add(_chkInvertNose);
-            checks.Controls.Add(_chkSimulatedFlight);
-            checks.Controls.Add(_chkTunedFlight);
-            checks.Controls.Add(_chkSimWind);
+            checks.Controls.Add(_chkWindOff);
             checks.Controls.Add(_chkAlwaysEngine);
             Span(t, checks);
+
+            // The selection, and the plugin's own sentence for the option in hand: the words come
+            // from FlightRule, so what the panel says a disc flies is what the log says it flew,
+            // and the wind box changes the sentence the same way it changes the flight.
+            var engineLabel = new Label
+            {
+                AutoSize = true,
+                Text = "which engine flies a disc (TechDisc.FlightEngine):",
+                Margin = new Padding(0, 6, 0, 0),
+                ForeColor = SystemColors.GrayText,
+            };
+            Span(t, engineLabel);
+            Span(t, engines);
+            _lblEngine = Value();
+            Span(t, _lblEngine);
+            ShowEngineOption();
 
             // The wind a test run throws: one box, because the point of a wind condition is that
             // several of them are thrown at the same tee in one session, and the box is the way
@@ -608,53 +656,68 @@ namespace TechDiscModGui
                 "the game's nose field tilts the nose DOWN for a positive value: written as it came, " +
                 "a nose-up throw pitched into its own climb and the flight fell short of what the " +
                 "throw measured. " +
-                "The flight box is off by default, which is how the mod has always flown: the game's " +
-                "own physics engine flies every disc, this hole's wind and all. On, a Tech Disc throw " +
-                "holds at release while the Tech Disc servers simulate it and then flies that computed " +
-                "path - and that simulation has NO WIND in it, because the flight request carries no " +
-                "wind at all, so a breeze on the hole is simply not in the flight. Its ground is a flat " +
-                "plane below the release rather than this hole's terrain, so the disc goes back to the " +
-                "game at the first touch of the real ground, or when the path runs out, with the game's " +
-                "physics back on it. Nothing else changes: the game keeps the lie, the score, the " +
-                "camera and every throw that did not come from the Tech Disc. " +
-                "The tuned box is the other answer to the same gap between the game's flights and the " +
-                "Tech Disc's: it asks the Tech Disc servers nothing and keeps this hole's wind and " +
-                "terrain, because the game's own engine flies the disc with the fitted numbers from tuned-flight.cfg put on " +
+                "The five radio options are the whole of the flight selection, and they write one key, " +
+                "TechDisc.FlightEngine. The first of them - the app's default - is the simple tune of " +
+                "the base game: the game's own engine with the throw's speed times " +
+                FlightRule.SpeedScaleText() + " on the release and nothing else moved, so the game's " +
+                "aerodynamics, this hole's wind and this hole's terrain fly the disc as they do with " +
+                "nothing selected at all. Base game engine moves nothing. Tuned base game engine asks " +
+                "the Tech Disc servers nothing and keeps this hole's wind and terrain, because the " +
+                "game's own engine flies the disc with the fitted numbers from tuned-flight.cfg put on " +
                 "the disc's lift, drag, moment, the angle they are read at, its spin bleed, its " +
-                "transverse drag, its inertia and its turn and fade. Those numbers come from a fitting " +
-                "done offline against the flights saved in this repo, and the box is off by default, " +
-                "which leaves the game's aerodynamics exactly as installed. " +
-                "Those two flight boxes are Tech Disc corrections, so they are put on a disc thrown " +
-                "with your Tech Disc and on nothing else: a disc thrown with the in-game controls " +
-                "flies the game's own physics engine exactly as installed, and so does every putt. " +
-                "Neither correction has anything to do with a swing made with the mouse - the tuning " +
-                "is numbers fitted against Tech Disc drives, and a simulated path is a Tech Disc " +
-                "flight - and a putt is neither: the game's putt swing throws a disc at speeds the " +
-                "tuning was never measured at. " +
-                "The override box says otherwise on purpose: ticked, the engine those two boxes select " +
-                "flies every disc however it was thrown, your own swings and putts included. An armed " +
-                "measurement run says the same thing without the box - Debug.TestFlightEngine, or a " +
-                "harness key (Debug.ThrowScriptFile, Debug.RecordFlight, Debug.FixDisc, Debug.NoWind, " +
-                "Debug.WindOverride, Debug.AeroProbeFile, Debug.AttitudeProbeFile) - because putting " +
-                "two engines side by side on the same swings is what such a run is for, and the throws " +
-                "it makes are made with the game's own controls. " +
-                "Whatever the boxes say, a disc that comes into contact with anything goes back to the " +
+                "transverse drag, its inertia and its turn and fade; those numbers come from a fitting " +
+                "done offline against the flights saved in this repo. The two Tech disc options fly a " +
+                "path the TechDisc servers computed for the throw instead of the game's aerodynamics: " +
+                "the flight request carries no wind field, so the path that comes back is a still-air " +
+                "path and its ground is a flat plane below the release rather than this hole's terrain, " +
+                "and the disc goes back to the game at the first touch of the real ground or when the " +
+                "path runs out. The option with wind puts the game's own wind terms on that path: its " +
+                "WindPushForce, the downwind push it applies above a metre off the ground, and the drag " +
+                "the changed airspeed adds, which is what makes a headwind shorten a flight and a " +
+                "crosswind drift it. The disc's pose comes from the path every frame, so the game's lift " +
+                "and pitching moment are NOT put back on it: a torque has nothing to turn, and the lift " +
+                "the wind would add is about four tenths of a g at a 5 m/s headwind, which climbs a disc " +
+                "out of its own path. How hard those two push is two keys of the file's own, " +
+                "TechDisc.WindStrength and TechDisc.WindDragFraction, and the wind paragraph at the end " +
+                "of this note says what each of them is worth. " +
+                "All five are Tech Disc corrections in one respect: they are put on a disc thrown with " +
+                "your Tech Disc and on nothing else. A disc thrown with the in-game controls flies the " +
+                "game's own physics engine exactly as installed, and so does every putt - the tuning is " +
+                "numbers fitted against Tech Disc drives, a simulated path is a Tech Disc flight, and a " +
+                "putt is neither: the game's putt swing throws a disc at speeds nothing here was " +
+                "measured at. The override box says otherwise on purpose: ticked, the engine the " +
+                "selection names flies every disc however it was thrown, your own swings and putts " +
+                "included. An armed measurement run says the same thing without the box - " +
+                "Debug.TestFlightEngine, or a harness key (Debug.ThrowScriptFile, Debug.RecordFlight, " +
+                "Debug.FixDisc, Debug.NoWind, Debug.WindOverride, Debug.AeroProbeFile, " +
+                "Debug.AttitudeProbeFile) - because putting two engines side by side on the same swings " +
+                "is what such a run is for, and the throws it makes are made with the game's own " +
+                "controls. " +
+                "Whatever the radio says, a disc that comes into contact with anything goes back to the " +
                 "game's own unmodified engine for the rest of that flight: ground, a trunk, a chain, " +
                 "the basket, a brush of grass. The engine that was flying it stops at the contact and " +
                 "says so in the game's log, which is also how a simulated path has always ended at the " +
-                "real ground. " +
-                "The `disc flight` line in the log pane says which engine flies which disc as the " +
-                "config stands, in the plugin's own words - the same rule the game applies at the " +
-                "release, so the panel cannot say one engine and the log another. " +
-                "The wind box is the third thing, and it only means anything with the flight box on: " +
-                "the flight request carries no wind, so the path that comes back is a still-air path and " +
-                "no wind flight can be asked for. What can be done - and what this box does - is put the " +
-                "game's own wind terms on the disc beside the path: its WindPushForce, the downwind push " +
-                "it applies above a metre off the ground, and the drag the changed airspeed adds, which " +
-                "is what makes a headwind shorten a flight and a crosswind drift it. The disc's pose " +
-                "comes from the path every frame, so the game's lift and pitching moment are NOT put " +
-                "back on it: a torque has nothing to turn, and the lift the wind would add is about four " +
-                "tenths of a g at a 5 m/s headwind, which climbs a disc out of its own path. " +
+                "real ground. The simple tune is the one exception the log says out loud: its scalar is " +
+                "on the release only, so a disc it flew has nothing to hand back - the game's own " +
+                "aerodynamics have flown it from the first frame of its flight. " +
+                "The wind box underneath forces the wind off whichever engine is selected. It is not a " +
+                "sixth option: it overrides the five about the air alone. On, the game's wind samples " +
+                "answer calm, so a disc the game's own engine flies feels still air whatever the hole's " +
+                "CourseCondition says, and no wind term goes on a simulated path - which silences the " +
+                "wind the option with wind asks for. Which engine flies a disc, and who flies a putt or " +
+                "a swing of your own, are the selection's and the override box's answer, and this box " +
+                "changes neither. Debug.NoWind is the harness's own version of the same calm. " +
+                "The line under the radios is the plugin's own sentence for the option in hand, and it " +
+                "changes with the wind box the way the flight does. The `disc flight` line in the log " +
+                "pane says which engine flies which disc as the config stands, from the same rule the " +
+                "game applies at the release, so the panel cannot say one engine and the log another. " +
+                "A config an older build left, or a harness cfg, holds the three switches this selection " +
+                "replaced - TechDisc.SimulatedFlight, TechDisc.TunedFlight, " +
+                "TechDisc.SimulatedFlightWind. While TechDisc.FlightEngine names nothing the plugin " +
+                "flies the engine one of those names, because a file written to fly something should not " +
+                "be read as the app's new default, and it then writes the selection and the switches " +
+                "back to match so the file says one engine; the line under the radios says when an old " +
+                "switch is what chose the engine. " +
                 "Debug.WindOverride names the wind a run throws, as \"along/across/up\" metres per second " +
                 "against each throw's own aim - a headwind is a negative along number, so -5/0/0 is a " +
                 "5 m/s headwind and 0/5/0 a wind blowing to the thrower's right - steady, no gust, so a " +
@@ -850,9 +913,8 @@ namespace TechDiscModGui
                 _chkAutoThrow.Checked = st.AutoThrow;
                 _chkHud.Checked = st.ShowStatusHud;
                 _chkInvertNose.Checked = st.InvertNose;
-                _chkSimulatedFlight.Checked = st.SimulatedFlight;
-                _chkTunedFlight.Checked = st.TunedFlight;
-                _chkSimWind.Checked = st.SimulatedFlightWind;
+                CheckEngineOption(st.FlightOption);
+                _chkWindOff.Checked = st.ForceDisableWind;
                 _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine;
                 _windBox.Text = st.WindOverride ?? "";
 
@@ -1014,7 +1076,7 @@ namespace TechDiscModGui
         private void Revert(ModState st)
         {
             _suppress = true;
-            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; _chkSimulatedFlight.Checked = st.SimulatedFlight; _chkTunedFlight.Checked = st.TunedFlight; _chkSimWind.Checked = st.SimulatedFlightWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _windBox.Text = st.WindOverride ?? ""; }
+            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; CheckEngineOption(st.FlightOption); _chkWindOff.Checked = st.ForceDisableWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _windBox.Text = st.WindOverride ?? ""; }
             _suppress = false;
         }
 
@@ -1039,7 +1101,12 @@ namespace TechDiscModGui
                 Revert(_st);
                 return;
             }
-            Say($"{section}.{key} = {(text.Length == 0 ? "(empty - the hole's own wind)" : text)} written to {path}" +
+            var said = text.Length == 0
+                       ? (key == "FlightEngine"
+                            ? "(empty - no choice: a switch an older build wrote decides, and where none is on the app's default does)"
+                            : "(empty - the hole's own wind)")
+                       : text;
+            Say($"{section}.{key} = {said} written to {path}" +
                 (_st.GameRunning ? "  - a running game rewrites its config when it exits, so write it while the game is closed" : "") +
                 ". It takes effect on the next launch.");
         }
@@ -1159,6 +1226,74 @@ namespace TechDiscModGui
 
         private static string OrMissing(string path, bool present) =>
             string.IsNullOrEmpty(path) ? "(unknown)" : present ? path : path + "  (missing)";
+
+        /// <summary>
+        /// One line per option: what it flies, and the value it writes into the file. The words are
+        /// here rather than read out of FlightRule's sentence for an option because that sentence
+        /// carries the wind as well, and a radio label that rewrote itself when the wind box moved
+        /// would read as the option having changed. The scalar in the first label is FlightRule's own
+        /// number, so the panel cannot promise a speed the plugin does not apply.
+        /// </summary>
+        internal static string EngineOptionLabel(FlightEngineOption o)
+        {
+            var key = FlightRule.OptionKey + " = " + FlightRule.Key(o);
+            switch (o)
+            {
+                case FlightEngineOption.SimpleTunedBaseGame:
+                    return "Simple tune of the base game - the game's own engine with the throw speed times " +
+                           FlightRule.SpeedScaleText() + " on the release, nothing else (" + key + ")";
+                case FlightEngineOption.BaseGameEngine:
+                    return "Base game engine - the game's own physics exactly as installed, nothing moved (" + key + ")";
+                case FlightEngineOption.TunedBaseGameEngine:
+                    return "Tuned base game engine - the game's own engine with TechDisc's fitted numbers on it (" + key + ")";
+                case FlightEngineOption.TechDiscNoWind:
+                    return "Tech disc physics engine, no wind - a flight path the TechDisc servers computed, " +
+                           "flown in still air (" + key + ")";
+                case FlightEngineOption.TechDiscWithWind:
+                    return "Tech disc physics engine, with wind simulation - that path with the game's own " +
+                           "wind terms put on it (" + key + ")";
+                default:
+                    return FlightRule.Key(o) + " (" + key + ")";
+            }
+        }
+
+        /// <summary>The option the radios hold, or the app's default when none is checked - which is
+        /// only ever before a config has been read.</summary>
+        private FlightEngineOption SelectedEngineOption()
+        {
+            if (_rbEngine != null)
+                foreach (var rb in _rbEngine)
+                    if (rb.Checked && rb.Tag is FlightEngineOption o) return o;
+            return FlightRule.DefaultOption;
+        }
+
+        /// <summary>The plugin's own sentence for the option in hand and the wind box as it stands.
+        /// Printed under the radios rather than left to the log because the wind box changes the
+        /// flight, and the sentence should be seen changing with it.</summary>
+        private void ShowEngineOption()
+        {
+            if (_lblEngine == null) return;
+            var option = SelectedEngineOption();
+            var text = FlightRule.OptionText(option, _chkWindOff != null && _chkWindOff.Checked);
+            var source = _engineKeyWritten ? null : _st?.FlightOptionSource;
+            // Said when the config's own key did not choose the engine, because the radio then shows
+            // what an old switch in the file is what flies - and a person who reads "base game
+            // engine" and gets a simulated path reaches the wrong conclusion about the mod.
+            if (source != null && _st != null && _st.FlightOption == option)
+                text += "  -  taken from " + source + ", because " + FlightRule.OptionKey + " names nothing";
+            _lblEngine.Text = text;
+        }
+
+        /// <summary>Move the radio that holds `option`, which is the config's selection rather than
+        /// whatever was checked before the file was read.</summary>
+        private void CheckEngineOption(FlightEngineOption option)
+        {
+            _engineKeyWritten = false;      // this option came from the file, so the file is what is said
+            if (_rbEngine == null) return;
+            foreach (var rb in _rbEngine)
+                rb.Checked = rb.Tag is FlightEngineOption o && o == option;
+            ShowEngineOption();
+        }
 
         private static GroupBox Group(string text) => new()
         {

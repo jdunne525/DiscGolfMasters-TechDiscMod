@@ -116,8 +116,8 @@ Write-Host "staged $dll -> $DeployDir\BepInEx\plugins\TechDiscInput.Il2Cpp.dll"
 # The tuned flight engine's numbers, next to the plugin: TunedFlight looks for tuned-flight.cfg
 # in the folder the plugin's own assembly is in, so staging it here is what makes an empty
 # TechDisc.TunedFlightFile find a tuning in a deployed or installed game. It is copied only when
-# the fit has been run; the option stays off by default either way, and a game that never turns
-# it on reads nothing from this file.
+# the fit has been run; the flight selection is not TunedBaseGameEngine by default either way,
+# and a game that never selects that engine reads nothing from this file.
 $tuning = "$RepoDir\analysis\tuned-physics\tuned-flight.cfg"
 if (Test-Path $tuning) {
     Copy-Item $tuning (Join-Path $DeployDir 'BepInEx\plugins\tuned-flight.cfg') -Force

@@ -1,17 +1,21 @@
 // FlightRule.cs - which engine flies a disc, decided from how it was thrown.
 //
-// There are three engines in this mod:
+// There are four engines in this mod, and the app selects one of them with the panel's radio
+// (TechDisc.FlightEngine):
 //
 //   * the game's own physics engine exactly as installed - DiscFlightBehaviour, the disc's own
 //     curve asset, this hole's wind and terrain (this is what every throw has always flown);
-//   * that same engine with the fitted numbers of TechDisc.TunedFlight put on it;
-//   * a path the Tech Disc servers computed for the throw, played back over the disc
-//     (TechDisc.SimulatedFlight).
+//   * that same engine with one number moved: the throw's speed times SimpleTuneSpeedScale, and
+//     nothing else about the flight changed;
+//   * that same engine with the fitted numbers of the tuning put on it;
+//   * a path the Tech Disc servers computed for the throw, played back over the disc, either in
+//     still air or with the game's own wind terms put on it.
 //
-// The last two are options, and this file is the rule about when they may be used. The reason
-// is that both are Tech Disc corrections: the tuning is a set of numbers fitted against Tech
-// Disc flights, and a simulated path is a Tech Disc flight. Neither describes a swing made with
-// the mouse, and neither describes a putt:
+// Three of them are corrections rather than the game as shipped, and this file is the rule about
+// when they may be used. The reason is that all three are Tech Disc corrections: the tuning is a
+// set of numbers fitted against Tech Disc flights, a simulated path is a Tech Disc flight, and
+// the speed scalar is put on the speed a Tech Disc throw reported. None of them describes a swing
+// made with the mouse, and none describes a putt:
 //
 //   * a disc thrown with the in-game controls is flown by the game's engine, UNMODIFIED - the
 //     person's swing is their own throw, and a fitted correction owed to a Tech Disc flight has
@@ -19,12 +23,15 @@
 //   * a disc thrown while the game is putting is flown by the game's engine, UNMODIFIED, for the
 //     same reason and because the tuning knows drive-shaped throws (40 to 65 mph) and a putt is
 //     not one of them;
-//   * a disc thrown with the Tech Disc follows whichever engine the two boxes select;
+//   * a disc thrown with the Tech Disc follows whichever engine the radio selects;
 //   * a measurement session is armed to test an engine, so there the selected engine flies every
 //     throw however it was thrown - that is what a comparison between two engines is made of,
 //     and the runs that fitted the tuning were thrown with the game's own swing;
 //   * TechDisc.AlwaysUseSelectedEngine says the same thing on purpose: fly the selected engine
 //     however the disc was thrown;
+//   * TechDisc.ForceDisableWind is the one switch that overrides the selection about the wind and
+//     nothing else: on, the hole's wind answers calm to the game's aerodynamics and no wind term
+//     is put on a simulated path, whichever option was chosen.
 //   * and the moment the disc touches something, the borrowed engine is done with it: from the
 //     contact on, the game's unmodified engine flies the disc. A simulated path already handed
 //     back at the real ground; this widens that to anything the disc met, and gives the tuned
@@ -52,12 +59,41 @@ namespace TechDiscInput
     /// <summary>Who flies a disc.</summary>
     internal enum FlightEngineKind
     {
-        /// The game's own aerodynamics exactly as installed. The default, and the whole of normal play.
+        /// The game's own aerodynamics exactly as installed. What every throw flew before this
+        /// mod changed anything, and what the rule hands a disc back to.
         GameUnmodified,
-        /// The game's own aerodynamics with tuned-flight.cfg's numbers on them (TechDisc.TunedFlight).
+        /// The game's own aerodynamics with the throw's speed multiplied by
+        /// FlightRule.SimpleTuneSpeedScale at the release. Nothing else is moved: no coefficient,
+        /// no angle, no spin, no terrain, and the game's aerodynamics run untouched.
+        SimpleTunedGameEngine,
+        /// The game's own aerodynamics with tuned-flight.cfg's numbers on them.
         TunedGameEngine,
-        /// A path the Tech Disc servers computed (TechDisc.SimulatedFlight).
+        /// A path the Tech Disc servers computed.
         SimulatedPath,
+    }
+
+    /// <summary>
+    /// What the app is set to fly discs on: the panel's radio, one value in one config key
+    /// (TechDisc.FlightEngine). The five are the five ways a disc can be flown. Wind is asked for
+    /// by one of them, and TechDisc.ForceDisableWind overrides that ask.
+    ///
+    /// The config holds the name the panel writes (FlightRule.Key); FlightRule.TryParseOption
+    /// also takes the names the switches this selection replaced, so a hand-written cfg and the
+    /// files the scratch drivers stage still name an engine.
+    /// </summary>
+    internal enum FlightEngineOption
+    {
+        /// First in the list and the app's default: the game's engine with the throw speed times
+        /// FlightRule.SimpleTuneSpeedScale and nothing else changed.
+        SimpleTunedBaseGame,
+        /// The game's engine exactly as installed - wind, terrain and all.
+        BaseGameEngine,
+        /// The game's engine with the fitted tuning on it.
+        TunedBaseGameEngine,
+        /// A Tech Disc simulated flight path, flown in still air.
+        TechDiscNoWind,
+        /// The same path, with the game's own wind terms put on the disc.
+        TechDiscWithWind,
     }
 
     /// <summary>What flies this disc, and the sentence that says why. The sentence goes into the
@@ -150,60 +186,267 @@ namespace TechDiscInput
             return false;
         }
 
-        /// The engine the two boxes select. A path wins a tuning when both are on, which is what
-        /// TunedFlight does today: it declines to touch a disc a path is driving.
-        internal static FlightEngineKind Selected(bool simulatedPathOn, bool tunedFlightOn)
+        /// The scalar the simple tune puts on a throw's speed, and nothing else. It is one number
+        /// in one place so the patch that applies it, the panel that lists the option and the log
+        /// that says what a throw flew cannot disagree about it; the value is expected to be
+        /// readjusted, and this is the only place that its being 1.1 is written.
+        internal const double SimpleTuneSpeedScale = 1.1;
+
+        /// Where that scalar lives, said in the log. It is not a config key: this option is that
+        /// one number, and a file that could move it would be a selection nobody chose.
+        internal const string SimpleTuneKey = "FlightRule.SimpleTuneSpeedScale";
+
+        /// What a session flies when TechDisc.FlightEngine names nothing - the first radio option,
+        /// which is the app's default.
+        internal const FlightEngineOption DefaultOption = FlightEngineOption.SimpleTunedBaseGame;
+
+        /// The five options in the order the panel lists them, the first being DefaultOption.
+        internal static readonly FlightEngineOption[] Options =
         {
-            if (simulatedPathOn) return FlightEngineKind.SimulatedPath;
-            if (tunedFlightOn) return FlightEngineKind.TunedGameEngine;
-            return FlightEngineKind.GameUnmodified;
+            FlightEngineOption.SimpleTunedBaseGame,
+            FlightEngineOption.BaseGameEngine,
+            FlightEngineOption.TunedBaseGameEngine,
+            FlightEngineOption.TechDiscNoWind,
+            FlightEngineOption.TechDiscWithWind,
+        };
+
+        /// The keys the selection replaces, read only when TechDisc.FlightEngine names nothing -
+        /// see EffectiveOption. They are named here so the plugin, the panel and the tools call a
+        /// legacy config the same thing.
+        internal const string LegacySimulatedKey = "TechDisc.SimulatedFlight";
+        internal const string LegacyTunedKey = "TechDisc.TunedFlight";
+        internal const string LegacyPathWindKey = "TechDisc.SimulatedFlightWind";
+
+        /// The config key the selection lives in, and the key that overrides it about the wind.
+        internal const string OptionKey = "TechDisc.FlightEngine";
+        internal const string ForceWindOffKey = "TechDisc.ForceDisableWind";
+
+        /// <summary>The value written for an option: ASCII, no spaces, so a hand-edited cfg holds
+        /// the same word the panel writes.</summary>
+        internal static string Key(FlightEngineOption o)
+        {
+            switch (o)
+            {
+                case FlightEngineOption.BaseGameEngine: return "BaseGameEngine";
+                case FlightEngineOption.TunedBaseGameEngine: return "TunedBaseGameEngine";
+                case FlightEngineOption.TechDiscNoWind: return "TechDiscNoWind";
+                case FlightEngineOption.TechDiscWithWind: return "TechDiscWithWind";
+                default: return "SimpleTunedBaseGame";
+            }
         }
+
+        /// <summary>Read a config value back into an option. Case, spaces, underscores and hyphens
+        /// are ignored, and the names of the three switches this selection replaced are taken as
+        /// aliases so a cfg written by hand - or staged by a scratch driver for a build before this
+        /// one - still names an engine. An empty or unknown value answers false, which is what
+        /// makes EffectiveOption fall back rather than guess.</summary>
+        internal static bool TryParseOption(string text, out FlightEngineOption option)
+        {
+            option = DefaultOption;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            var s = "";
+            foreach (var c in text)
+                if (char.IsLetterOrDigit(c)) s += char.ToLowerInvariant(c);
+            if (s.Length == 0) return false;
+
+            switch (s)
+            {
+                case "simpletunedbasegame":
+                case "simpletunedbasegameengine":
+                case "simpletune":
+                case "simpletuned":
+                case "simpletunebasegame":
+                    option = FlightEngineOption.SimpleTunedBaseGame; return true;
+                case "basegameengine":
+                case "basegame":
+                case "base":
+                case "gameengine":
+                case "gameunmodified":
+                case "unmodified":
+                    option = FlightEngineOption.BaseGameEngine; return true;
+                case "tunedbasegameengine":
+                case "tunedbasegame":
+                case "tunedgameengine":
+                case "tunedflight":
+                case "tuned":
+                    option = FlightEngineOption.TunedBaseGameEngine; return true;
+                case "techdiscnowind":
+                case "techdisc":
+                case "nowind":
+                case "simulatedpath":
+                case "simulatedflight":
+                case "sim":
+                    option = FlightEngineOption.TechDiscNoWind; return true;
+                case "techdiscwithwind":
+                case "techdiscwind":
+                case "withwind":
+                case "simulatedpathwind":
+                case "simulatedflightwind":
+                    option = FlightEngineOption.TechDiscWithWind; return true;
+                default: return false;
+            }
+        }
+
+        /// <summary>Who flies a disc when the selection says this option. The wind does not change
+        /// who flies it - only which air the disc flies through.</summary>
+        internal static FlightEngineKind KindOf(FlightEngineOption o)
+        {
+            switch (o)
+            {
+                case FlightEngineOption.SimpleTunedBaseGame: return FlightEngineKind.SimpleTunedGameEngine;
+                case FlightEngineOption.TunedBaseGameEngine: return FlightEngineKind.TunedGameEngine;
+                case FlightEngineOption.TechDiscNoWind:
+                case FlightEngineOption.TechDiscWithWind: return FlightEngineKind.SimulatedPath;
+                default: return FlightEngineKind.GameUnmodified;
+            }
+        }
+
+        /// <summary>Whether the option asks for a wind on the disc, and whether it gets one. The
+        /// force-disable box is the override the task asks for: it answers WindFlies false whatever
+        /// the option was, and the same box answers the game's own wind samples calm.</summary>
+        internal static bool WindAskedFor(FlightEngineOption o) => o == FlightEngineOption.TechDiscWithWind;
+
+        internal static bool WindFlies(FlightEngineOption o, bool forceDisableWind) =>
+            WindAskedFor(o) && !forceDisableWind;
+
+        /// <summary>What a throw's speed is multiplied by on a disc this engine flies: the simple
+        /// tune's scalar, and 1 everywhere else - including the game's engine unmodified, where a
+        /// swing keeps the speed the game's own power meter gave it.</summary>
+        internal static double SpeedScale(FlightEngineKind kind) =>
+            kind == FlightEngineKind.SimpleTunedGameEngine ? SimpleTuneSpeedScale : 1.0;
+
+        /// <summary>The scalar as it is printed - one decimal, so a log line and the panel's radio
+        /// read "1.1" rather than "1.100000".</summary>
+        internal static string SpeedScaleText() =>
+            SimpleTuneSpeedScale.ToString("0.0", CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// Which option this session flies, from the radio key and from the three switches a build
+        /// before this one wrote. The radio decides when it names an option. A legacy switch that
+        /// is ON decides when it does not, because a config file - a harness cfg, or the file a
+        /// person's own game left behind - that says TechDisc.SimulatedFlight = true means that
+        /// engine, and reading it as the new default would change the flight that file was written
+        /// for without saying so. `saidBy` names what decided, or null when the radio did.
+        /// </summary>
+        internal static FlightEngineOption EffectiveOption(string selected, bool legacySimulated,
+                                                           bool legacyTuned, bool legacyPathWind,
+                                                           out string saidBy)
+        {
+            saidBy = null;
+            if (TryParseOption(selected, out var o)) return o;
+            if (legacySimulated)
+            {
+                saidBy = legacyPathWind
+                    ? LegacySimulatedKey + " and " + LegacyPathWindKey + " - the switches a build before " +
+                      "this selection wrote, which together are " + Key(FlightEngineOption.TechDiscWithWind)
+                    : LegacySimulatedKey + " - the switch a build before this selection wrote";
+                return legacyPathWind ? FlightEngineOption.TechDiscWithWind : FlightEngineOption.TechDiscNoWind;
+            }
+            if (legacyTuned)
+            {
+                saidBy = LegacyTunedKey + " - the switch a build before this selection wrote";
+                return FlightEngineOption.TunedBaseGameEngine;
+            }
+            return DefaultOption;
+        }
+
+        /// <summary>The engine the selection names, whatever the wind setting is.</summary>
+        internal static FlightEngineKind Selected(FlightEngineOption o) => KindOf(o);
 
         /// <summary>
         /// Which engine flies this disc.
         /// </summary>
-        /// <param name="simulatedPathOn">TechDisc.SimulatedFlight.</param>
-        /// <param name="tunedFlightOn">TechDisc.TunedFlight.</param>
+        /// <param name="option">TechDisc.FlightEngine - the radio's choice.</param>
+        /// <param name="forceDisableWind">TechDisc.ForceDisableWind: the wind off, whatever the
+        /// option asks for. It changes the air a disc flies through, not who flies it.</param>
         /// <param name="thrownByTechDisc">The disc left with a Tech Disc throw's numbers - the
         /// throw the link brought back, which is the only throw these engines were fitted for.</param>
         /// <param name="putting">The game is putting with this swing (Throw.isPutt).</param>
         /// <param name="debugModeName">the harness key that says this session is measuring
         /// flights, or null when it is an ordinary session.</param>
         /// <param name="forceAlways">TechDisc.AlwaysUseSelectedEngine.</param>
-        internal static FlightDecision Decide(bool simulatedPathOn, bool tunedFlightOn,
+        internal static FlightDecision Decide(FlightEngineOption option, bool forceDisableWind,
                                               bool thrownByTechDisc, bool putting,
                                               string debugModeName, bool forceAlways)
         {
-            var selected = Selected(simulatedPathOn, tunedFlightOn);
+            var selected = KindOf(option);
+            var what = OptionText(option, forceDisableWind);
 
             if (selected == FlightEngineKind.GameUnmodified)
                 return new FlightDecision(FlightEngineKind.GameUnmodified,
-                    "no flight option is on, so the game's own physics engine flies this disc exactly as installed");
+                    "the game's own physics engine exactly as installed, because " + OptionKey + " is set to " +
+                    Key(option) + " and that option moves nothing");
 
             if (forceAlways)
                 return new FlightDecision(selected,
-                    Name(selected) + " because TechDisc.AlwaysUseSelectedEngine is on, which flies the selected " +
+                    what + " because TechDisc.AlwaysUseSelectedEngine is on, which flies the selected " +
                     "engine however the disc was thrown");
 
             if (!string.IsNullOrEmpty(debugModeName))
                 return new FlightDecision(selected,
-                    Name(selected) + " because a measurement run is armed (" + debugModeName + "), and such a run " +
+                    what + " because a measurement run is armed (" + debugModeName + "), and such a run " +
                     "exists to test this engine on every throw of it, however it was thrown");
 
             if (putting)
                 return new FlightDecision(FlightEngineKind.GameUnmodified,
                     "the game's own physics engine, unmodified, because this is a putt: the game's putt swing throws " +
-                    "it, and neither the fitted tuning nor a simulated flight was measured against a putt");
+                    "it, and neither the fitted tuning, a simulated flight nor a speed scalar was measured against a putt");
 
             if (!thrownByTechDisc)
                 return new FlightDecision(FlightEngineKind.GameUnmodified,
                     "the game's own physics engine, unmodified, because the disc was thrown with the in-game " +
-                    "controls: the tuning and the simulated path are Tech Disc corrections, and this swing is not " +
-                    "a Tech Disc throw");
+                    "controls: the tuning, the simulated path and the speed scalar are Tech Disc corrections, and " +
+                    "this swing is not a Tech Disc throw");
 
             return new FlightDecision(selected,
-                Name(selected) + " because the disc was thrown with a Tech Disc throw, which is the engine " +
-                "the two boxes select for one");
+                what + " because the disc was thrown with a Tech Disc throw, which is what " + OptionKey + " is put on");
+        }
+
+        /// <summary>What the selection is, in one phrase, with the wind in it. Every decision's
+        /// sentence is built from this, so a throw's log line says the air the disc flew too.</summary>
+        internal static string OptionText(FlightEngineOption o, bool forceDisableWind)
+        {
+            switch (o)
+            {
+                case FlightEngineOption.SimpleTunedBaseGame:
+                    return "the game's own physics engine with the throw speed times " + SpeedScaleText() +
+                           " and nothing else about the flight changed";
+                case FlightEngineOption.BaseGameEngine:
+                    return "the game's own physics engine exactly as installed";
+                case FlightEngineOption.TunedBaseGameEngine:
+                    return "the game's own physics engine with the fitted tuning on it";
+                case FlightEngineOption.TechDiscNoWind:
+                    return "a Tech Disc simulated flight path, in still air";
+                case FlightEngineOption.TechDiscWithWind:
+                    return forceDisableWind
+                        ? "a Tech Disc simulated flight path, and the wind its option asks for is OFF because " +
+                          ForceWindOffKey + " is on"
+                        : "a Tech Disc simulated flight path with the game's own wind terms put on it";
+                default:
+                    return "the game's own physics engine, unmodified";
+            }
+        }
+
+        /// <summary>What the wind in a flight is, said once at startup: which options ask for one,
+        /// what the box takes away, and that a simulated path has no wind in the path itself
+        /// because the flight request carries no wind field.</summary>
+        internal static string WindSentence(FlightEngineOption o, bool forceDisableWind)
+        {
+            if (forceDisableWind)
+                return "WIND OFF, FORCIBLY - " + ForceWindOffKey + " is on, so WeatherManager.GetWindAtPos answers " +
+                       "calm to the game's aerodynamics and no wind term is put on a simulated path, whatever " +
+                       OptionKey + " is set to (" + Key(o) + "). The hole's own wind stays on its HUD and its " +
+                       "particles, as it does with Debug.NoWind";
+            if (WindAskedFor(o))
+                return "WIND ON FOR THE DISC THE SELECTION ASKS FOR - " + Key(o) + " puts the game's own two wind " +
+                       "terms on a disc flying a simulated path, and the hole's own wind stays in every flight the " +
+                       "game's engine flies";
+            if (KindOf(o) == FlightEngineKind.SimulatedPath)
+                return "NO WIND IN THE FLIGHT THIS SELECTION FLYS - " + Key(o) + " flies a path the servers " +
+                       "computed from a request that carries no wind field, so the disc flies still air whatever the " +
+                       "hole's CourseCondition says. The hole's own wind is untouched for every disc the game's " +
+                       "engine flies";
+            return "WIND ON - the hole's own breeze and gusts are in every flight, as they always were";
         }
 
         /// <summary>What an engine is, in the words the log and the panel use.</summary>
@@ -211,6 +454,8 @@ namespace TechDiscInput
         {
             switch (e)
             {
+                case FlightEngineKind.SimpleTunedGameEngine:
+                    return "the game's own physics engine with its throw speed times " + SpeedScaleText();
                 case FlightEngineKind.TunedGameEngine:
                     return "the game's own physics engine with the fitted tuning on it";
                 case FlightEngineKind.SimulatedPath:
@@ -222,10 +467,19 @@ namespace TechDiscInput
 
         /// <summary>The sentence said when a contact ends a borrowed engine. `what` is what the
         /// disc met, as the game named it.</summary>
-        internal static string ContactRevertSentence(FlightEngineKind was, string what) =>
-            "the disc came into contact with " + (string.IsNullOrEmpty(what) ? "something" : what) +
-            ", so from here the game's own physics engine, unmodified, flies it " +
-            "(" + Name(was) + " stopped at that contact)";
+        internal static string ContactRevertSentence(FlightEngineKind was, string what)
+        {
+            var met = string.IsNullOrEmpty(what) ? "something" : what;
+            if (was == FlightEngineKind.SimpleTunedGameEngine)
+                // Nothing is handed back: the scalar is on the release alone, and the game's own
+                // aerodynamics have been flying this disc since the first frame of its flight.
+                return "the disc came into contact with " + met + ", and there is nothing to hand back - " +
+                       "the simple tune moved only the speed at the release (" + SpeedScaleText() +
+                       "x), so the game's own aerodynamics have flown this flight all along";
+            return "the disc came into contact with " + met +
+                   ", so from here the game's own physics engine, unmodified, flies it " +
+                   "(" + Name(was) + " stopped at that contact)";
+        }
 
         /// <summary>
         /// Whether these four numbers are inside the ranges the flight endpoint accepts. The API

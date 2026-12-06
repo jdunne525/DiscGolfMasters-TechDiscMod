@@ -21,7 +21,9 @@
 // names on this build, which is what the HarmonyX warnings in the log say - so a probe written
 // against those names silently captured nothing. The getters are the names the patch already
 // proves exist, and the bypass flag is what keeps the tuning's scales out of the capture, so a
-// capture taken while `TechDisc.TunedFlight` is on is still the asset's own numbers.
+// capture taken while the tuned base game engine is selected - `TechDisc.FlightEngine =
+// TunedBaseGameEngine`, which switches `TechDisc.TunedFlight` on with it - is still the asset's
+// own numbers.
 //
 // Angles are in radians, because `DiscFlightCurves.GetCl(AoA)` evaluates the asset at radians
 // (DiscFlightBehaviour's angle of attack is an Atan2 of a velocity ratio). The step is finer than

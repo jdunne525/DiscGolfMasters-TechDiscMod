@@ -134,7 +134,11 @@ panel is what the installer is for".
    putter's mold is still flown on the code's preset tables and on the base numbers, and no mold's
    capture was taken at the angles a putt flies at. Item 7 is the other half of what is still open.
 
-9. **Wind on a simulated path is two terms, not the wind.** `TechDisc.SimulatedFlightWind`
+9. **Wind on a simulated path is two terms, not the wind.** The panel's
+   `Tech disc physics engine, with wind simulation` radio - `TechDisc.FlightEngine =
+   TechDiscWithWind`, which writes the switch below - is what asks for a wind on a path today, and
+   `TechDisc.ForceDisableWind` takes that wind away again whatever is selected.
+   `TechDisc.SimulatedFlightWind`
    (`src\TechDiscInput.Il2Cpp\WindDrift.cs`, `SimulatedFlight.WindStep`) puts the game's own
    `WindPushForce` and the drag the changed airspeed adds onto a disc flying a `POST /v2/flights`
    path, and that is the whole of what a path can take: the wind's lift half and its pitching

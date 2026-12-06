@@ -74,8 +74,11 @@ namespace TechDiscInput
     /// </summary>
     public class SimulatedFlight : MonoBehaviour
     {
-        /// <summary>Option C's switch. Off by default: the game's own physics engine flies the
-        /// disc, which is what the mod has done since it began.</summary>
+        /// <summary>TechDisc.SimulatedFlight: the switch that named the simulated path before the
+        /// radio selection existed. The plugin keeps it equal to the selection it settled on, and
+        /// FlightEngine.SimulatedFlightOption is this same entry, read as the fallback that decides
+        /// the engine when TechDisc.FlightEngine names nothing. Whether a throw flies a path is
+        /// answered by PathSelected below, not by this value.</summary>
         internal static BepInEx.Configuration.ConfigEntry<bool> FlightOption;
 
         /// <summary>How far below the release the simulator's flat ground plane is asked for, in
@@ -90,7 +93,10 @@ namespace TechDiscInput
         internal static BepInEx.Configuration.ConfigEntry<float> FlightWaitOption;
 
         /// <summary>TechDisc.SimulatedFlightWind. Off by default: the path is flown as it came
-        /// back from the servers, which is a still-air path. On, the wind moves the disc.</summary>
+        /// back from the servers, which is a still-air path. On, the wind moves the disc. The
+        /// plugin keeps this in step with the selection - only the with-wind option asks for a
+        /// wind, and the force-disable box leaves it off whatever the selection was - so a config
+        /// file ends up saying one thing rather than two.</summary>
         internal static BepInEx.Configuration.ConfigEntry<bool> WindOption;
 
         /// <summary>TechDisc.WindStrength: how much of the game's own wind terms are applied,
@@ -112,13 +118,25 @@ namespace TechDiscInput
         /// request needs Unity's web stack, which the plugin only has inside the game).</summary>
         private static SimulatedFlight _current;
 
-        /// <summary>The option, as the game sees it: on only when the switch is on and the
-        /// component exists to use it.</summary>
-        internal static bool OptionOn => FlightOption != null && FlightOption.Value && _current != null;
+        /// <summary>Whether the selection is one of the two options that fly a path. Asked of
+        /// the selection rather than of TechDisc.SimulatedFlight, the switch a build before the
+        /// selection wrote: a radio moved mid-session answers the next throw, where a switch
+        /// settled at startup would go stale under it and leave a disc the rule says flies a
+        /// path being flown by the game instead. Where the selection names nothing, the switch
+        /// does decide, and FlightEngine's own answer covers that.
+        /// </summary>
+        internal static bool PathSelected() =>
+            FlightEngine.Selected() == FlightEngineKind.SimulatedPath;
 
-        /// <summary>Whether the wind moves a driven disc: the wind switch on, the path option on,
-        /// and the component there to apply it. Off is the whole of normal play.</summary>
-        internal static bool WindOn => OptionOn && WindOption != null && WindOption.Value;
+        /// <summary>The option, as the game sees it: on when the selection flies a path and the
+        /// component exists to use it.</summary>
+        internal static bool OptionOn => PathSelected() && _current != null;
+
+        /// <summary>Whether the wind moves a driven disc: the path option on, the component there
+        /// to apply it, and the selection asking for a wind with the force-disable box off - which
+        /// is FlightEngine's answer, so a radio moved mid-session changes the air on the next
+        /// throw rather than at the next restart. Off is the whole of normal play.</summary>
+        internal static bool WindOn => OptionOn && FlightEngine.WindOnDisc();
 
         /// The strength in force, clamped to what the option's own range says.
         internal static double WindStrength()
@@ -208,14 +226,22 @@ namespace TechDiscInput
         private void SayOnce()
         {
             _said = true;
-            TechDiscInputPlugin.Log.LogInfo("simulated flight (TechDisc.SimulatedFlight): " +
-                                 (FlightOption != null && FlightOption.Value
+            TechDiscInputPlugin.Log.LogInfo("simulated flight (" + FlightRule.OptionKey + "), as " +
+                                 FlightRule.Key(FlightEngine.SelectedOption()) + ": " +
+                                 (PathSelected()
                                      ? "ON - a disc thrown with a Tech Disc throw flies on the path the TechDisc simulation computed, " +
-                                       "which is a still-air path (the flight request carries no wind), handed back to the game at the " +
+                                       (WindOn
+                                          ? "with the game's own wind terms put on it, which " +
+                                            FlightRule.Key(FlightEngineOption.TechDiscWithWind) +
+                                            " asks for and no other option does, "
+                                          : "a still-air path (the flight request carries no wind), ") +
+                                       "handed back to the game at the " +
                                        "real ground or when the path runs out. A disc thrown with the in-game controls and every putt " +
                                        "fly the game's own physics engine unmodified, and so does a disc from the moment it touches " +
                                        "anything; TechDisc.AlwaysUseSelectedEngine flies the selected engine however the disc was thrown"
-                                     : "off - the game's own physics engine flies every disc, and no flight request is sent"));
+                                     : "off - the selection " + FlightRule.Key(FlightEngine.SelectedOption()) +
+                                       " flies no simulated path, so the game's own physics engine flies every " +
+                                       "disc and no flight request is sent"));
             TechDiscInputPlugin.Log.LogInfo("PATH WIND: " + WindStartupText());
         }
 
@@ -224,13 +250,20 @@ namespace TechDiscInput
         /// says the wind term was armed.</summary>
         internal static string WindStartupText()
         {
-            if (FlightOption == null || !FlightOption.Value)
-                return "OFF, and nothing to apply it to - TechDisc.SimulatedFlight is off, so the " +
+            if (!PathSelected())
+                return "OFF, and nothing to apply it to - the selection " + FlightRule.Key(FlightEngine.SelectedOption()) +
+                       " flies no simulated path, so the " +
                        "game's own aerodynamics fly every disc and the hole's own wind is in that flight";
-            if (WindOption == null || !WindOption.Value)
+            if (FlightEngine.ForceDisableWind())
+                return "OFF, FORCIBLY - TechDisc.ForceDisableWind overrides the selection about the wind, so " +
+                       "a disc flying " + FlightRule.Key(FlightEngine.SelectedOption()) + " flies the " +
+                       "still-air path the servers returned, exactly as it came back, whatever the hole's " +
+                       "CourseCondition says and whatever the selection asked for";
+            if (!FlightEngine.WindOnDisc())
                 return "OFF - a disc flying a simulated path flies the still-air path the servers " +
                        "returned, exactly as it came back, whatever the hole's CourseCondition says " +
-                       "(TechDisc.SimulatedFlightWind is off)";
+                       "(the selection " + FlightRule.Key(FlightEngine.SelectedOption()) + " asks for no wind, " +
+                       "which is what every option but the with-wind one leaves)";
             return $"ON at strength {WindStrength():0.##} - the wind the game would hand its aerodynamics " +
                    "(WeatherManager.GetWindAtPos at the disc, so Debug.NoWind and Debug.WindOverride " +
                    "are both in it) is applied as the shipped step's own WindPushForce and as the drag " +

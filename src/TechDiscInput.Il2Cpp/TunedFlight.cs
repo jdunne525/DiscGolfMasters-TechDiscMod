@@ -69,8 +69,23 @@ namespace TechDiscInput
 {
     internal static class TunedFlight
     {
+        /// <summary>TechDisc.TunedFlight: the switch that names this engine in a config written
+        /// before the radio selection existed. The plugin keeps it equal to the selection it
+        /// settled on, and FlightEngine.TunedFlightOption is this same entry, read as the fallback
+        /// that decides the engine when TechDisc.FlightEngine names nothing. Whether a throw is
+        /// flown on the tuning is answered by TuningSelected below, not by this value.</summary>
         internal static ConfigEntry<bool> Enabled;
         internal static ConfigEntry<string> CfgFile;
+
+        /// <summary>Whether the tuning is the engine this session is set to fly. It is asked
+        /// of the selection rather than of TechDisc.TunedFlight, which is the switch a build
+        /// before the selection wrote: the radio answers the next throw it is moved on, and a
+        /// switch settled at startup would go stale under it, leaving a disc the rule says is
+        /// tuned flown with nothing on it. The switch still decides on its own where the
+        /// selection names nothing - see FlightRule.EffectiveOption.
+        /// </summary>
+        private static bool TuningSelected() =>
+            FlightEngine.Selected() == FlightEngineKind.TunedGameEngine;
 
         /// <summary>The file the game reads: a base set of numbers and, for the molds fitted on
         /// flights of their own, a section each. null means nothing was read.</summary>
@@ -180,7 +195,7 @@ namespace TechDiscInput
         /// simulated path is driving this disc, and not before a throw is flying.</summary>
         private static bool Applies(DiscFlightBehaviour f)
         {
-            if (Enabled == null || !Enabled.Value || Loaded == null) return false;
+            if (!TuningSelected() || Loaded == null) return false;
             // FlightRule's answer for this throw: the tuning is only put on a disc thrown with a
             // Tech Disc throw, unless the override box or a measurement run says otherwise. A disc
             // thrown with the game's own controls, and every putt, return false here and fly the
@@ -206,7 +221,7 @@ namespace TechDiscInput
         {
             get
             {
-                if (Enabled == null || !Enabled.Value || Loaded == null) return null;
+                if (!TuningSelected() || Loaded == null) return null;
                 if (!_onCurrentDisc) return null;
                 return Tuning ?? Loaded.Base;
             }
@@ -294,9 +309,11 @@ namespace TechDiscInput
         /// read would be mistaken for the game's own physics.</summary>
         internal static string StartupText()
         {
-            if (Enabled == null || !Enabled.Value)
+            if (!TuningSelected())
                 return "FLIGHT TUNING OFF - the game's own aerodynamics, exactly as installed, fly every disc " +
-                       "(TechDisc.TunedFlight is off)";
+                       "(the selection is " + FlightRule.Key(FlightEngine.SelectedOption()) + ", which lays no " +
+                       "numbers on the game's engine; TechDisc.TunedFlight is the switch that names this " +
+                       "engine in a config written before the selection existed)";
             if (Loaded == null)
                 return "FLIGHT TUNING ON but nothing was read, so the game's own aerodynamics fly every disc: " +
                        string.Join("; ", Problems.ToArray());
@@ -332,7 +349,7 @@ namespace TechDiscInput
             _thrownAt = -1f;
             if (ended != null)
                 TechDiscInputPlugin.Log.LogInfo("tuned flight: " + ended);
-            if (Enabled == null || !Enabled.Value || Loaded == null) return;
+            if (!TuningSelected() || Loaded == null) return;
             if (CoefficientEdits + AngleEdits + SpinEdits + InertiaEdits + TurnFadeForces == 0) return;
             TechDiscInputPlugin.Log.LogInfo(FiredText());
             ResetCounts();
@@ -522,7 +539,7 @@ namespace TechDiscInput
                 if (curves == null) curves = LastCurves;
                 AeroProbe.NoteDisc(curves, thrownMold,
                                    __instance.rb == null ? float.NaN : __instance.rb.mass);
-                if (Enabled == null || !Enabled.Value || t == null) return;
+                if (!TuningSelected() || t == null) return;
                 // Which engine this throw was let fly, taken at the release from the same rule the
                 // simulated path is given. The tuning is the game's own engine with numbers laid on
                 // it, so when the rule hands this disc to the game unmodified every flight patch
@@ -538,7 +555,8 @@ namespace TechDiscInput
                     _releases.Remove(__instance);
                     // Said once per throw, because "the tuning is on and this disc flew like the
                     // game's own" is the question a tuned session gets asked, and the answer is the
-                    // rule - which is not obvious from the two switches alone.
+                    // rule - which is not obvious from the selection alone, since the selection
+                    // also says who flies a putt and a swing of the game's own controls.
                     TechDiscInputPlugin.Log.LogInfo("game physics: this disc flies the game's own aerodynamics " +
                                          "unmodified, with no tuning on it (" + _whyOn + ")");
                     return;

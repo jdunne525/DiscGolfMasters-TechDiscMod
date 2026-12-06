@@ -280,7 +280,10 @@ namespace TechDiscInput
             SimulatedFlight.PathMetrics sim;
             var haveSim = SimulatedFlight.LastPathMetrics(out sim);
 
-            var windOff = WindHarness.Off;
+            // Calm, not Debug.NoWind alone: the app's ForceDisableWind box answers the game's wind
+            // samples calm too, and a row flown in still air that said wind on would be read
+            // against a windy row as a physics difference.
+            var windOff = WindHarness.Calm;
             var hitChains = _disc != null && _disc.hasHitChains;
             var collided = t.hasCollidedWithObject;
             var layers = _hitLayers.ToString();
@@ -440,7 +443,7 @@ namespace TechDiscInput
                     : "first touch not seen") +
                 $"; final lie {carryEnd:0.0} m along, {Math.Abs(rightEnd):0.0} m {(rightEnd >= 0 ? "right" : "left")}, " +
                 $"roll {roll:0.0} m, game distance {t.distance:0.0} m ({t.distance * 3.28084:0.0} ft) in {t.GetThrowDuration():0.0}s; " +
-                $"wind: {(WindHarness.Off ? "off (calm)" : WindHarness.AnswerText.Length > 0 ? "named: " + WindHarness.AnswerText : "the hole's own")}, " +
+                $"wind: {(WindHarness.Calm ? (WindHarness.ForcedOffOnly ? "off, forcibly (calm)" : "off (calm)") : WindHarness.AnswerText.Length > 0 ? "named: " + WindHarness.AnswerText : "the hole's own")}, " +
                 $"{WindHarness.Asked} samples taken by the flight, {WindHarness.Answered} answered calm, " +
                 $"{WindHarness.Overridden} answered with the named wind; " +
                 $"flags: hit[{(layers.Length == 0 ? "none" : layers)}] foliage={_foliageHits} chains={hitChains} " +
