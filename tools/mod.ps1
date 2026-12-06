@@ -249,6 +249,23 @@ function Plugin-Config-Notes {
             $notes += 'Debug.TestFlightEngine is ON: this session is measuring a flight engine, so the selected engine flies every throw however it was thrown. Debug.NoWind, Debug.WindOverride, Debug.RecordFlight, Debug.ThrowScriptFile and Debug.FixDisc say the same thing. tools\mod.cmd play-normal writes them off'
         }
     }
+    # The driving range: a course this mod builds at runtime, and a harness key that flattens the
+    # loaded hole. Both are off in normal play - one adds a card to the game's menus, the other
+    # makes a hole of another course into a test field - so only the ON cases and a base layout
+    # named by hand are worth a line.
+    if ($t -match '(?ms)\[TechDisc\].*?^\s*DrivingRangeCourse\s*=\s*(\w+)') {
+        if ($Matches[1] -eq 'true') {
+            $notes += 'TechDisc.DrivingRangeCourse is ON: the Driving Range - one huge flat field with nothing on it and Calm 0 m/s air, built at runtime over the scene and hole of another layout - is added to the game''s course lists. Playing that card is the only thing it does, and no other hole is touched, but the menu is no longer as shipped: tools\mod.cmd play-normal writes it off'
+        }
+    }
+    if ($t -match '(?ms)\[Debug\].*?^\s*DrivingRangeOnHole\s*=\s*(\w+)') {
+        if ($Matches[1] -eq 'true') {
+            $notes += 'Debug.DrivingRangeOnHole is ON: the hole that is loaded becomes the driving range whatever course it belongs to - its terrain off as ground and as paint, a flat plane in its place, its trees, ground detail and props cleared, nothing out of bounds, its weather Calm at 0 m/s. That is a measurement run''s field, not a hole to play: tools\mod.cmd play-normal writes it off'
+        }
+    }
+    if ($t -match '(?ms)\[TechDisc\].*?^\s*DrivingRangeBaseLayout[ \t]*=[ \t]*([^\r\n]*)') {
+        if ($Matches[1].Trim().Length -gt 0) { $notes += "TechDisc.DrivingRangeBaseLayout is " + $Matches[1].Trim() + " - the layout the Driving Range borrows its scene and hole from, matched loosely; empty takes the first loaded layout whose scene this build can load, preferring Canon_Park, and a name matching nothing leaves the card unadded with the reason in the log" }
+    }
     if ($t -match '(?ms)\[TechDisc\].*?^\s*TunedFlightFile[ \t]*=[ \t]*([^\r\n]*)') {
         if ($Matches[1].Trim().Length -gt 0) { $notes += "TechDisc.TunedFlightFile is " + $Matches[1].Trim() + " - a tuning file named by hand; an empty value looks next to the mod, then in the game's data folder, then in analysis\tuned-physics\tuned-flight.cfg" }
     }

@@ -234,6 +234,19 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> _alwaysSelected;
         internal static ConfigEntry<bool> _testEngine;
 
+        // The driving range: a course that is one huge flat field, with no wind, to test the
+        // flight engines on. DrivingRange.cs is the course as numbers and words;
+        // DrivingRangeWorld.cs is the half that puts it in a scene. DrivingRangeCourse adds the
+        // card to the game's own course lists and off leaves the menus as the game ships them;
+        // DrivingRangeOnHole is the harness's version of the same field, put onto whatever hole is
+        // loaded, for a run that cannot reach the card; DrivingRangeBaseLayout is which layout
+        // lends the range its scene and its hole - this build ships three course scenes and no new
+        // scene can be added to a shipped IL2CPP build, so a field is always put over a hole the
+        // game can load.
+        internal static ConfigEntry<bool> _drivingRangeCourse;
+        internal static ConfigEntry<string> _drivingRangeBaseLayout;
+        internal static ConfigEntry<bool> _drivingRangeOnHole;
+
         // The side step: Z and X move the player sideways off the line they are throwing
         // along, one press one step, gradually, and the player stays where the step landed.
         // Its behaviour is in SideStep.cs; the keys are read in the frame loop below.
@@ -504,6 +517,38 @@ namespace TechDiscInput
                 "into contact with anything, except foliage in a measurement run, where Debug.MaxFoliageHits " +
                 "decides what still counts as a clean flight.");
 
+            // The driving range: the course the engines are tested on. Off by default, because a
+            // course added to a person's menu is a change to the game they did not ask for, and a
+            // hole made flat behind their back is a flight nobody meant to measure.
+            _drivingRangeCourse = Config.Bind("TechDisc", "DrivingRangeCourse", false,
+                "Add the Driving Range to the game's course lists: a course that is one huge flat " +
+                "field with nothing on it and no wind, built at runtime over the scene and the hole of " +
+                "the layout TechDisc.DrivingRangeBaseLayout names. It is there because every flight " +
+                "comparison in this repo needs a hole whose ground is one height and whose air does not " +
+                "move: on a real hole the fairway tilts, the wind gusts and swings 53 degrees " +
+                "(plans\\game-physics-vs-techdisc.md's R4) and a drive that clips a tree is discarded " +
+                "rather than measured. Playing that course is the only thing this key does - no other " +
+                "hole is touched - and off leaves the course lists exactly as the game ships them. " +
+                "The field is the course's own ground and the course's own weather, not Debug.NoWind: " +
+                "a run that wants a headwind at the range still names one.");
+            _drivingRangeBaseLayout = Config.Bind("TechDisc", "DrivingRangeBaseLayout", "",
+                "Which layout the Driving Range borrows its scene and its hole from, matched loosely " +
+                "(Canon, canon_bronze and Canon_Bronze_CourseLayout.asset name the same layout). Empty, " +
+                "the default, takes the first loaded layout whose scene this build can load, preferring " +
+                "Canon_Park because that is the scene a measurement run of this repo reached offline. " +
+                "A name that matches nothing is said in the log and the card is not added: the field has " +
+                "to stand in a scene the game can load, and this build ships Canon_Park, " +
+                "MapleHill_Unified and Nothern Pine.");
+            _drivingRangeOnHole = Config.Bind("Debug", "DrivingRangeOnHole", false,
+                "Harness only, and off by default: make the hole that is loaded the driving range, " +
+                "whatever course it belongs to - the course's terrain off as ground and as paint, a flat " +
+                "plane in its place, its trees and ground detail cleared, the props on the vegetation, " +
+                "obstacle and water layers switched out, nothing out of bounds, and the hole's weather " +
+                "replaced with the range's calm. This is how a measurement run reaches the field when the " +
+                "course card is not the way to a tee: the offline solo front end is the game's own, and a " +
+                "mod can ask it for a card but not insist. It changes the ground under a hole of another " +
+                "course, so it is a harness switch and tools\\mod.cmd play-normal writes it off.");
+
             TechDiscLink.BaseUrl = _techBaseUrl;
             TechDiscLink.TokenFile = _techTokenFile;
             TechDiscLink.ApplyThrowToLaunch = _techApplyToLaunch;
@@ -545,6 +590,14 @@ namespace TechDiscInput
             FlightEngine.ThrowScriptFile = _throwScriptFile;
             FlightEngine.AeroProbeFile = _aeroProbeFile;
             FlightEngine.AttitudeProbeFile = _attitudeProbeFile;
+
+            // The course of one flat field. These three are the whole of it: the card in the
+            // game's lists, the layout it borrows, and the harness switch that puts the field on
+            // the loaded hole. DrivingRangeWorld.Tick is what builds the field.
+            DrivingRangeWorld.OfferCourse = _drivingRangeCourse != null && _drivingRangeCourse.Value;
+            DrivingRangeWorld.ForceOnHole = _drivingRangeOnHole != null && _drivingRangeOnHole.Value;
+            DrivingRangeWorld.WantedBase = _drivingRangeBaseLayout == null ? ""
+                                                                            : (_drivingRangeBaseLayout.Value ?? "");
 
             // Make the config say one thing. A file that names an engine through one of the three
             // switches the app's selection replaced is honoured - such a file was written to fly
@@ -666,6 +719,32 @@ namespace TechDiscInput
             // that a collision callback never sees still shows up.
             Patch(harmony, typeof(FoliageImpactSystem), nameof(FoliageImpactSystem.Register),
                   null, null, typeof(FoliageProbe), nameof(FoliageProbe.Prefix));
+            // What the game reads about the ground, answered with the driving range's one plane -
+            // only while a hole of that course is loaded, and the original read every other hole.
+            // Three reads because the game asks three ways: the height a disc is grounded at, the
+            // heightmap's own normalized height, and the surface texture a resting disc is given.
+            Patch(harmony, typeof(Terrain), nameof(Terrain.SampleHeight), null, null,
+                  typeof(DrivingRangeWorld.DrivingRangeGroundPatches),
+                  nameof(DrivingRangeWorld.DrivingRangeGroundPatches.SampleHeightPrefix));
+            Patch(harmony, typeof(TerrainData), nameof(TerrainData.GetInterpolatedHeight), null, null,
+                  typeof(DrivingRangeWorld.DrivingRangeGroundPatches),
+                  nameof(DrivingRangeWorld.DrivingRangeGroundPatches.InterpolatedHeightPrefix));
+            Patch(harmony, typeof(SurfaceMapper), nameof(SurfaceMapper.GetMainTexture), null, null,
+                  typeof(DrivingRangeWorld.DrivingRangeGroundPatches),
+                  nameof(DrivingRangeWorld.DrivingRangeGroundPatches.MainTexturePrefix));
+            // The surface in the layer-mix form too, because the surface mapper reads the ground in
+            // both: a field whose friction depended on where the disc landed is not a flat field.
+            Patch(harmony, typeof(SurfaceMapper), nameof(SurfaceMapper.GetTextureMix), null, null,
+                  typeof(DrivingRangeWorld.DrivingRangeGroundPatches),
+                  nameof(DrivingRangeWorld.DrivingRangeGroundPatches.TextureMixPrefix));
+            // A field has no edge a disc can be out of, so the borrowed scene's own out-of-bounds
+            // areas answer "inside" while the range is what is being played.
+            Patch(harmony, typeof(OutOfBoundsManager), nameof(OutOfBoundsManager.IsInOBAreaCheck), null, null,
+                  typeof(DrivingRangeWorld.DrivingRangeBoundsPatches),
+                  nameof(DrivingRangeWorld.DrivingRangeBoundsPatches.ObCheckPrefix));
+            Patch(harmony, typeof(OutOfBoundsManager), nameof(OutOfBoundsManager.IsPointInsidePlayArea), null, null,
+                  typeof(DrivingRangeWorld.DrivingRangeBoundsPatches),
+                  nameof(DrivingRangeWorld.DrivingRangeBoundsPatches.InsidePlayAreaPrefix));
             Log.LogInfo($"Harmony patches applied: {harmony.GetPatchedMethods().Count()}");
 
             _powerListener = (UnityAction<Vector2>)OnPowerInputChanged;
@@ -750,6 +829,12 @@ namespace TechDiscInput
             Log.LogInfo("MEASUREMENT: " + ThrowScript.StartupText());
             Log.LogInfo("TEE: " + HoleHarness.StartupText());
             Log.LogInfo("DISC: " + DiscHarness.StartupText());
+            // The course of one flat field, said at startup: whether a card was added to the game's
+            // menus, and whether the holes of this session are fields rather than the courses they
+            // belong to, is the difference between two runs of the same engine.
+            Log.LogInfo("COURSE: " + DrivingRange.StartupText(DrivingRangeWorld.OfferCourse,
+                                                            DrivingRangeWorld.ForceOnHole,
+                                                            DrivingRangeWorld.WantedBase));
             Log.LogInfo("TELEMETRY: " + (FlightRecorder.RecordOn != null && FlightRecorder.RecordOn.Value
                 ? $"recording each throw to {FlightRecorder.Path_()}" +
                   $" (tag '{(FlightRecorder.SessionTag == null ? "" : FlightRecorder.SessionTag.Value)}')"
@@ -1640,6 +1725,10 @@ namespace TechDiscInput
                 // the tee after a throw, and the watchdog for a throw the game is waiting on.
                 // Off by default, and it does nothing at all unless its two keys say otherwise.
                 HoleHarness.Tick();
+                // The driving range: the card in the game's lists, and the flat field on the hole
+                // being played. It waits here for the game's own layouts to arrive, and for a hole
+                // that has finished loading before it puts a field under the tee.
+                DrivingRangeWorld.Tick(Time.unscaledTime);
                 // The stance the armed throw wants. This is where a switch that had to wait for
                 // the player to be ready to throw happens, before any swing of this frame - the
                 // person's own or the one a Tech Disc throw asked for.

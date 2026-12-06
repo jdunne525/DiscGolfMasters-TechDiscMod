@@ -1641,9 +1641,10 @@ stage a variant, run `tools\drive-to-hole.sh`, photograph between the `launch:` 
    (a putt swing takes only a putt's numbers today — see the putting section above),
    calibration file.
 4. Re-dump proxies and re-check the patched signatures after every game update
-   (`tools\gen-proxies.ps1`, then the startup log's patched count must stay 7 - six of
-   them are listed below, and the seventh is the side step's prefix on
-   `Dgm.PlayerInput.UpdatePlayerPositionOnTeepad`), then
+   (`tools\gen-proxies.ps1`, then the startup log's patched count must stay what it is on
+   the last build that loaded — 24 as this was written, of which six are the Driving
+   Range's ground and out-of-bounds prefixes listed in `plans/driving-range-course.md` —
+   and a count below that means a patched method's signature moved), then
    `tools\mod.cmd install` again if the game folder's two files went with the update.
 
 **Handing the machine over**: `tools\mod.cmd status` must read `MOD ON` unless the person asked for
@@ -1656,3 +1657,31 @@ the `drive-game-from-screenshots` skill, and only this game's menu route and hot
 belong in the repo (`tools\drive-to-hole.sh`). The menu driver is a debug feature —
 `Debug.EnableUIDriver` stays false unless a harness run turns it on, and nothing in
 the shipping path presses the game's own UI.
+
+## The Driving Range: a course of one flat field, no wind
+
+`plans/driving-range-course.md` is the whole of it. Facts a next session should not re-derive:
+
+* A `CourseLayout` made with `ScriptableObject.CreateInstance` at runtime, added to
+  `CourseLayout.layout_dict` / `layout_list` / `LayoutOrder` (`CourseID` 90, which no shipped
+  layout holds), `CourseCondition.condition_list` / `condition_dict`,
+  `CourseManager.courseLayouts` and `SoloConfiguration.courses` — measured in the shipped build:
+  the startup log says `card added as Driving Range (CourseID 90), borrowing canon_bronze's scene
+  Canon_Park and its hole` and `the solo course list now holds Driving Range`.
+* `SoloConfiguration` is reached through `ServiceResourceManager.Instance.SoloConfiguration`, not
+  through a scene-local instance.
+* The wind that flies the disc is the condition `WeatherManager.SetCourseConditions(...)` was
+  handed at round start (`StarterObject.cs:104`), not `CourseManager.courseConditionToPlay` and not
+  `RoundProperties.conditions`; writing the calm into the weather manager, with the round's own
+  seed, is what stills the air. The shipped step keeps a 0.001 m/s floor on a still hole.
+* `TerrainData.treeInstances`, `treePrototypes` and `detailPrototypes` are read-only in this
+  build's proxies, and `Terrain.drawTreesAndFoliage` has no getter; vegetation is switched off
+  rather than rewritten.
+* `LayerMask.GetMask` takes an `Il2CppStringArray`, and `List<T>` from the proxies wants
+  `get_Item(i)` rather than an indexer.
+* Not yet observed in a loaded hole: the field build. The menu walk stopped at the EA build's
+  modal `GAME MODIFICATION DETECTED` dialog — its OK button is in the driver's dump but logs
+  `is not clickable right now`, and Enter only dismisses it when the window is foreground, which
+  this machine was not (foreground read `Idle`). `_sandbox\run-range.sh <cfg> <prefix> row`
+  walks it on an unlocked desktop; the line to look for is
+  `driving range: field built in scene Canon_Park at y … over 2000 m …`.

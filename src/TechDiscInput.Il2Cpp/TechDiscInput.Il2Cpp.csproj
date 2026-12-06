@@ -173,6 +173,19 @@
       <HintPath>$(ProxyDir)\UnityEngine.PhysicsModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- The ground a course stands on. DrivingRangeWorld.cs is the course of one flat field: it
+         reads the terrain the borrowed scene brings, takes its collider out as ground, and
+         answers the game's three height reads with the plane it put in the terrain's place. -->
+    <Reference Include="UnityEngine.TerrainModule">
+      <HintPath>$(ProxyDir)\UnityEngine.TerrainModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- The terrain's own collider, UnityEngine.TerrainCollider, which is what the field's plane
+         replaces as the ground a disc hits. -->
+    <Reference Include="UnityEngine.TerrainPhysicsModule">
+      <HintPath>$(ProxyDir)\UnityEngine.TerrainPhysicsModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <!-- UGUI: Button.onClick is how the UI driver presses the game's menus, and the
          status HUD is a Canvas with Text and RawImage built from code -->
     <Reference Include="UnityEngine.UI">

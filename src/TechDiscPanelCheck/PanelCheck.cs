@@ -113,6 +113,7 @@ namespace TechDiscPanelCheck
             TheOverrideAndTheMeasurementRun();
             AContactEndsABorrowedEngine();
             TheDiscNumbersAskedForAreTheFlyingDiscs();
+            TheDrivingRangeCourse();
 
             // --print: the block a complete throw produces, for reading against a
             // screenshot of the panel without running the game.
@@ -1902,6 +1903,165 @@ namespace TechDiscPanelCheck
 
         private static bool HasNumber(Dictionary<string, object> o, string key, double want) =>
             MiniJson.TryDouble(o, key, out var v) && Near(v, want, 1e-6);
+
+        // ---- the driving range: one huge flat field, no wind ---------------------------
+        //
+        // The course the engines are tested on. What is checked here is the course as a fact: one
+        // height, one surface, one calm, nothing in the way, and no boundary - the things that make
+        // a flight at the range comparable with a flight the tune was fitted against.
+
+        private static void TheDrivingRangeCourse()
+        {
+            Check("the course is the Driving Range, under one id",
+                  DrivingRange.DisplayName == "Driving Range" &&
+                  DrivingRange.LayoutId == "driving_range" &&
+                  DrivingRange.LayoutDisplayName == "Driving Range" &&
+                  DrivingRange.SoloCourseId == "driving_range");
+            Check("and it carries a CourseID no shipped layout holds, so it cannot shadow a real course",
+                  DrivingRange.CourseIdValue == 90);
+
+            // The field.
+            Check("the field is huge: 2 km across, past any drive the game can throw",
+                  DrivingRange.FieldSpanM == 2000f);
+            Check("a Plane primitive is 10 m at scale 1, so the field's scale is the span over 10",
+                  DrivingRange.PlanePrimitiveM == 10f &&
+                  Near(DrivingRange.PlaneScaleFor(2000f), 200f, 1e-4) &&
+                  Near(DrivingRange.PlaneScaleFor(10f), 1f, 1e-4));
+            Check("a field with no span is no plane, and a negative span is none too",
+                  DrivingRange.PlaneScaleFor(0f) == 0f && DrivingRange.PlaneScaleFor(-5f) == 0f);
+            Check("the field is put on the layer the game's own ground checks ask for",
+                  DrivingRange.GroundLayerName == "Terrain");
+            Check("and it is painted, not a white sheet, so a field reads as a field",
+                  DrivingRange.FieldR > 0f && DrivingRange.FieldG > 0f && DrivingRange.FieldB > 0f);
+
+            // Perfectly flat: one height, chosen from what is measurable, never a NaN.
+            Check("the ground under the tee is the field's height, so the pad the disc leaves sits on it",
+                  DrivingRange.PickFieldHeight(3.5f, 9f, 0f) == 3.5f);
+            Check("with nothing under the tee, the ground under the basket is next",
+                  DrivingRange.PickFieldHeight(float.NaN, 9f, 0f) == 9f);
+            Check("and with neither, the terrain's own pivot, which is a height the game can stand on",
+                  DrivingRange.PickFieldHeight(float.NaN, float.NaN, 2f) == 2f);
+            Check("an unusable height is refused: NaN and infinity are not heights",
+                  !DrivingRange.IsUsableHeight(float.NaN) && !DrivingRange.IsUsableHeight(float.NegativeInfinity) &&
+                  DrivingRange.IsUsableHeight(0f) && DrivingRange.IsUsableHeight(-12f));
+            Check("when nothing is usable the field is at 0, not at NaN - a plane at NaN is no ground",
+                  DrivingRange.PickFieldHeight(float.NaN, float.NaN, float.NaN) == 0f);
+            Check("the heightmap's own units: 5 m above the pivot on a 10 m terrain is 0.5",
+                  Near(DrivingRange.NormalizedHeightFor(5f, 0f, 10f), 0.5f, 1e-5));
+            Check("a height below the terrain reads 0 and above it reads 1, which is what a heightmap holds",
+                  DrivingRange.NormalizedHeightFor(-3f, 0f, 10f) == 0f &&
+                  DrivingRange.NormalizedHeightFor(30f, 0f, 10f) == 1f);
+            Check("a terrain of no height answers 0 rather than dividing by zero",
+                  DrivingRange.NormalizedHeightFor(5f, 0f, 0f) == 0f &&
+                  DrivingRange.NormalizedHeightFor(5f, 0f, -1f) == 0f);
+
+            // No wind, by the course itself rather than by a patch.
+            Check("the course's own weather is Calm at 0 m/s",
+                  DrivingRange.ConditionName == "Calm" && DrivingRange.ConditionWindSpeed == 0f &&
+                  DrivingRange.ConditionId == "driving_range_calm");
+            Check("a condition of 0 m/s is calm whatever its id, and a windy one is not",
+                  DrivingRange.IsCalmCondition("something_else", 0f) &&
+                  !DrivingRange.IsCalmCondition("something_else", 3.2f));
+            Check("the range's own condition id is calm even if a number were written on it",
+                  DrivingRange.IsCalmCondition("driving_range_calm", 4f));
+            Check("the calm sentence names the hole as the calm thing, and leaves NoWind and WindOverride alone",
+                  Has(DrivingRange.WindSentence(), "the hole is calm") &&
+                  Has(DrivingRange.WindSentence(), "Debug.NoWind") &&
+                  Has(DrivingRange.WindSentence(), "Debug.WindOverride") &&
+                  Has(DrivingRange.WindSentence(), "0.0 m/s"));
+
+            // Nothing in the way, and the target still there.
+            Check("vegetation, obstacles and water are the layers cleared",
+                  HasLayer("TerrainTrees") && HasLayer("Obstacles") && HasLayer("Water") && HasLayer("Foliage"));
+            Check("the ground is not cleared: that layer is the field itself",
+                  !HasLayer("Terrain"));
+            Check("the basket and chains are not cleared either, so the hole can still be finished",
+                  !HasLayer("Basket") && !HasLayer("Chains"));
+            Check("the cleared sentence says what stays, in the same words the log uses",
+                  Has(DrivingRange.ClearedSentence(), "the basket and chains stay") &&
+                  Has(DrivingRange.ClearedSentence(), "nothing on the field"));
+
+            // Which layout lends the scene, and which scenes this build can load at all.
+            Check("three course scenes ship with this build, Canon Park first",
+                  DrivingRange.BuiltInCourseScenes.Length == 3 &&
+                  DrivingRange.BuiltInCourseScenes[0] == "Canon_Park" &&
+                  DrivingRange.SceneIsBuiltIn("Nothern Pine"));
+            Check("a scene that is not one of them cannot be played offline",
+                  !DrivingRange.SceneIsBuiltIn("Minoka_Springs") && !DrivingRange.SceneIsBuiltIn(""));
+            var ids = new[] { "minoka_bronze", "canon_bronze", "maple_hill" };
+            var names = new[] { "Minoka Springs", "Canon Park", "Maple Hill" };
+            var scenes = new[] { "Minoka_Springs", "Canon_Park", "MapleHill_Unified" };
+            Check("with no key asking for one, the base is a layout whose scene this build can load",
+                  DrivingRange.ChooseBase(ids, names, scenes, "") == 1);
+            Check("and a key naming a layout loosely picks that layout, not the preferred one",
+                  DrivingRange.ChooseBase(ids, names, scenes, "maple") == 2 &&
+                  DrivingRange.ChooseBase(ids, names, scenes, "Minoka Springs") == 0);
+            Check("a base layout named after its asset file still names the layout",
+                  DrivingRange.BaseMatches("Canon_Bronze_CourseLayout.asset", "canon_bronze") &&
+                  DrivingRange.BaseMatches("Canon_Bronze_CourseLayout", "Canon Park") == false &&
+                  DrivingRange.BaseMatches("Canon_Bronze_CourseLayout", "canon_bronze"));
+            Check("a base layout named as the scene it loads names the layout too",
+                  DrivingRange.ChooseBase(ids, names, scenes, "Canon_Park") == 1);
+            Check("a name of one or two letters is refused, because it is inside every layout",
+                  !DrivingRange.BaseMatches("c", "canon_bronze") && !DrivingRange.BaseMatches("ca", "canon_bronze") &&
+                  DrivingRange.BaseMatches("can", "canon_bronze"));
+            Check("a key that names nothing is refused rather than settling on a course nobody chose",
+                  DrivingRange.ChooseBase(ids, names, scenes, "nowhere") == -1);
+            Check("nothing loaded is no base at all, which is what makes the offer wait",
+                  DrivingRange.ChooseBase(new string[0], new string[0], new string[0], "") == -1);
+            Check("a build whose scenes are none of these still gets a base, and says which",
+                  DrivingRange.ChooseBase(new[] { "x" }, new[] { "X" }, new[] { "Elsewhere" }, "") == 0);
+
+            Check("the range layout is recognised by its id, loosely",
+                  DrivingRange.IsRangeLayout("driving_range", "Whatever") &&
+                  DrivingRange.IsRangeLayout("Driving Range", ""));
+            Check("and a course that is not the range is not read as it",
+                  !DrivingRange.IsRangeLayout("canon_bronze", "Canon Park") &&
+                  !DrivingRange.IsRangeLayout(null, null));
+
+            // What the log and the panel say, because a session's holes being flat fields is the
+            // wrong conclusion if the key that made them that way went unsaid.
+            Check("off says plainly that nothing is offered and no hole is changed",
+                  Has(DrivingRange.StartupText(false, false, ""), "DRIVING RANGE OFF") &&
+                  Has(DrivingRange.StartupText(false, false, ""), "no course card is added"));
+            Check("offered says it is a course card and not a switch on other holes",
+                  Has(DrivingRange.StartupText(true, false, ""), "DRIVING RANGE OFFERED") &&
+                  Has(DrivingRange.StartupText(true, false, ""), "not a switch on your"));
+            Check("and the harness switch says the loaded hole is the field, whatever course it is",
+                  Has(DrivingRange.StartupText(false, true, ""), "DRIVING RANGE ON THIS HOLE") &&
+                  Has(DrivingRange.StartupText(false, true, ""), "Debug.DrivingRangeOnHole"));
+            Check("the startup sentence carries the flat field and the calm together",
+                  Has(DrivingRange.StartupText(true, false, ""), "2000 m across") &&
+                  Has(DrivingRange.StartupText(true, false, ""), "Calm 0.0 m/s"));
+            Check("a base layout named in the config is said as the reason the scene is that one",
+                  Has(DrivingRange.StartupText(true, false, "Maple"), "TechDisc.DrivingRangeBaseLayout") &&
+                  Has(DrivingRange.StartupText(true, false, "Maple"), "Maple"));
+            Check("the panel's sentence says which of the two switches is on",
+                  Has(DrivingRange.PanelSentence(true, false, ""), "card is added") &&
+                  Has(DrivingRange.PanelSentence(false, true, ""), "Debug.DrivingRangeOnHole is on") &&
+                  Has(DrivingRange.PanelSentence(false, false, ""), "No Driving Range card is added"));
+            Check("and the panel names the base layout the file holds",
+                  Has(DrivingRange.PanelSentence(true, false, "canon"), "TechDisc.DrivingRangeBaseLayout: canon"));
+            Check("the stages read as what a session reached",
+                  DrivingRange.StageText(DrivingRange.Stage.Off, "") ==
+                      "no driving range: nothing offered and no hole made into a field" &&
+                  Has(DrivingRange.StageText(DrivingRange.Stage.Offered, ""), "no range hole loaded yet") &&
+                  Has(DrivingRange.StageText(DrivingRange.Stage.Played, "Canon_Park"), "scene Canon_Park") &&
+                  Has(DrivingRange.StageText(DrivingRange.Stage.ForcedOnHole, ""), "the loaded hole is the driving range"));
+            Check("the terrain sentence names all three reads the field answers",
+                  Has(DrivingRange.TerrainSentence(), "Terrain.SampleHeight") &&
+                  Has(DrivingRange.TerrainSentence(), "TerrainData.GetInterpolatedHeight") &&
+                  Has(DrivingRange.TerrainSentence(), "SurfaceMapper.GetMainTexture"));
+            Check("the course's own description says flat field and no wind",
+                  Has(DrivingRange.Description, "flat field") && Has(DrivingRange.Description, "no wind"));
+        }
+
+        private static bool HasLayer(string name)
+        {
+            foreach (var l in DrivingRange.LayersCleared)
+                if (l == name) return true;
+            return false;
+        }
 
         // ---- harness --------------------------------------------------------------------
 

@@ -75,10 +75,15 @@ namespace TechDiscInput
             TechDiscTokenStore.ResolvePath(LogPath == null ? "" : (LogPath.Value ?? ""), "flight-telemetry.csv");
 
         /// The columns, in the order a row is written. All lengths metres, all angles degrees,
-        /// all lateral numbers positive to the right of the aim line.
+        /// all lateral numbers positive to the right of the aim line. `range` is 1 on a row thrown
+        /// on the Driving Range - one flat field at `range_field_y`, no wind of the hole's own and
+        /// nothing standing in the way - which is what lets a tuning fitted on those rows be told
+        /// apart from a tuning fitted on fairways, and a row from a hole that merely happens to be
+        /// flat from one that is flat because a course said so.
         internal static readonly string[] Columns =
         {
-            "tag", "seq", "row_id", "mode", "source", "flight", "course", "hole", "pin", "putt", "forehand", "lefty",
+            "tag", "seq", "row_id", "mode", "source", "flight", "course", "range", "range_field_y",
+            "hole", "pin", "putt", "forehand", "lefty",
             "disc", "mold_type", "mold_speed", "mold_glide", "mold_turn", "mold_fade", "mold_mass_kg", "mold_dia_m",
             "rb_mass_kg",
             "mph", "rpm", "hyzer_deg", "nose_deg", "oat_torque", "elev_deg", "aim_azimuth_deg", "aim_offset_deg",
@@ -326,6 +331,12 @@ namespace TechDiscInput
             Add(sb, LaunchState.Source);
             Add(sb, _flightNote);
             Add(sb, _course);
+            // Whether this throw was made on the driving range, and at what height its ground is.
+            // `course` already names the course, but `Debug.DrivingRangeOnHole` puts the field onto
+            // a hole of another course, so the course name alone cannot say a flight was thrown
+            // over one height - and a tuning read against another run's rows needs to know that.
+            Add(sb, DrivingRangeWorld.Active ? 1 : 0);
+            Add(sb, DrivingRangeWorld.Active ? DrivingRangeWorld.FieldY : double.NaN);
             Add(sb, _hole);
             Add(sb, _pin);
             Add(sb, t.isPutt);
@@ -446,6 +457,9 @@ namespace TechDiscInput
                 $"wind: {(WindHarness.Calm ? (WindHarness.ForcedOffOnly ? "off, forcibly (calm)" : "off (calm)") : WindHarness.AnswerText.Length > 0 ? "named: " + WindHarness.AnswerText : "the hole's own")}, " +
                 $"{WindHarness.Asked} samples taken by the flight, {WindHarness.Answered} answered calm, " +
                 $"{WindHarness.Overridden} answered with the named wind; " +
+                (DrivingRangeWorld.Active
+                    ? $"ground: the driving range's flat field at y {DrivingRangeWorld.FieldY:0.00}, no hole terrain under it; "
+                    : "ground: this hole's own terrain; ") +
                 $"flags: hit[{(layers.Length == 0 ? "none" : layers)}] foliage={_foliageHits} chains={hitChains} " +
                 $"penalized={t.wasPenalized} hard drops={_hardStops}; " +
                 (clean ? "CLEAN" : "DISCARDED: " + reason) +

@@ -333,6 +333,39 @@ aerodynamics alone and says so in the log.
 whole of it - the ten numbers, what each does, what the fit was fitted on and what it still gets
 wrong.
 
+### The Driving Range: one huge flat field, no wind
+
+A course that is nothing but a field: **2000 m of ground at one height, nothing standing on it,
+no air moving in it**. It exists because every engine comparison in this repo is read against a
+flight with nothing in it but the disc and the air — on a real hole the fairway tilts, the wind
+gusts and swings, and a drive that clips a tree is thrown away as a hit rather than measured. Off
+by default, and nothing about it moves until a key says otherwise.
+
+The panel's **Offer the Driving Range course** box (`TechDisc.DrivingRangeCourse`) adds the card
+to the game's course lists — the offline mode's list included — and touches nothing else: play
+that card and the hole is the field, play any other course and the game is as installed. The
+panel's **Harness: make the loaded hole that field** box (`Debug.DrivingRangeOnHole`) is the
+measurement run's version of the same field, put onto whichever hole is loaded, because the solo
+front end is the game's own and a mod can ask it for a card but not insist; it flattens somebody's
+hole, so `tools\mod.cmd play-normal` writes it off. `TechDisc.DrivingRangeBaseLayout` names which layout lends the range
+its scene and its hole — this build ships three course scenes and no new scene can be added to a
+shipped IL2CPP build, so the field is always put over a hole the game can load; empty prefers
+`Canon_Park`, and a name matching nothing is said in the log with the card not added.
+
+What the field does to the game, and why each piece is there, is
+[plans/driving-range-course.md](plans/driving-range-course.md). The short version: the course's
+terrain is off as ground and as paint and a plane takes its place, the game's **three** reads of
+the ground (`Terrain.SampleHeight`, `TerrainData.GetInterpolatedHeight`,
+`SurfaceMapper.GetMainTexture` and its layer mix) all answer that one plane, so a landing does not
+depend on which read happened to fire; terrain trees, ground detail and every object on a
+vegetation, obstacle or water layer are off, while the basket and chains stay so the hole can still
+be finished; nothing is out of bounds; and the calm is the **course's own weather** — a
+`CourseCondition` at `Calm 0.0 m/s`, put into the weather manager the aerodynamics sample every
+step — so `Debug.NoWind` and `Debug.WindOverride` stay the switches they are and a tune test that
+wants a headwind at a flat field still names one and gets it. Recorded flights say which ground
+they were thrown over: the telemetry CSV gained `range` and `range_field_y`, and the flight line
+says `ground: the driving range's flat field at y …`.
+
 ## Take it out
 
 **Add and remove programs** → "Tech Disc mod for Disc Golf Masters" → Uninstall. It removes
@@ -367,6 +400,7 @@ the game folder clean.
 | the disc flies nothing like your Tech Disc throw, and the panel's line says the tuned base game engine is selected | that engine is the game's own physics with fitted numbers, not the server's flight: it is closer, not identical, and it knows drive-shaped throws. Choose the `Base game engine` radio for the game as installed |
 | the disc flies as though the hole has no breeze | the panel's **"Force the wind off"** box is ticked (`TechDisc.ForceDisableWind`): the game's wind samples answer calm for whichever engine is selected, and the option that asks for a wind is left without one. `Debug.NoWind` is the harness's own version of the same calm |
 | a throw carries further than the last session's, with nothing else changed | the selected engine is the simple tune - the game's own flight with the release speed times 1.1. The release line says `simple tune: mph ... -> ... (x1.1)`, and `Base game engine` flies the speed the game gave |
+| the ground under you is a flat green plane, and the log says `driving range: field built in scene …` | the Driving Range is what is loaded - `TechDisc.DrivingRangeCourse` playing its card, or `Debug.DrivingRangeOnHole` putting the field on whichever hole is loaded. That plane is the ground the tunes are measured on; leave the hole and its own terrain comes back |
 
 **Open log file** in the panel's "Where it is" group opens the mod's own log, which says what
 loaded, what it patched and what each throw did.
@@ -411,6 +445,7 @@ number only ever goes up. A build made with edits that are not committed says so
 | [plans/techdisc-api-v2.md](plans/techdisc-api-v2.md) | the TechDisc V2 API as published: the release numbers, the server-time rules that say a throw is new, rate limits, where the play token is kept |
 | [plans/techdisc-input-feasibility.md](plans/techdisc-input-feasibility.md) | everything about modding this game, and the proof a mod can reach the throw code |
 | [plans/game-physics-vs-techdisc.md](plans/game-physics-vs-techdisc.md) | the game's flight physics read out of the decompiled game: why a disc can fly shorter in game than the TechDisc simulation says, what the two sides do not share, and what it would take to have the game fly a simulated path |
+| [plans/driving-range-course.md](plans/driving-range-course.md) | the Driving Range: the course of one huge flat field with no wind that the tunes are measured on, how a course is added to a shipped IL2CPP build at runtime, which scene it borrows, the three ground reads it answers, what is cleared off the field, and what a run has to check in the game |
 | [analysis/flight-comparison/README.md](analysis/flight-comparison/README.md) | the same releases flown on both engines and measured: the throw matrix, the wind off, 80-plus telemetry columns per throw, and `flight-comparison-report.md` saying how far the two engines disagree and how far a repeat throw repeats |
 | [analysis/tuned-physics/README.md](analysis/tuned-physics/README.md) | the tuned flight engine's other half: the ten numbers it puts on the game's aerodynamics, how they were fitted against the saved Tech Disc flights with the wind off, what that leaves wrong, and how to re-fit |
 | [analysis/tuned-physics/acceptance.md](analysis/tuned-physics/acceptance.md) | the same option measured in the shipped game: eighteen throws, three discs, wind off, the game's first touch against the server's flight read at that throw's own touch height, and the metres per row |

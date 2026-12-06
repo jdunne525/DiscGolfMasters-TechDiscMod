@@ -68,6 +68,12 @@
          including the putt, the in-game swing, the measurement run and the override box - is
          checked here rather than by throwing a disc. -->
     <Compile Include="..\TechDiscInput.Il2Cpp\FlightRule.cs" />
+    <!-- DrivingRange.cs is the driving range course - one huge flat field, no wind - stated as
+         numbers and words with no Unity in it, the same way FlightRule states the engine rule. The
+         field's one height, its one surface, its calm and the layers cleared off it are checked
+         here rather than by loading a scene; DrivingRangeWorld.cs, which touches a scene, is not
+         compiled here for the same reason ThrowStyle.cs is not. -->
+    <Compile Include="..\TechDiscInput.Il2Cpp\DrivingRange.cs" />
   </ItemGroup>
 
 </Project>

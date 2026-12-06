@@ -155,6 +155,20 @@ namespace TechDiscModGui
         /// default; said in the report because a flight read against another run's is the wrong
         /// conclusion if a named wind was armed and nobody said it.
         public string WindOverride = "";
+        /// TechDisc.DrivingRangeCourse: the Driving Range course - one huge flat field, no wind -
+        /// added to the game's course lists. Off by default, because a card in a person's menu is a
+        /// change to the game they did not ask for, and playing that card is the only thing the key
+        /// does: no other hole is touched.
+        public bool DrivingRangeCourse;
+        /// Debug.DrivingRangeOnHole: the harness's version of the same field, put onto whatever hole
+        /// is loaded. Off by default, because it flattens a hole of another course, which is a
+        /// measurement run's decision and not normal play.
+        public bool DrivingRangeOnHole;
+        /// TechDisc.DrivingRangeBaseLayout: which layout lends the range its scene and its hole.
+        /// Empty, the default, is the plugin's own preference - the first loaded layout whose scene
+        /// this build can load, Canon Park first. A name that matches nothing is why a card is not
+        /// added, and the log says it.
+        public string DrivingRangeBaseLayout = "";
 
         public DateTime PluginBuiltUtc;
         public DateTime LogLastWriteUtc;
@@ -289,6 +303,14 @@ namespace TechDiscModGui
             // Off unless the config says it, like the other flight keys: a config that never
             // mentions it must not take the hole's wind out of a flight.
             s.ForceDisableWind = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "ForceDisableWind"));
+            // Off unless the config says it, like the other flight keys: a config that never
+            // mentions the driving range must not add a course card to anybody's menu, and must not
+            // flatten the hole a person is playing.
+            s.DrivingRangeCourse = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "DrivingRangeCourse"));
+            s.DrivingRangeOnHole = cfgText != null && IsTrue(IniFile.Read(cfgText, "Debug", "DrivingRangeOnHole"));
+            s.DrivingRangeBaseLayout = cfgText == null
+                                       ? ""
+                                       : (IniFile.Read(cfgText, "TechDisc", "DrivingRangeBaseLayout") ?? "").Trim();
             // The one key whose plugin default is false: no config file at all means no driven disc,
             // not a simulated path on every throw.
             s.SimulatedFlight = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "SimulatedFlight"));
@@ -443,6 +465,7 @@ namespace TechDiscModGui
             Line("auto-release", s_AutoThrow());
             Line("status panel", ShowStatusHud ? "shown in game" : "hidden (Debug.ShowStatusHud = false)");
             Line("disc flight", s_DiscFlight());
+            Line("course", s_Course());
             Line("config", s0(ConfigPath, "(none)") + (ConfigPresent ? "" : "  (none yet)"));
             Line("log", s0(LogPath, "(none)") + (LogPresent ? $"  ({LogBytes} bytes, {Local(LogLastWriteUtc)})" : "  (none yet)"));
             Line("api base", s0(BaseUrl));
@@ -452,6 +475,12 @@ namespace TechDiscModGui
             Line("env key", $"{TechDiscTokenStore.EnvVar} set: {EnvTokenSet}  (an env key wins over the file)");
             return t.ToString();
         }
+
+        /// Which course the next launch offers and plays, in the plugin's own words. It is
+        /// DrivingRange.PanelSentence - the same code the plugin logs at startup - so the panel
+        /// cannot offer a course the game does not build.
+        private string s_Course() =>
+            DrivingRange.PanelSentence(DrivingRangeCourse, DrivingRangeOnHole, DrivingRangeBaseLayout ?? "");
 
         /// Which engine the next launch flies a disc on, in the plugin's own words. The selection is
         /// one key, TechDisc.FlightEngine; a file that holds none of it and holds one of the three

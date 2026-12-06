@@ -56,6 +56,8 @@ namespace TechDiscModGui
                 FlightOptionState();
                 EngineRuleState();
                 EngineOptionLabels();
+                DrivingRangeState();
+                DrivingRangeLabels();
                 BannerWithoutGame();
                 BannerWithLeftoverLoader();
                 SmallWindowWidths();
@@ -802,6 +804,68 @@ namespace TechDiscModGui
                   harness.FlightRuleText().Contains("measuring flights (Debug.WindOverride)"));
             Check("and an ordinary session names no measurement run",
                   path.FlightDebugModeName() == "" && !path.FlightRuleText().Contains("measuring flights"));
+        }
+
+        /// <summary>
+        /// The driving range as the panel reads it: two switches in two sections of the file and a
+        /// layout name in a third place, all off and empty by default. The report's course line is
+        /// DrivingRange.PanelSentence - the plugin's own words, the same it logs at startup - so
+        /// what these check is that a config with nothing in it says no card and no flattened hole,
+        /// and that each switch says the thing only it does.
+        /// </summary>
+        private static void DrivingRangeState()
+        {
+            var described = "[TechDisc]\n# Setting type: Boolean\n# Default value: false\nDrivingRangeCourse = false\n";
+            Check("the card switch reads its own key", IniFile.Read(described, "TechDisc", "DrivingRangeCourse") == "false");
+            Check("writing it on reads back on, and the description line above it is left alone",
+                  IniFile.Read(IniFile.Set(described, "TechDisc", "DrivingRangeCourse", "true"),
+                               "TechDisc", "DrivingRangeCourse") == "true" &&
+                  IniFile.Read(described, "TechDisc", "DrivingRangeCourse") == "false");
+            // The two switches are in different sections, which is the point of reading them by
+            // section: a harness key read from the play section would read a play switch instead.
+            var harness = "[Debug]\n# Setting type: Boolean\n# Default value: false\nDrivingRangeOnHole = true\n";
+            Check("the harness switch reads from Debug, not from TechDisc",
+                  IniFile.Read(harness, "Debug", "DrivingRangeOnHole") == "true" &&
+                  IniFile.Read(harness, "TechDisc", "DrivingRangeOnHole") == null);
+            Check("a base layout name is text, and an empty one is empty rather than a word",
+                  IniFile.Read("[TechDisc]\nDrivingRangeBaseLayout = Canon\n", "TechDisc", "DrivingRangeBaseLayout") == "Canon" &&
+                  IniFile.Read("[TechDisc]\nDrivingRangeBaseLayout = \n", "TechDisc", "DrivingRangeBaseLayout") == "");
+
+            // Off is what a config that never mentions the course says, and it says no card.
+            var none = new ModState();
+            Check("a state with nothing in it offers no card and flattens no hole",
+                  !none.DrivingRangeCourse && !none.DrivingRangeOnHole && none.DrivingRangeBaseLayout == "" &&
+                  none.Report().Contains("No Driving Range card is added") &&
+                  none.Report().Contains("Debug.DrivingRangeOnHole is off"));
+            Check("and it names the plugin's own preference for the scene it borrows",
+                  none.Report().Contains("Canon_Park"));
+            Check("the card switch says a card is added, and says it is a course and not a switch",
+                  new ModState { DrivingRangeCourse = true }.Report().Contains("card is added") &&
+                  new ModState { DrivingRangeCourse = true }.Report().Contains(DrivingRange.ConditionName));
+            Check("the harness switch says the loaded hole is made into the field",
+                  new ModState { DrivingRangeOnHole = true }.Report().Contains("Debug.DrivingRangeOnHole is on") &&
+                  new ModState { DrivingRangeOnHole = true }.Report().Contains("whatever course it belongs to"));
+            Check("a base layout in the file is named as the scene the range borrows",
+                  new ModState { DrivingRangeCourse = true, DrivingRangeBaseLayout = "canon" }
+                      .Report().Contains("TechDisc.DrivingRangeBaseLayout: canon"));
+            Check("the calm is reported as the course's weather, at 0 m/s",
+                  new ModState { DrivingRangeCourse = true }.Report().Contains("Calm 0.0 m/s"));
+        }
+
+        /// <summary>The two checkboxes' own text, each naming the key its click writes - the same
+        /// rule the engine labels are held to, so a box cannot say one key and write another.</summary>
+        private static void DrivingRangeLabels()
+        {
+            var card = MainForm.RangeCourseLabel();
+            var onHole = MainForm.RangeOnHoleLabel();
+            Check("the card box names TechDisc.DrivingRangeCourse",
+                  card.Contains("TechDisc.DrivingRangeCourse") && card.Contains("Driving Range"));
+            Check("and it says what the course is: the flat field and the calm",
+                  card.Contains("flat field") && card.Contains("no wind") && card.Contains("2000 m"));
+            Check("the harness box names Debug.DrivingRangeOnHole, in the section it is written to",
+                  onHole.Contains("Debug.DrivingRangeOnHole") && !onHole.Contains("TechDisc.DrivingRangeOnHole"));
+            Check("and the two boxes say two different things",
+                  card != onHole && !card.Contains("loaded hole"));
         }
 
         private static void BannerWithoutGame()

@@ -50,6 +50,10 @@
          it. The panel notes and the status line are built from it rather than from prose written
          here, so the panel cannot describe an engine the game is not about to fly. -->
     <Compile Include="..\TechDiscInput.Il2Cpp\FlightRule.cs" />
+    <!-- DrivingRange.cs is the driving range course - one huge flat field, no wind - as numbers
+         and words with no Unity in it, so the panel's report line and its checkbox say the course
+         the plugin builds, in the plugin's own words. -->
+    <Compile Include="..\TechDiscInput.Il2Cpp\DrivingRange.cs" />
     <Compile Include="..\TechDiscReader\TechDiscClient.cs" />
   </ItemGroup>
 

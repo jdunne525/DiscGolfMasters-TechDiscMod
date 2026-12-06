@@ -92,6 +92,12 @@ namespace TechDiscModGui
         // is a sentence about a file that no longer holds that shape.
         private bool _engineKeyWritten;
         private TextBox _windBox;
+        // The driving range: a course that is one huge flat field with no wind. Two switches,
+        // because they do two different things - one puts a card in the game's menu, the other
+        // flattens the hole this session loaded - and one box, because which layout lends the range
+        // its scene is a name rather than a yes or no.
+        private CheckBox _chkRange, _chkRangeOnHole;
+        private TextBox _rangeBaseBox;
 
         public MainForm()
         {
@@ -586,6 +592,23 @@ namespace TechDiscModGui
                 Margin = new Padding(0, 4, 20, 4),
             };
             _chkAlwaysEngine.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "AlwaysUseSelectedEngine", _chkAlwaysEngine.Checked); };
+            // The driving range, in the plugin's own words: the sentence the report line prints is
+            // DrivingRange.PanelSentence, which the plugin also logs at startup, so the panel cannot
+            // offer a course the game does not build.
+            _chkRange = new CheckBox
+            {
+                AutoSize = true,
+                Text = RangeCourseLabel(),
+                Margin = new Padding(0, 4, 20, 4),
+            };
+            _chkRange.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "DrivingRangeCourse", _chkRange.Checked); };
+            _chkRangeOnHole = new CheckBox
+            {
+                AutoSize = true,
+                Text = RangeOnHoleLabel(),
+                Margin = new Padding(0, 4, 20, 4),
+            };
+            _chkRangeOnHole.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("Debug", "DrivingRangeOnHole", _chkRangeOnHole.Checked); };
             _windBox = new TextBox
             {
                 AutoSize = false,
@@ -609,6 +632,8 @@ namespace TechDiscModGui
             checks.Controls.Add(_chkInvertNose);
             checks.Controls.Add(_chkWindOff);
             checks.Controls.Add(_chkAlwaysEngine);
+            checks.Controls.Add(_chkRange);
+            checks.Controls.Add(_chkRangeOnHole);
             Span(t, checks);
 
             // The selection, and the plugin's own sentence for the option in hand: the words come
@@ -647,6 +672,37 @@ namespace TechDiscModGui
             windRow.Controls.Add(_windBox);
             windRow.Controls.Add(btnSaveWind);
             Span(t, windRow);
+
+            // Which layout lends the range its scene and its hole. This build ships three course
+            // scenes and no new scene can be added to a shipped IL2CPP build, so the field is always
+            // put over a hole the game can load, and the name in this box says which one.
+            _rangeBaseBox = new TextBox
+            {
+                AutoSize = false,
+                Width = 220,
+                Height = 24,
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(0, 2, 8, 2),
+            };
+            var btnSaveRangeBase = Button("Save base course",
+                async (_, _) => await SetConfigStringAsync("TechDisc", "DrivingRangeBaseLayout", _rangeBaseBox.Text));
+            var rangeRow = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                Margin = new Padding(0, 2, 0, 2),
+            };
+            rangeRow.Controls.Add(new Label
+            {
+                AutoSize = true,
+                Text = "TechDisc.DrivingRangeBaseLayout (empty = Canon Park first):",
+                Margin = new Padding(0, 4, 8, 4),
+                ForeColor = SystemColors.GrayText,
+            });
+            rangeRow.Controls.Add(_rangeBaseBox);
+            rangeRow.Controls.Add(btnSaveRangeBase);
+            Span(t, rangeRow);
 
             var note = Note(
                 "The Tech Disc is the throw source: there is no switch for it and no key that presses " +
@@ -732,6 +788,24 @@ namespace TechDiscModGui
                 "settles it are the halves a path cannot take. 0.35 on that key lands the headwind at " +
                 "-14.4 m. analysis\\flight-comparison\\wind-minoka\\README.md is the " +
                 "measurement. " +
+                "The Driving Range is a course rather than a switch on your holes: one huge flat field " +
+                "of " + DrivingRange.FieldSpanM.ToString("0") + " m with nothing standing on it and no air " +
+                "moving in it (" + DrivingRange.ConditionName + " " + DrivingRange.ConditionWindSpeed.ToString("0.0") +
+                " m/s), which is the ground and the air every engine in this repo is fitted against - " +
+                "Terrain.SampleHeight, TerrainData.GetInterpolatedHeight and SurfaceMapper.GetMainTexture " +
+                "all answer that one plane, so a landing does not depend on which of the game's three " +
+                "height reads happened to fire. The first box adds the card to the game's course lists " +
+                "and touches nothing else; off leaves the menus as the game ships them. The second is the " +
+                "harness's version - the loaded hole becomes that field whatever course it belongs to, " +
+                "which is how a measurement run reaches the field when the card is not the way to a tee - " +
+                "and it flattens somebody's hole, so normal play leaves it off. The course's calm is the " +
+                "hole's own weather, not Debug.NoWind: a tune test that wants a headwind at the range " +
+                "still names one in the box above and gets it. The third box names which layout lends the " +
+                "range its scene and its hole, because this build ships three course scenes " +
+                "(" + string.Join(", ", DrivingRange.BuiltInCourseScenes) + ") and no new scene can be " +
+                "added to a shipped IL2CPP build; empty takes the first loaded layout whose scene this " +
+                "build can load, Canon Park first, and a name that matches nothing is said in the log " +
+                "with the card not added. " +
                 "These boxes write the plugin's config file; a running game rewrites that file when " +
                 "it exits, so change them while the game is closed.");
             Span(t, note);
@@ -917,6 +991,9 @@ namespace TechDiscModGui
                 _chkWindOff.Checked = st.ForceDisableWind;
                 _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine;
                 _windBox.Text = st.WindOverride ?? "";
+                _chkRange.Checked = st.DrivingRangeCourse;
+                _chkRangeOnHole.Checked = st.DrivingRangeOnHole;
+                _rangeBaseBox.Text = st.DrivingRangeBaseLayout ?? "";
 
                 _lKeyState.Text = st.TokenPresent
                     ? $"{st.TokenDescribe} from {st.TokenSource}" +
@@ -1076,7 +1153,7 @@ namespace TechDiscModGui
         private void Revert(ModState st)
         {
             _suppress = true;
-            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; CheckEngineOption(st.FlightOption); _chkWindOff.Checked = st.ForceDisableWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _windBox.Text = st.WindOverride ?? ""; }
+            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; CheckEngineOption(st.FlightOption); _chkWindOff.Checked = st.ForceDisableWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _windBox.Text = st.WindOverride ?? ""; _chkRange.Checked = st.DrivingRangeCourse; _chkRangeOnHole.Checked = st.DrivingRangeOnHole; _rangeBaseBox.Text = st.DrivingRangeBaseLayout ?? ""; }
             _suppress = false;
         }
 
@@ -1234,6 +1311,17 @@ namespace TechDiscModGui
         /// would read as the option having changed. The scalar in the first label is FlightRule's own
         /// number, so the panel cannot promise a speed the plugin does not apply.
         /// </summary>
+        /// <summary>The Driving Range checkbox's own text: what the box does, and the key that
+        /// click writes. The selftest reads these two to be sure a box cannot say one key and
+        /// write another, the way the engine labels are read.</summary>
+        internal static string RangeCourseLabel() =>
+            "Offer the Driving Range course - one flat field " + DrivingRange.FieldSpanM.ToString("0") +
+            " m, no wind (" + DrivingRange.ConditionName + " " +
+            DrivingRange.ConditionWindSpeed.ToString("0.0") + " m/s) (TechDisc.DrivingRangeCourse)";
+
+        internal static string RangeOnHoleLabel() =>
+            "Harness: make the loaded hole that field, whatever course it is (Debug.DrivingRangeOnHole)";
+
         internal static string EngineOptionLabel(FlightEngineOption o)
         {
             var key = FlightRule.OptionKey + " = " + FlightRule.Key(o);
