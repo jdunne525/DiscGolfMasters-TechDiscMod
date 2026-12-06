@@ -249,13 +249,23 @@ now one string, and it is worked out rather than typed.
 * **Checked**: `tools\mod-version.cmd -selftest` 19 passed, 0 failed - throwaway repos in `%TEMP%`
   with `--template=` so this machine's `init.templatedir` hooks do not run - covering the tag
   commit answering `0.1.0`, two commits answering `0.1.2`, a `v0.1.7` tag continuing at `0.1.8`,
-  the dirty flag on an uncommitted edit and not on an untracked file, the no-tag fallback, and the
-  hash being 8 characters of HEAD. The plugin builds with its one known CS0472 warning, and its
-  dll answers `ProductVersion 0.1.16+…` and `AssemblyVersion 0.1.16`; 439 panel checks, 228 panel
-  selftest checks, 70 physics tests, 32 reader tests and 64 uninstall tests still pass; the panel
-  is unchanged, so `--status` still matches `tools\mod.cmd status` in substance.
+  the dirty flag on an uncommitted edit and not on an untracked file, the no-tag fallback answering
+  `0.1.3` from three commits, and the hash being 8 characters of HEAD. `tools\build-deploy-il2cpp.ps1`
+  builds 0 warnings, 0 errors and its dll answers `ProductVersion 0.1.17+…`, `FileVersion 0.1.17`
+  and `AssemblyVersion 0.1.17.0`; 439 panel checks, 228 panel selftest checks, 70 physics tests,
+  32 reader tests and 64 uninstall tests still pass. The panel is unchanged, so its `--status`
+  still agrees with `tools\mod.cmd status` on what is installed - the version line is the
+  `mod.ps1` side's own, read from the dll. `build-installer.ps1 -NoBuild` was shown refusing a
+  staged dll that read `0.0.0.0`, and compiling one that read the version it was named for.
 * **The old `installer\TechDiscMod-Setup-1.0.0.exe`** (gitignored, and the mismatch itself) is
-  deleted, and the setup program built after this commit is `TechDiscMod-Setup-0.1.17+<hash>.exe`.
+  deleted. A setup program built from a committed tree is named for the commit it was built from:
+  `tools\mod-version.cmd` prints that string before the build, `tools\mod.cmd status` prints what
+  the installed dll carries, and the two are the same string - the file's own version info shows
+  the numeric part alone, because that field holds no text.
+* **Not measured: the game's own log line.** The game was not launched, so
+  `Loading [TechDiscInput <version>]` and `TechDiscInput v<version> awake` are read from the
+  stamped const compiled into the dll (`ModVersionInfo.Value`, which `Plugin.PluginVersion` is)
+  rather than from a log line.
 
 ## Since this file was written: the TechDisc API side
 
@@ -1073,7 +1083,7 @@ Written 2026-11-29 at the end of task `9gw0gdMGyfGR`.
   folders the script creates, and the build now refuses to compile unless `winhttp.dll`,
   `BepInEx\core\BepInEx.Unity.IL2CPP.dll`, `dotnet\coreclr.dll`, the plugin dll and its config are in
   the payload at the exact paths the ini will name.
-* **The version has one home**: `tools\mod-version.ps1`, which works it out from git (the release
+* **The version has one home**: `tools\mod-version.psm1`, which works it out from git (the release
   tag `v0.1.0`, the commits since it, and HEAD's hash - see "one version string, worked out from
   git" above). It was `<Version>1.0.0</Version>` in `src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj`
   read by `tools\build-installer.ps1` while the plugin logged `0.0.1` from its own const, which is
@@ -1387,7 +1397,7 @@ what has not" before claiming anything about the TechDisc side.
 | Repo | `G:\work\git\DiscGolfMasters_TechDiscMod` |
 | Standing brief | `G:\work\git\pithagoras\data\task-briefs\U6kwEJAlN8Kz\task-brief.md` — attempt 4 of up to 5, work alone, finish with the literal completion marker in a fenced code block, commit neither the brief nor `_sandbox/` |
 | Steam install | `G:\Games\steam_joe\steamapps\common\Disc Golf Masters` — two files added by `tools\install-mod.ps1` (`winhttp.dll`, `doorstop_config.ini`) and nothing else; `tools\mod.cmd uninstall` removes them. Its BepInEx, plugin, config and log live in `_sandbox\deploy-il2cpp`. An install made by `TechDiscMod-Setup.exe` keeps BepInEx, `dotnet` and `TechDiscMod\` in the mod's own folder — `C:\Games\DiscGolfMasters_TechDiscMod` unless another was chosen — and its ini points there, which is what every tool here reads rather than assuming; a mod folder chosen inside the game is still read correctly |
-| Installer | `installer\techdisc-mod.iss` + `tools\build-installer.cmd` → `installer\TechDiscMod-Setup-<version>.exe` (gitignored, built from this repo; `<version>` comes from `tools\mod-version.ps1`, e.g. `0.1.17+ca6fca8a`); payload staged at `_sandbox\installer-payload` with the mod's files under `mod\`; Inno Setup 6.7.4 at `_sandbox\innosetup\` |
+| Installer | `installer\techdisc-mod.iss` + `tools\build-installer.cmd` → `installer\TechDiscMod-Setup-<version>.exe` (gitignored, built from this repo; `<version>` comes from `tools\mod-version.psm1`, e.g. `0.1.17+0ee9c3a2`); payload staged at `_sandbox\installer-payload` with the mod's files under `mod\`; Inno Setup 6.7.4 at `_sandbox\innosetup\` |
 | Game copy used for testing | `_sandbox\game-full` |
 | Deploy folder | `_sandbox\deploy-il2cpp` (BepInEx 6 Unity.IL2CPP `6.0.0-be.793`); plugin at `BepInEx\plugins\TechDiscInput.Il2Cpp.dll` |
 | Mod runtime log | `_sandbox\deploy-il2cpp\BepInEx\LogOutput.log` |

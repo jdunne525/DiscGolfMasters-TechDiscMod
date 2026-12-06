@@ -395,8 +395,8 @@ dotnet test tests\TechDiscPhysics.Tests
                                  :: flights read back, and what the fit is allowed to move
 ```
 
-**The version** is one string, and nothing types it by hand. `tools\mod-version.ps1` reads the
-release tag the last release was cut at (`v0.1.0`, the initial release), adds the commits since it
+**The version** is one string, and nothing types it by hand. `tools\mod-version.psm1` (run it with
+`tools\mod-version.cmd`) reads the release tag the last release was cut at (`v0.1.0`, the initial release), adds the commits since it
 to the last number, and puts the first 8 characters of the newest commit on the end:
 `0.1.16+ca6fca8a`. The plugin build stamps it, so the version the game logs at startup
 (`TechDiscInput v0.1.16+ca6fca8a awake`) is that string; `tools\build-installer.cmd` names the

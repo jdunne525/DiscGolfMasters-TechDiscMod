@@ -17,7 +17,7 @@ panel is what the installer is for".
 * `tools\build-installer.cmd` → `installer\TechDiscMod-Setup-<version>.exe` (~70 MB, in the repo's
   installer folder next to the `.iss`, and gitignored — it is built from this repo, not committed),
   compiled with Inno Setup 6.7.4 at `_sandbox\innosetup\`. The version is worked out by
-  `tools\mod-version.ps1` from the release tag, the commits since it and HEAD's hash. Re-run
+  `tools\mod-version.psm1` from the release tag, the commits since it and HEAD's hash. Re-run
   `cmd /c tools\build-installer.cmd` after any change to `tools\` or `src\TechDiscModGui\` — the
   payload is staged from the working tree.
 * **The payload is flat and checked.** `dotnet\*` and `BepInEx\core\*` are copied into the staged
