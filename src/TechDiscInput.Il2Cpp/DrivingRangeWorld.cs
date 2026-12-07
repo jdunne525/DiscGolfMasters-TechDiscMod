@@ -86,7 +86,8 @@ namespace TechDiscInput
                 s += "; field at y " + _fieldY.ToString("0.00") + ", " + _propsOff + " prop objects off, " +
                      _trees + " terrain trees and " + _details + " detail patches off with the " +
                      "terrain's foliage drawing, " +
-                     _movers + " tee/basket objects set to the field height";
+                     _movers + " tee/basket objects set to the field height" +
+                     (string.IsNullOrEmpty(_namedBy) ? "" : ", recognised as this course from " + _namedBy);
             return s;
         }
 
@@ -125,6 +126,7 @@ namespace TechDiscInput
         private static readonly List<GameObject> _propsOffList = new List<GameObject>();
         private static CourseCondition _conditionWas;
         private static int _conditionSeed;
+        private static string _readingsNote = "";
 
         private static int _propsOff;
         private static int _trees;
@@ -133,8 +135,31 @@ namespace TechDiscInput
         private static int _layersMissing;
 
         private static float _nextTry;
+        // The field's own retry clock. It is separate from `_nextTry` because the two share a frame
+        // and not a job: while the card is offered and no field is built, `_nextTry` is spent on
+        // keeping the card in the game's lists, and a field that asked the same clock found it
+        // already spent on every single second - which is how a picked card came to load the course
+        // it borrowed, with nothing said about it.
+        private static float _fieldNextTry;
+        private static float _introNextTry;
         private static DrivingRange.Stage _lastStage = DrivingRange.Stage.Off;
         private const float RetrySec = 1f;
+
+        // The course the course-introduction screen showed last time it was up. That screen is the
+        // one that loads a hole's scene, so it is the player's pick of a course, read from the game
+        // rather than guessed at. It is cleared when another course's screen is shown and when the
+        // field is handed back, so a pick belongs to the round it was made for.
+        private static string _introLayout = "";
+        private static bool _introIsRange;
+
+        // What the field was recognised from, for the line that says the field is built, and the
+        // last hole whose round said it was not the range - said once per hole, not once a frame.
+        private static string _namedBy = "";
+        private static string _notRangeToldFor = "";
+        private static string _notBuiltToldFor = "";
+        private static string _watchedScene = "";
+        private static bool _readErrTold;
+        private static bool _introErrTold;
 
         /// <summary>Called every frame from the plugin's loop. The offer waits for the game's own
         /// layouts to arrive (they come from addressables, asynchronously), and the field waits for
@@ -492,40 +517,292 @@ namespace TechDiscInput
             if (!OfferCourse && !ForceOnHole) { if (_applied) Reset(); return; }
 
             var cm = UnityEngine.Object.FindAnyObjectByType<CourseManager>();
-            if (cm == null) { if (_applied) Reset(); return; }
-
-            // The course this round is playing. The round's own properties carry the layout it was
-            // started with, which is the answer while a round is running; `layoutToPlay` is what the
-            // next load will take, and is the answer before one starts.
             var round = RoundManager.currentRound;
-            var playing = round != null && round.roundProperties != null
-                            ? round.roundProperties.layout
-                            : cm.layoutToPlay;
-            if (playing == null) playing = cm.layoutToPlay;
-            bool playingRange = playing != null &&
-                                DrivingRange.IsRangeLayout(playing.layoutID, playing.displayName);
-            _forced = !playingRange && ForceOnHole;
-
-            if (!playingRange && !ForceOnHole) { if (_applied) Reset(); return; }
-
-            // The hole has to have finished loading: `CourseManager.LoadLevel` instantiates the hole
-            // prefabs, and flattening before that would put the field under a tee pad that has not
-            // been placed yet. `ReadyToThrow` is the state a hole is in once its basket and player
-            // exist, which is what `HoleHarness.TeeReady` waits for on the same reason.
             var player = UnityEngine.Object.FindAnyObjectByType<PlayerBehaviour>();
-            if (player == null || player.playerState != PlayerState.ReadyToThrow) return;
 
-            bool fieldGone = _field == null;
-            if (_applied && !fieldGone && sceneName == _appliedScene) return;
+            // Say once per course scene that the range is offered, that this scene is the one being
+            // looked at, and what the scene answers to the three lookups the field needs. A hole
+            // whose objects are not there yet and a scene that has none of them are different things,
+            // and both look the same from outside: a fairway that stayed a fairway.
+            if (OfferCourse && !_applied && DrivingRange.SceneIsBuiltIn(sceneName) && sceneName != _watchedScene)
+            {
+                _watchedScene = sceneName;
+                TechDiscInputPlugin.Log.LogInfo("driving range: the loaded scene is " + sceneName + ", one of the " +
+                                                "course scenes this build can hold a field in, and " +
+                                                DrivingRange.DisplayName + " is offered. PlayerBehaviour: " +
+                                                (player == null ? "none" : player.playerState.ToString()) +
+                                                "; CourseManager: " + (cm == null ? "none" : "in the scene") +
+                                                "; RoundManager.currentRound: " +
+                                                (round == null ? "empty" : round.GetType().Name) + ". " +
+                                                PlayerStateSentence());
+            }
 
-            if (unscaledTime < _nextTry) return;
-            _nextTry = unscaledTime + RetrySec;
-            Apply(cm, playing, sceneName);
+            // The field stands while the scene it was built in is loaded, and what decided it is
+            // not asked again. A running round answers some of those readings with the layout its
+            // gameplay scene was authored with - the borrowed course, whatever the player picked -
+            // so asking a field mid-round whether it is still the range would take the ground out
+            // from under a disc that is flying it.
+            if (_applied)
+            {
+                if (cm == null) { Reset(); return; }
+                // A hole load or a round restart destroys the scene's objects, and the plane goes
+                // with them. Putting it back is the same build, on the same one height, and on the
+                // same condition: a hole that has not finished loading has a tee pad to put nothing
+                // under.
+                if (_field == null && player != null && player.playerState == PlayerState.ReadyToThrow &&
+                    unscaledTime >= _fieldNextTry)
+                {
+                    _fieldNextTry = unscaledTime + RetrySec;
+                    Apply(cm, sceneName);
+                }
+                return;
+            }
+
+            // The course-introduction screen is only up for the seconds between picking a card and
+            // loading a hole, so it is read on its own clock rather than on the build's.
+            if (unscaledTime >= _introNextTry)
+            {
+                _introNextTry = unscaledTime + RetrySec;
+                ReadCourseIntroduction();
+            }
+
+            var readings = ReadReadings(cm, round, sceneName);
+            _forced = !readings.SaysRange && ForceOnHole;
+
+            // Nothing is built yet, so wait for a hole that has finished loading: the game
+            // instantiates the hole prefabs after the scene loads, and flattening before that would
+            // put the field under a tee pad that has not been placed yet. `ReadyToThrow` is the state
+            // a hole is in once its basket and player exist, which is what `HoleHarness.TeeReady`
+            // waits for on the same reason.
+            // A menu has no player, no round and no course manager, and has nothing to say about a
+            // field. Any one of the three is enough to be in a round, because a scene whose hole is
+            // still loading can hold two of them and not the third - and which of the three is
+            // missing is the thing the waiting line has to name.
+            if (player == null && cm == null && round == null)
+            {
+                SayNothingInScene(sceneName);
+                return;
+            }
+            if (player == null || player.playerState != PlayerState.ReadyToThrow)
+            {
+                SayNotBuiltYet(sceneName, player, readings);
+                return;
+            }
+            if (!readings.SaysRange && !ForceOnHole) { SayNotTheRange(sceneName, readings); return; }
+
+            // Building needs the course manager: it is what the calm weather is loaded onto.
+            if (cm == null) { SayNotBuiltYet(sceneName, player, readings); return; }
+
+            if (unscaledTime < _fieldNextTry) return;
+            _fieldNextTry = unscaledTime + RetrySec;
+            _namedBy = readings.NamedBy();
+            _readingsNote = readings.Explain();
+            Apply(cm, sceneName);
+        }
+
+        /// Every place the game says what course this round plays. None of them is the whole answer
+        /// on its own - see `DrivingRange.CourseReadings` - so all are read and any one of them
+        /// naming the range is enough. Each reading is asked inside the same guard because a layout
+        /// the game has not finished loading answers nothing rather than throwing.
+        private static DrivingRange.CourseReadings ReadReadings(CourseManager cm, RoundManager round, string sceneName)
+        {
+            var r = DrivingRange.CourseReadings.Nothing(sceneName);
+            try
+            {
+                r.ManagerFound = cm != null;
+                r.RoundKind = round == null ? "" : round.GetType().Name;
+                var props = round != null ? round.roundProperties : null;
+                if (props != null)
+                {
+                    r.RoundLayout = NameOf(props.layout);
+                    r.RoundLayoutIsRange = IsRangeLayout(props.layout);
+                    var cond = props.conditions;
+                    if (cond != null)
+                        r.Condition = (string.IsNullOrEmpty(cond.id) ? (cond.conditionName ?? "") : cond.id) +
+                                      " at " + cond.windSpeed.ToString("0.0") + " m/s";
+                    // Only this course's own calm asset says the range. A shipped course whose wind
+                    // happens to be 0 is calm and is not the range.
+                    r.ConditionIsCalm = cond != null && _calm != null && SameHandle(cond, _calm);
+                }
+
+                var offlineLayout = (round as OfflineRoundManager)?.selectedCourseLayout;
+                r.OfflineLayout = NameOf(offlineLayout);
+                r.OfflineLayoutIsRange = IsRangeLayout(offlineLayout);
+
+                var course = (round as SoloRoundManager)?.selectedCourse;
+                if (course != null)
+                {
+                    r.SoloCourse = CourseNameOf(course);
+                    r.SoloCourseIsRange = DrivingRange.IsRangeCourse(course.courseId, course.name) ||
+                                          CourseHoldsRangeLayout(course);
+                }
+
+                var toPlay = cm == null ? null : cm.layoutToPlay;
+                r.LayoutToPlay = NameOf(toPlay);
+                r.LayoutToPlayIsRange = IsRangeLayout(toPlay);
+
+                r.CourseIntro = _introLayout;
+                r.CourseIntroIsRange = _introIsRange;
+            }
+            catch (Exception e)
+            {
+                if (!_readErrTold)
+                {
+                    _readErrTold = true;
+                    TechDiscInputPlugin.Log.LogError("driving range: what the round says its course is could " +
+                                                     "not be read (" + e.Message + "); the field is built only " +
+                                                     "when a reading names this course, or when " +
+                                                     "Debug.DrivingRangeOnHole is on");
+                }
+            }
+            return r;
+        }
+
+        /// The course-introduction screen is the one that loads a hole's scene, so the layout it
+        /// carries is the player's pick of a course. Only a screen that is up is believed, and a
+        /// screen showing another course clears the pick - the field is for the course that was
+        /// chosen and for no other hole.
+        private static void ReadCourseIntroduction()
+        {
+            try
+            {
+                foreach (var ci in UnityEngine.Object.FindObjectsOfType<CourseIntroduction>())
+                {
+                    if (ci == null) continue;
+                    var go = ci.gameObject;
+                    if (go == null || !go.activeInHierarchy) continue;
+                    var l = ci.courseLayout;
+                    if (l == null) continue;
+                    _introLayout = NameOf(l);
+                    _introIsRange = IsRangeLayout(l);
+                }
+            }
+            catch (Exception e)
+            {
+                if (!_introErrTold)
+                {
+                    _introErrTold = true;
+                    TechDiscInputPlugin.Log.LogError("driving range: the course screen's layout could not be " +
+                                                     "read (" + e.Message + "); the pick is read from the round " +
+                                                     "instead");
+                }
+            }
+        }
+
+        /// What `PlayerState.ReadyToThrow` is asked for, in the words the log and a person share.
+        private static string PlayerStateSentence()
+        {
+            return "PlayerState.ReadyToThrow is what says a hole has finished loading - building on a " +
+                   "hole whose tee pad is not placed yet would put the plane under nothing.";
+        }
+
+        /// Say once per scene that a course scene is loaded and nothing in it says a round is being
+        /// played. This is the last silent path in the watcher, and the one that leaves a person
+        /// staring at a fairway with no word in the log: a player the scene has none of, a
+        /// `CourseManager` the scene has none of and no round at all are three different failures, so
+        /// all three are named.
+        private static void SayNothingInScene(string sceneName)
+        {
+            var key = sceneName + "|nothing";
+            if (key == _notBuiltToldFor) return;
+            _notBuiltToldFor = key;
+            TechDiscInputPlugin.Log.LogInfo("driving range: scene " + sceneName + " is loaded and " +
+                                            DrivingRange.DisplayName + " is offered, and nothing in the scene " +
+                                            "says a round is being played: no PlayerBehaviour, no CourseManager " +
+                                            "and RoundManager.currentRound is empty. The field needs a finished " +
+                                            "hole to build on and a CourseManager to load its calm weather onto, " +
+                                            "so nothing is built. " + PlayerStateSentence());
+        }
+
+        /// Say once per hole that the card is offered and a hole is loaded, but the game does not
+        /// say that hole is the range, and say what it did say. Silence here is what made a picked
+        /// card read as a course that does nothing: the borrowed hole loaded, the field did not,
+        /// and nothing in the log explained which reading was the one that said Canon.
+        private static void SayNotTheRange(string sceneName, DrivingRange.CourseReadings readings)
+        {
+            var key = sceneName + "|" + readings.Explain();
+            if (key == _notRangeToldFor) return;
+            _notRangeToldFor = key;
+            TechDiscInputPlugin.Log.LogInfo("driving range: a hole is loaded in scene " + sceneName + " and the " +
+                                            "Driving Range card is offered, but the round does not say it is " +
+                                            "the range - " + readings.Explain() + ". " + DrivingRange.DisplayName +
+                                            " is built only when one of those readings names it; " +
+                                            "Debug.DrivingRangeOnHole makes the hole this session loads the " +
+                                            "field without the card being the way to a tee.");
+        }
+
+        /// Say once per hole that a hole is loaded and the field is not on it yet, and say what the
+        /// session holds at that moment. A hole still loading, a scene with no `CourseManager` and a
+        /// round the game has not built are three different waits, and a run that ends with no field
+        /// and no word about it leaves a person to guess which of them it was.
+        private static void SayNotBuiltYet(string sceneName, PlayerBehaviour player,
+                                          DrivingRange.CourseReadings readings)
+        {
+            var state = player == null ? "no PlayerBehaviour in the scene" : player.playerState.ToString();
+            var key = sceneName + "|" + state + "|" + readings.Explain();
+            if (key == _notBuiltToldFor) return;
+            _notBuiltToldFor = key;
+            TechDiscInputPlugin.Log.LogInfo("driving range: the hole is in scene " + sceneName + " and the " +
+                                            DrivingRange.DisplayName + " card is offered, and the field is not " +
+                                            "built yet: " + state + ". " + PlayerStateSentence() + " " +
+                                            readings.Explain() + ".");
+        }
+
+        /// A layout as a person reads it: its id, and the name the card shows.
+        private static string NameOf(CourseLayout l)
+        {
+            if (l == null) return "";
+            var id = l.layoutID ?? "";
+            var name = l.displayName ?? "";
+            if (string.IsNullOrEmpty(id) && string.IsNullOrEmpty(name)) return "?";
+            return string.IsNullOrEmpty(name) ? id : id + " (" + name + ")";
+        }
+
+        private static string CourseNameOf(SoloConfiguration.SoloCourse c)
+        {
+            if (c == null) return "";
+            var id = c.courseId ?? "";
+            var name = c.name ?? "";
+            if (string.IsNullOrEmpty(id) && string.IsNullOrEmpty(name)) return "?";
+            return string.IsNullOrEmpty(name) ? id : id + " (" + name + ")";
+        }
+
+        /// Whether a layout is this course: its own id or name, or the object this session built.
+        /// The object counts because a hand-written layout could carry the range's name and not
+        /// this session's id, and this session's layout is the one whose calm weather and borrowed
+        /// scene the field is made of.
+        private static bool IsRangeLayout(CourseLayout l)
+        {
+            if (l == null) return false;
+            return (_layout != null && SameHandle(l, _layout)) ||
+                   DrivingRange.IsRangeLayout(l.layoutID, l.displayName);
+        }
+
+        /// Whether a solo course holds this course's layout. The solo list's entry is what a card
+        /// is built from, so a round built from that entry is a round playing this course even when
+        /// the round itself carries no layout at all.
+        private static bool CourseHoldsRangeLayout(SoloConfiguration.SoloCourse c)
+        {
+            var layouts = c == null ? null : c.layouts;
+            if (layouts == null) return false;
+            for (int i = 0; i < layouts.Length; i++)
+                if (IsRangeLayout(layouts[i] == null ? null : layouts[i].layout)) return true;
+            return false;
+        }
+
+        /// Whether two game objects are the one object. The interop wrappers are not stable across
+        /// reads, so the native pointer is what says it - `==` on a wrapper compares the wrapper,
+        /// which would call the same course two different things.
+        private static bool SameHandle(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase a,
+                                       Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase b)
+        {
+            if (a == null || b == null) return false;
+            return a.Pointer == b.Pointer;
         }
 
         /// Turn the loaded hole into the field. Each step counts what it moved; the line at the end
         /// is what a run reads to know the flight was thrown over a flat field.
-        private static void Apply(CourseManager cm, CourseLayout playing, string sceneName)
+        private static void Apply(CourseManager cm, string sceneName)
         {
             _propsOff = _trees = _details = _movers = _layersMissing = 0;
             _hidden.Clear();
@@ -535,6 +812,8 @@ namespace TechDiscInput
             _foliageWas = true;
             _conditionWas = null;
             _conditionSeed = 0;
+            _notRangeToldFor = "";
+            _notBuiltToldFor = "";
 
             var hole = CurrentHoleSettings(cm);
             Transform tee = hole?.ActiveTeepad?.transform;
@@ -594,9 +873,11 @@ namespace TechDiscInput
                                             "objects set to the field height; ground texture index " +
                                             _groundTexIndex + "; " + DrivingRange.ClearedSentence() + ". " +
                                             (_forced ? "This hole is the field because Debug.DrivingRangeOnHole " +
-                                                       "is on; the course being played is " +
-                                                       (playing != null ? playing.layoutID : "?") + "."
-                                                     : "The course being played is " + DrivingRange.DisplayName + "."));
+                                                       "is on, and the hole's round says it is playing " +
+                                                       _readingsNote + "."
+                                                     : "The course being played is " + DrivingRange.DisplayName +
+                                                       ", read from " + _namedBy + "; what the round says: " +
+                                                       _readingsNote + "."));
         }
 
         /// Take the field out and hand the hole back: the plane destroyed, the terrain back as
@@ -611,6 +892,14 @@ namespace TechDiscInput
             _applied = false;
             _appliedScene = "";
             _forced = false;
+            _namedBy = "";
+            _readingsNote = "";
+            _notRangeToldFor = "";
+            _notBuiltToldFor = "";
+            // The pick of a course belongs to the round it was made for: a course screen showing
+            // this course was the way into this field, and it says nothing about the next round.
+            _introLayout = "";
+            _introIsRange = false;
             var plane = _field;
             _field = null;
             var terrain = _terrain;
@@ -926,7 +1215,10 @@ namespace TechDiscInput
             try
             {
                 var was = cm.courseConditionToPlay;
-                _conditionWas = was;
+                // A field rebuilt after a hole load finds its own calm already loaded on the hole.
+                // Recording that as what to hand back would leave the hole's real weather gone, so
+                // only a condition that is not this course's own is kept as the hole's own.
+                if (was != null && !SameHandle(was, _calm)) _conditionWas = was;
                 var round = RoundManager.currentRound;
                 if (round != null)
                 {

@@ -1,8 +1,9 @@
 # Left open — no on/off switch, an installer a player runs, a panel that scrolls
 
 Written 2026-11-28 for task `ZcQT6oC2hZGm`, updated 2026-11-29 after task `9gw0gdMGyfGR`
-closed most of it, and again 2026-11-30 after the left-handed throws of
-[techdisc-lefty-throws.md](techdisc-lefty-throws.md) were measured (item 6 below). The record
+closed most of it, again 2026-11-30 after the left-handed throws of
+[techdisc-lefty-throws.md](techdisc-lefty-throws.md) were measured (item 6 below), and again
+2026-12-06 after the Driving Range card was played from the front end (item 11 below). The record
 of what was built and measured is
 [handoff-next-session.md](handoff-next-session.md), sections "Since this file was written:
 one build target, an installer, and a window that scrolls" and "…no on and no off, and the
@@ -189,14 +190,19 @@ panel is what the installer is for".
     table keyed by mold and depth - which `fit --game-bias` and `eval --game-bias` cannot do today.
     Until then the range answer is thrown in the game rather than predicted, which is how round dr-1
     was reported.
-11. **The Driving Range card has not been reached from the front end.** The field works on the hole the
-    game is playing - `Debug.DrivingRangeOnHole`, measured with ten throws - while the card route
-    (`TechDisc.DrivingRangeCourse`) has been measured only as far as `driving range: driving range
-    offered (card added)`. This build's front end opens on the course-picker page rather than the main
-    menu's SOLO row, and the range card was not among the pointer's entries there. Whether it appears
-    from another entry, and what a round played *as* the card does with its borrowed par and basket,
-    are unmeasured. See [driving-range-course.md](driving-range-course.md), "The field in a loaded
-    hole, and a round thrown on it".
+11. **Closed 2026-12-06: the Driving Range card is reached from the front end.** The card route
+    (`TechDisc.DrivingRangeCourse`) now plays: the range card is on the course-picker page as
+    `CourseConditions(Clone)` below the shipped courses, pressing it and Play loads the borrowed
+    `Canon_Park` scene and the field is built on it, and a Captain thrown from that tee landed
+    182.3 m over the plane with `NO WIND 0.0 mph` and no penalty. What it took was two things the
+    card route needed and the harness route did not: the round's own layout as the reading that says
+    this course is being played (`CourseManager.layoutToPlay` answers the borrowed course whatever
+    was picked), and a retry clock of the field's own - `KeepField` had been sharing the offer
+    loop's second and was refused it every frame. Pressing another course's card with the range
+    offered leaves that hole alone and writes what each reading said. Measured facts and the table of
+    readings are in [driving-range-course.md](driving-range-course.md), "Which course the round says
+    it is playing". What a round played *as* the card does with its borrowed par and basket is still
+    unread: a throw was flown on it, not a round finished on it.
 12. **The game's disc loses spin about twice as fast as the model's, and nothing scores it.** On the
     Driving Range round the flying disc gave up 9-37% of its rpm before the field and the model's
     flight of the same release 5-19% - RNG-04 1408 rpm to 1192 in game against 1423 to 1307 in the

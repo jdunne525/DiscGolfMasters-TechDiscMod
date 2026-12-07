@@ -1813,9 +1813,57 @@ the shipping path presses the game's own UI.
   rather than rewritten.
 * `LayerMask.GetMask` takes an `Il2CppStringArray`, and `List<T>` from the proxies wants
   `get_Item(i)` rather than an indexer.
-* Not yet observed in a loaded hole: the field build. The menu walk stopped at the EA build's
-  modal `GAME MODIFICATION DETECTED` dialog — its OK button is in the driver's dump but logs
-  `is not clickable right now`, and Enter only dismisses it when the window is foreground, which
-  this machine was not (foreground read `Idle`). `_sandbox\run-range.sh <cfg> <prefix> row`
-  walks it on an unlocked desktop; the line to look for is
-  `driving range: field built in scene Canon_Park at y … over 2000 m …`.
+* The field build in a loaded hole is observed, both ways. Playing the card builds it (the section
+  at the end of this file), and `_sandbox\run-range.sh <cfg> <prefix> row` reaches it on the hole the
+  game is already playing with `Debug.DrivingRangeOnHole`; the line is
+  `driving range: field built in scene Canon_Park at y … over 2000 m …`. The EA build's modal
+  `GAME MODIFICATION DETECTED` dialog is dismissed with Enter *before* the UI driver is switched on,
+  because its OK button reports `is not clickable right now` and Enter only lands while the window is
+  foreground (a machine that reads `Idle` cannot click it).
+
+## Added 2026-12-06 (task `-IbNy4sHip1Q`): the Driving Range card plays, and a hole that is not the range says so
+
+The report was that the range shows in the menu and can be picked, and that going into a round
+loaded Canon unmodified. It was two things, and the second is what made it silent.
+
+* **The field was never asked for.** `DrivingRangeWorld.KeepField` waited on `_nextTry`, the same
+  second the offer loop spends keeping the card in the game's lists. While a card is offered and no
+  field is built that loop runs first every second and leaves the clock spent, so the build was
+  refused once a second forever. With `TechDisc.DrivingRangeCourse` off — the harness route,
+  `Debug.DrivingRangeOnHole` — the offer loop never runs, the clock is free and the field builds.
+  That is the whole of why the harness worked and the card never did. `_fieldNextTry` is the field's
+  own clock now.
+* **One reading of the course is not the course.** `RoundProperties.layout` and
+  `CourseManager.layoutToPlay` were the only two asked, and the second answers the layout the
+  gameplay scene was authored with — `Canon_gold (Gold)` on a round played as the range, because the
+  range borrows Canon's scene. On the picked card the round's own layout answers
+  `driving_range (Driving Range)`, and that is what decides. `DrivingRange.CourseReadings` now holds
+  every place the game says its course (`RoundProperties.layout`,
+  `OfflineRoundManager.selectedCourseLayout`, `SoloRoundManager.selectedCourse` and the layouts under
+  it, `CourseManager.layoutToPlay`, an active `CourseIntroduction.courseLayout`, and the round's
+  condition compared by native pointer against this course's own calm asset), and any one naming the
+  range builds the field. `CourseIntroduction.courseLayout` measured as a *tier* layout
+  (`sc_blue (Blue)`), so it is kept as a weak reading and not trusted as a course.
+* **A field is not re-interrogated mid-round.** Once built it stands while its scene is loaded; a
+  running round answers `layoutToPlay` with the borrowed course, and asking that while a disc is
+  flying would remove the ground under it. It is rebuilt only when its own plane is gone, and then on
+  the same `ReadyToThrow` gate.
+* **Nothing is silent now.** A hole whose round names another course is left alone and logged with
+  every reading (`a hole is loaded in scene Canon_Park … but the round does not say it is the range -
+  the round's own layout Canon_gold (Gold) …`); a hole still loading, a scene with no `CourseManager`
+  and a scene with no round at all each get their own line. The build line names what it recognised
+  the course from.
+* **Measured in `_sandbox\game-full`** with `_sandbox\range-drive.sh` (launch, Enter over the
+  modification dialogs, F12 for the UI driver, `press` by the dumped path): range card
+  `CourseConditions(Clone) @(274,1152)` then `PlayButton_OnScreenUIKeyButton` →
+  `field built in scene Canon_Park at y 39.99 over 2000 m … read from the round's own layout`, screen
+  flat, `NO WIND 0.0 mph`, one Captain on the RNG-01 row landing 182.3 m (598 ft), no penalty, its lie
+  on the plane. Canon Park's card `@(274,775)` with the range offered → no field, and the line above.
+  Card off and `Debug.DrivingRangeOnHole` on → built, its line naming what the round said too.
+* `cmd //c "tools\panel-test.cmd"` reads `== 530 passed, 0 failed ==` (the readings' own checks among
+  them), `cmd //c "tools\mod-gui.cmd --selftest"` reads `== 242 passed, 0 failed ==`, and
+  `dotnet build -c Release src\TechDiscInput.Il2Cpp` builds with the one pre-existing CS0472 warning
+  in `FlightRecorder.cs`. The dll is in the person's install —
+  `C:\Games\DiscGolfMasters_TechDiscMod\BepInEx\plugins\TechDiscInput.Il2Cpp.dll`, md5
+  `f5b6b8dd72441571ccaa52b41c0376e9`, the same as `bin\Release\net6.0\` and
+  `_sandbox\game-full\BepInEx\plugins\`.

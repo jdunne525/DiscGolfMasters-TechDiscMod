@@ -209,6 +209,14 @@ namespace TechDiscInput
             return Matches(displayName, DisplayName);
         }
 
+        /// Whether a solo course's id and name are this course's. The solo list keys a course by
+        /// `courseId` and shows it by `name`, and this course writes the same two words into both,
+        /// so the loose match that recognises a layout recognises a course too.
+        internal static bool IsRangeCourse(string courseId, string name)
+        {
+            return IsRangeLayout(courseId, name);
+        }
+
         /// Whether a condition is the range's calm one. The id is the answer; any condition that
         /// says 0 m/s is calm enough to be called the range's weather, which is what the world
         /// half asks when it reads the condition a round came in with.
@@ -216,6 +224,136 @@ namespace TechDiscInput
         {
             if (Matches(conditionId, ConditionId)) return true;
             return windSpeed <= 0f;
+        }
+
+        // ---- what the game says the round is playing ----
+
+        /// What the game says a round is playing, read from every place it says so.
+        ///
+        /// Asking one place is not enough, and asking only one is what made a picked card load the
+        /// course it borrowed:
+        ///
+        ///   * `RoundProperties.layout` is a layout only when the game chose to hand one on. The
+        ///     solo front end builds a round out of a `SoloCourse` and can leave it empty, and an
+        ///     empty answer falls back to `CourseManager.layoutToPlay`, which is the layout the
+        ///     gameplay scene was authored with - the borrowed course, whatever was picked;
+        ///   * `OfflineRoundManager.selectedCourseLayout` is the layout an offline round was
+        ///     constructed with;
+        ///   * `SoloRoundManager.selectedCourse` is the solo course a solo round was constructed
+        ///     with, which is the entry this mod added to the solo list when its card was picked;
+        ///   * the course-introduction screen carries the layout of the card that was chosen, and
+        ///     it is that screen which loads the hole's scene;
+        ///   * the condition a round carries is this course's own calm asset only when the round
+        ///     came from this course's card.
+        ///
+        /// So the range is the course being played when any of them names it. `Explain` says what
+        /// each one answered: when the field is not built, the reason has to be in the log rather
+        /// than absent from it, which is the difference between "the driving range doesn't work"
+        /// and "the driving range didn't work because the round said X".
+        internal struct CourseReadings
+        {
+            /// The scene the loaded hole is in.
+            internal string Scene = "";
+            /// `RoundProperties.layout`, as a person reads it.
+            internal string RoundLayout = "";
+            /// `OfflineRoundManager.selectedCourseLayout`, when the round is an offline one.
+            internal string OfflineLayout = "";
+            /// `SoloRoundManager.selectedCourse`, when the round is a solo one.
+            internal string SoloCourse = "";
+            /// `CourseManager.layoutToPlay` - what the scene was authored to play.
+            internal string LayoutToPlay = "";
+            /// The layout the course-introduction screen last showed while it was up.
+            internal string CourseIntro = "";
+            /// The weather the round carries.
+            internal string Condition = "";
+            /// The round manager the game built, by its own name: `SoloRoundManager`,
+            /// `OfflineRoundManager`, `HotseatRoundManager`. Said because which one it is decides
+            /// which of the readings below can hold anything at all, and because no round at all
+            /// is an answer worth seeing.
+            internal string RoundKind = "";
+            /// Whether a `CourseManager` was found in the loaded scene - the object the calm
+            /// weather is loaded onto, so a field cannot be built without it.
+            internal bool ManagerFound;
+
+            internal bool RoundLayoutIsRange;
+            internal bool OfflineLayoutIsRange;
+            internal bool SoloCourseIsRange;
+            internal bool LayoutToPlayIsRange;
+            internal bool CourseIntroIsRange;
+            /// The round's condition is the calm asset this course ships with.
+            internal bool ConditionIsCalm;
+
+            /// Every place answers `nothing` until the world half fills one in. A struct written
+            /// with initializers needs its own constructor, and a reading nobody filled is the
+            /// empty one rather than a null that a log line would print as a blank.
+            public CourseReadings()
+            {
+                Scene = "";
+                RoundLayout = "";
+                OfflineLayout = "";
+                SoloCourse = "";
+                LayoutToPlay = "";
+                CourseIntro = "";
+                Condition = "";
+                RoundKind = "";
+                ManagerFound = false;
+                RoundLayoutIsRange = false;
+                OfflineLayoutIsRange = false;
+                SoloCourseIsRange = false;
+                LayoutToPlayIsRange = false;
+                CourseIntroIsRange = false;
+                ConditionIsCalm = false;
+            }
+
+            /// None of these is the whole answer on its own, so one naming the range is enough.
+            internal bool SaysRange
+            {
+                get
+                {
+                    return RoundLayoutIsRange || OfflineLayoutIsRange || SoloCourseIsRange ||
+                           LayoutToPlayIsRange || CourseIntroIsRange || ConditionIsCalm;
+                }
+            }
+
+            /// Which readings named the range, for the line that says the field is being built.
+            internal string NamedBy()
+            {
+                var s = "";
+                if (RoundLayoutIsRange) s = Add(s, "the round's own layout");
+                if (OfflineLayoutIsRange) s = Add(s, "the offline round's layout");
+                if (SoloCourseIsRange) s = Add(s, "the solo course the round was built from");
+                if (LayoutToPlayIsRange) s = Add(s, "the layout the game is set to play");
+                if (CourseIntroIsRange) s = Add(s, "the course screen that loaded this hole");
+                if (ConditionIsCalm) s = Add(s, "the round's calm weather");
+                return s.Length == 0 ? "nothing" : s;
+            }
+
+            /// What each reading answered, in the order they are asked, saying `nothing` where it
+            /// answered nothing. This is the line a person reads when the field did not appear.
+            internal string Explain()
+            {
+                return "scene " + Or(Scene) +
+                       "; the round's own layout " + Or(RoundLayout) +
+                       "; the offline round's layout " + Or(OfflineLayout) +
+                       "; the solo course " + Or(SoloCourse) +
+                       "; the layout the game is set to play " + Or(LayoutToPlay) +
+                       "; the course screen " + Or(CourseIntro) +
+                       "; the round's weather " + Or(Condition) +
+                       "; the round is " + Or(RoundKind) +
+                       "; the course manager " + (ManagerFound ? "in the scene" : "none");
+            }
+
+            /// The same readings for a hole whose round could not be read at all.
+            internal static CourseReadings Nothing(string sceneName)
+            {
+                var r = new CourseReadings();
+                r.Scene = sceneName;
+                return r;
+            }
+
+            private static string Add(string s, string part) => s.Length == 0 ? part : s + ", " + part;
+
+            private static string Or(string s) => string.IsNullOrEmpty(s) ? "nothing" : s;
         }
 
         /// Whether a layout is the base the range borrows its scene from: what
@@ -338,6 +476,10 @@ namespace TechDiscInput
             if (offerCourse)
                 return "DRIVING RANGE OFFERED - " + Sentence() + ". It is a course card, not a switch on your " +
                        "holes: play it and the hole is the field, play any other course and nothing here moves. " +
+                       "Which course a round is playing is read from every place the game says it - the round's " +
+                       "own layout, the layout or solo course the round was built with, the course screen that " +
+                       "loaded the hole, and the round's weather - because none of them says it on its own, and a " +
+                       "hole whose round names another course is left alone with what it said in the log. " +
                        ClearedSentence() + ". " + WindSentence() + "." +
                        (string.IsNullOrWhiteSpace(wantedBase)
                             ? " The scene and the hole it borrows are chosen from the layouts the game loaded, " +

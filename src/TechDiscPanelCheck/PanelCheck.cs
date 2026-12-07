@@ -115,6 +115,7 @@ namespace TechDiscPanelCheck
             AContactEndsABorrowedEngine();
             TheDiscNumbersAskedForAreTheFlyingDiscs();
             TheDrivingRangeCourse();
+            WhatTheRoundSaysItIsPlaying();
 
             // --print: the block a complete throw produces, for reading against a
             // screenshot of the panel without running the game.
@@ -2231,6 +2232,98 @@ namespace TechDiscPanelCheck
                   Has(DrivingRange.TerrainSentence(), "SurfaceMapper.GetMainTexture"));
             Check("the course's own description says flat field and no wind",
                   Has(DrivingRange.Description, "flat field") && Has(DrivingRange.Description, "no wind"));
+        }
+
+        // ---- what the game says the round is playing -----------------------------------
+        //
+        // The field is built on what the round says it is playing, and a picked card built no
+        // field at all when the one place the mod asked said nothing: `RoundProperties.layout` is
+        // empty on a solo round and the scene's authored layout is the borrowed course. So each
+        // place the game says its course is one reading, and `Explain` is what a log line carries
+        // when the field was not built - the difference between a course that does nothing and a
+        // course that says why it did nothing.
+
+        private static void WhatTheRoundSaysItIsPlaying()
+        {
+            var none = DrivingRange.CourseReadings.Nothing("Canon_Park");
+            Check("a hole whose round answered nothing is not read as the range",
+                  !none.SaysRange);
+            Check("and the emptiness is said place by place, which is what a log has to carry",
+                  Has(none.Explain(), "scene Canon_Park") &&
+                  Has(none.Explain(), "the round's own layout nothing") &&
+                  Has(none.Explain(), "the offline round's layout nothing") &&
+                  Has(none.Explain(), "the solo course nothing") &&
+                  Has(none.Explain(), "the layout the game is set to play nothing") &&
+                  Has(none.Explain(), "the course screen nothing") &&
+                  Has(none.Explain(), "the round's weather nothing"));
+            Check("and the two things a field needs to exist are said too: a round and a course manager",
+                  Has(none.Explain(), "the round is nothing") &&
+                  Has(none.Explain(), "the course manager none"));
+
+            var soloRound = new DrivingRange.CourseReadings { RoundKind = "SoloRoundManager", ManagerFound = true };
+            Check("which round manager the game built is said, because it decides which readings can hold anything",
+                  Has(soloRound.Explain(), "the round is SoloRoundManager") &&
+                  Has(soloRound.Explain(), "the course manager in the scene") &&
+                  !soloRound.SaysRange);
+            Check("nothing naming it is nothing, not a course someone has to guess at",
+                  none.NamedBy() == "nothing");
+
+            var canon = new DrivingRange.CourseReadings
+            {
+                Scene = "Canon_Park",
+                RoundLayout = "canon_bronze (Canon Park)",
+                OfflineLayout = "canon_bronze (Canon Park)",
+                SoloCourse = "canon_solo (Canon Park)",
+                LayoutToPlay = "canon_bronze (Canon Park)",
+                CourseIntro = "canon_bronze (Canon Park)",
+                Condition = "gentle_breeze at 5.0 m/s"
+            };
+            Check("a round naming the borrowed course in every place is not the range",
+                  !canon.SaysRange);
+            Check("and what it answered is readable in full, so the reason is in the log",
+                  Has(canon.Explain(), "canon_bronze (Canon Park)") &&
+                  Has(canon.Explain(), "gentle_breeze at 5.0 m/s") &&
+                  Has(canon.Explain(), "scene Canon_Park"));
+
+            var viaRound = new DrivingRange.CourseReadings
+            { RoundLayout = "driving_range (Driving Range)", RoundLayoutIsRange = true };
+            Check("the round's own layout naming the range is enough, and says it was the one",
+                  viaRound.SaysRange && viaRound.NamedBy() == "the round's own layout");
+
+            var viaOffline = new DrivingRange.CourseReadings
+            { OfflineLayout = "driving_range (Driving Range)", OfflineLayoutIsRange = true };
+            Check("the layout an offline round was built from is enough, because that is the card pressed",
+                  viaOffline.SaysRange && viaOffline.NamedBy() == "the offline round's layout");
+
+            var viaSolo = new DrivingRange.CourseReadings
+            { SoloCourse = "driving_range (Driving Range)", SoloCourseIsRange = true };
+            Check("the solo course a solo round was built from is enough, because such a round carries no layout",
+                  viaSolo.SaysRange && viaSolo.NamedBy() == "the solo course the round was built from");
+
+            var viaIntro = new DrivingRange.CourseReadings
+            { CourseIntro = "driving_range (Driving Range)", CourseIntroIsRange = true };
+            Check("the course screen that loaded the hole is enough, because that screen loads the scene",
+                  viaIntro.SaysRange && viaIntro.NamedBy() == "the course screen that loaded this hole");
+
+            var viaCalm = new DrivingRange.CourseReadings
+            { Condition = "driving_range_calm at 0.0 m/s", ConditionIsCalm = true };
+            Check("the round carrying this course's own calm is enough",
+                  viaCalm.SaysRange && viaCalm.NamedBy() == "the round's calm weather");
+
+            var two = new DrivingRange.CourseReadings { SoloCourseIsRange = true, CourseIntroIsRange = true };
+            Check("two readings naming it are said as both, so the log does not claim a single cause",
+                  two.SaysRange &&
+                  two.NamedBy() == "the solo course the round was built from, the course screen that loaded this hole");
+
+            Check("a solo course is the range by its id, loosely, and by the name its card shows",
+                  DrivingRange.IsRangeCourse("driving_range", "Solo") &&
+                  DrivingRange.IsRangeCourse("Driving Range", "Whatever the list shows") &&
+                  !DrivingRange.IsRangeCourse("canon_solo", "Canon Park") &&
+                  !DrivingRange.IsRangeCourse(null, null));
+
+            Check("the startup sentence says the course is read from every place the game says it",
+                  Has(DrivingRange.StartupText(true, false, ""), "every place the game says it") &&
+                  Has(DrivingRange.StartupText(true, false, ""), "left alone with what it said in the log"));
         }
 
         private static bool HasLayer(string name)

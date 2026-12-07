@@ -110,6 +110,53 @@ out when the scene changes: the plane destroyed, the terrain back as ground and 
 drawing again, the props that were switched off switched back, and the hole's own condition handed
 back to `WeatherManager`.
 
+## Which course the round says it is playing
+
+A card in a list is not a hole. The hole a picked card loads is the borrowed scene's hole, so the
+field is only honest when the mod can tell that the round being played is this course. That is one
+question with several answers, and asking one of them is what made a picked card load Canon
+unmodified. `DrivingRange.CourseReadings` holds the answers and says what each one gave;
+`DrivingRangeWorld.KeepField` asks all of them and builds on any one naming the range:
+
+| read | what it is | what it answered when the range card was played |
+|---|---|---|
+| `RoundProperties.layout` | the layout the round was started with | `driving_range (Driving Range)` - the reading that decides |
+| `OfflineRoundManager.selectedCourseLayout` | the layout an offline round was built with | `nothing`; this round is a plain `RoundManager` |
+| `SoloRoundManager.selectedCourse` | the solo entry a solo round was built with, and the layouts under it | `nothing` |
+| `CourseManager.layoutToPlay` | what the loaded scene was authored to play | `Canon_gold (Gold)` - the borrowed course, whatever was picked |
+| `CourseIntroduction.courseLayout` | the layout the course-introduction screen showed while it was up | `sc_blue (Blue)` - that screen carries a *tier* layout, so it names a tier rather than a course |
+| the round's `CourseCondition` | the weather the round carries | `driving_range_calm at 0.0 m/s` - believed only when it is the same object as this course's own calm asset, because a shipped hole at 0 m/s is calm and is not the range |
+
+Two rules came out of the same measurement:
+
+* **A field is not asked again.** Once built it stands while the scene it was built in is loaded.
+  A running round answers `layoutToPlay` with the course its scene was authored with, so asking a
+  hole under a flying disc whether it is still the range would take the ground out from under it.
+  The field is rebuilt only when its own plane has gone, and then on the same `ReadyToThrow` gate
+  as the first build.
+* **The field has its own retry clock.** `KeepField` used to ask `_nextTry`, the second the offer
+  loop spends keeping the card in the game's lists, and while a card is offered and no field is
+  built that loop runs first every second and leaves the clock spent - so the build was refused,
+  once a second, forever. With `TechDisc.DrivingRangeCourse` off (the harness route,
+  `Debug.DrivingRangeOnHole`) the offer loop never runs, the clock was free, and the field built -
+  which is why the harness worked and the card never did. `_fieldNextTry` is its own clock now.
+
+Silence was the other half of the report. Every path that leaves a loaded hole un-fielded now says
+so once per hole, naming the scene, the player's state and what each reading answered
+(`SayNotTheRange`, `SayNotBuiltYet`, `SayNothingInScene`), and the build line names what it
+recognised the course from.
+
+Measured in `_sandbox\game-full` on 2026-12-06, driving the front end with the UI driver
+(`_sandbox\range-drive.sh`): pressing the range card at `CourseConditions(Clone) @(274,1152)` and
+Play loads `Canon_Park` and the log reads `driving range: field built in scene Canon_Park at y 39.99
+over 2000 m … The course being played is Driving Range, read from the round's own layout; what the
+round says: …`, and the screen is the flat plane with `NO WIND 0.0 mph`. A Captain off the RNG-01
+row landed 182.3 m (598 ft) with no penalty, its lie on the plane. Pressing **Canon Park**'s card
+with the range offered leaves that hole alone and says so: `a hole is loaded in scene Canon_Park …
+but the round does not say it is the range - … the round's own layout Canon_gold (Gold) …`. With
+the card off and `Debug.DrivingRangeOnHole` on the field still builds, and its line now carries what
+the round said as well.
+
 ## What the record says
 
 `FlightRecorder` gained two columns, `range` (1 when the throw was made over the field) and
@@ -123,12 +170,15 @@ be read as a row from a field a course declared. The flight line says
 `DrivingRange.cs` holds no Unity types, so the control panel and `src\TechDiscPanelCheck` compile
 it and read the same course the game builds:
 
-* `src\TechDiscPanelCheck` — 484 checks, 0 failures: the field's size, plane scale, layer name and
+* `src\TechDiscPanelCheck` — 530 checks, 0 failures: the field's size, plane scale, layer name and
   colour; `PickFieldHeight`, `IsUsableHeight`, `NormalizedHeightFor`; the calm condition and
   `IsCalmCondition`; which layers are cleared and that `Terrain`, `Basket`, `Chains` are not; the
   three built-in scenes and `ChooseBase`'s preference for `Canon_Park`; base-layout matching
-  (asset names, scene names, one- and two-letter names refused); `IsRangeLayout`; the startup,
-  panel, terrain, wind, cleared and stage sentences.
+  (asset names, scene names, one- and two-letter names refused); `IsRangeLayout`; the readings a
+  round gives - nothing is nothing, a hole that says the borrowed course everywhere is not the
+  range, each single reading naming the range being enough, two naming it said as both, `Explain`
+  readable in full, `IsRangeCourse`; the startup, panel, terrain, wind, cleared and stage
+  sentences.
 * `src\TechDiscModGui --selftest` — 242 checks, 0 failures: the panel reads and writes
   `TechDisc.DrivingRangeCourse`, `Debug.DrivingRangeOnHole` (from `[Debug]`, not `[TechDisc]`) and
   `TechDisc.DrivingRangeBaseLayout`, and each checkbox's label names the key it writes.

@@ -378,6 +378,14 @@ its scene and its hole — this build ships three course scenes and no new scene
 shipped IL2CPP build, so the field is always put over a hole the game can load; empty prefers
 `Canon_Park`, and a name matching nothing is said in the log with the card not added.
 
+Which course a round is playing is read from the game rather than assumed — the round's own layout,
+the layout or solo course the round was built from, the course screen that loaded the hole, and the
+round's own calm weather. Any one of them naming the range makes the loaded hole the field; a hole
+whose round names another course is left exactly as the game loaded it, with what each of those
+answered written in the log. Pressing **Driving Range** in the offline course list and Play is the
+way to fly it, and `driving range: field built in scene …` is the line that says the tee you are
+standing on is the field.
+
 What the field does to the game, and why each piece is there, is
 [plans/driving-range-course.md](plans/driving-range-course.md). The short version: the course's
 terrain is off as ground and as paint and a plane takes its place, the game's **three** reads of
@@ -427,6 +435,7 @@ the game folder clean.
 | the disc flies as though the hole has no breeze | the panel's **"Force the wind off"** box is ticked (`TechDisc.ForceDisableWind`): the game's wind samples answer calm for whichever engine is selected, and the option that asks for a wind is left without one. `Debug.NoWind` is the harness's own version of the same calm |
 | a throw carries further than the last session's, with nothing else changed | the selected engine is the simple tune - the game's own flight with the release speed times 1.1. The release line says `simple tune: mph ... -> ... (x1.1)`, and `Base game engine` flies the speed the game gave |
 | the ground under you is a flat green plane, and the log says `driving range: field built in scene …` | the Driving Range is what is loaded - `TechDisc.DrivingRangeCourse` playing its card, or `Debug.DrivingRangeOnHole` putting the field on whichever hole is loaded. That plane is the ground the tunes are measured on; leave the hole and its own terrain comes back |
+| the Driving Range card was picked and the hole still looks like the course it borrowed | the log says why: `a hole is loaded in scene … but the round does not say it is the range - …` writes out what each place the game says its course answered. The field is put on a hole only when one of those readings names this course, and `Debug.DrivingRangeOnHole` is the switch that puts it on whichever hole is loaded without the card |
 
 **Open log file** in the panel's "Where it is" group opens the mod's own log, which says what
 loaded, what it patched and what each throw did.
