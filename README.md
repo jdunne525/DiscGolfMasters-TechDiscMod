@@ -81,9 +81,11 @@ the link's state, which physics engine the mod is loaded with (`engine  game phy
 Disc recorded them — `speed 58.3 mph`, `spin -1120.0 rpm`, `hyzer +10.0°`, `nose +4.0°`,
 `launch +7.0°` — with the distance the game scored for that disc under them once it has landed
 (`distance  53.7 m (176.0 ft)`). The small line at the bottom names the keys:
-`arrows aim  z left  x right  backspace = the lie`. What those numbers were turned into on the
-way to the disc — a spin's magnitude, a flipped sign, an aim added to the launch angle — is not
-on the box; it is in the throw's line in `BepInEx\LogOutput.log`.
+`arrows aim  z/x/backspace = the lie  P engine` — the last two words name the key that changes
+which engine the next throw flies ([below](#the-key-that-changes-the-engine)), and they are the
+key your config names, so a config that names no key prints no key. What those numbers were
+turned into on the way to the disc — a spin's magnitude, a flipped sign, an aim added to the
+launch angle — is not on the box; it is in the throw's line in `BepInEx\LogOutput.log`.
 
 ![In game: the box on the left says TECH DISC and lists the throw's numbers](img/screenshots_a.png)
 
@@ -299,6 +301,34 @@ Every throw says which engine flew it: the launch line's `flight=` part, and the
 `game physics:` / `simulated flight:` in `BepInEx/LogOutput.log`. The panel's `disc flight` line
 says the same rule from the config, in the plugin's own words - it calls the same
 `FlightRule.Decide` the game calls at the release - and startup logs `WHICH ENGINE FLIES A DISC`.
+
+#### The key that changes the engine
+
+One key moves the selection without leaving the hole: `Controls.EngineKey`, **P** by default. One
+press takes the selection to the next of the five options, in the order the panel lists them, and
+the last wraps back to the first — five presses are back where you started. Each press writes
+`TechDisc.FlightEngine` and the three switches the selection replaced, which is the same thing a
+radio writes, so a choice made on the tee is kept: the box's `engine` line reads it on its next
+redraw, the next throw flies it, the next launch starts on it, and `tools\mod.cmd status` says it.
+A disc already in the air keeps the engine it left with, because every engine asks which one it is
+at the release.
+
+It is the selection and nothing else: the wind box, the always-on box and the rule about which
+discs the engine is put on are untouched by a press.
+
+The name is the input system's own — `P`, `G`, `F7`, `Tab`, `PageUp` — and spaces and hyphens are
+ignored, so `left-arrow` reads as `LeftArrow`. A number is not a key name: the digit keys are
+`Digit1` to `Digit0` and the numpad's `Numpad0` to `Numpad9`, and a bare `1` is refused rather than
+read as some key that happens to have the value 1. Empty names no key, and then the panel's radios
+are the only way to choose; the box's line drops its engine half rather than naming a key that does
+nothing. A name this build already uses is refused, and the log says what that key does instead:
+`F9`, `F10`, `F12`, `Z`, `X`, `Backspace` and the four arrows. **P** is the default because the
+shipped game binds nothing to it — its bindings are `W A S D E C Q 1 2 Space Shift Ctrl Alt Enter
+Escape Tab PageUp PageDown Home End Comma Period` plus the arrows, and `F` switches the throwing
+arm — so a key outside those costs no game control. Startup logs `ENGINE KEY:` with the key and
+what one press does, or `ENGINE KEY OFF` with the reason the config's name named nothing, and
+`tools\mod.cmd status` says the same three things about the key in the file: that it names nothing,
+that its name is refused, or that it is a key other than the default.
 
 
 ### The simple tune of the base game

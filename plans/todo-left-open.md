@@ -86,7 +86,13 @@ panel is what the installer is for".
    The three shots this session measured are in `screenshots\techdisc-pane-no-throw-panel.png`,
    `screenshots\techdisc-pane-throw-armed-panel.png` and
    `screenshots\techdisc-pane-throw-landed-distance-panel.png`; none of them is framed as the
-   README's image is, and the player's own image has not been overwritten.
+   README's image is, and the player's own image has not been overwritten. The last line now names
+   the engine key too (`arrows aim  z/x/backspace = the lie  P engine`), so that image is a word
+   further out of date; the three shots of the cycle are
+   `screenshots\techdisc-engine-key-tuned-panel.png`,
+   `screenshots\techdisc-engine-key-wind-panel.png` and
+   `screenshots\techdisc-engine-key-no-key-note-panel.png`, the last being the note with no engine
+   half at all.
 5. **`_sandbox\fakegame`, `_sandbox\fakegame2`, `_sandbox\installer-payload`,
    `_sandbox\innosetup` and `_sandbox\game-full`'s own BepInEx folder are scratch** (gitignored).
    Nothing depends on them; delete at will.

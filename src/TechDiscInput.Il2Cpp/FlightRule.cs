@@ -1,7 +1,10 @@
 // FlightRule.cs - which engine flies a disc, decided from how it was thrown.
 //
 // There are four engines in this mod, and the app selects one of them with the panel's radio
-// (TechDisc.FlightEngine):
+// (TechDisc.FlightEngine). One key in game moves that selection to the next option in the same
+// order the radio lists them - Controls.EngineKey, cycling through Next() below - so the choice
+// can be made where the disc is thrown rather than only in the app, and the press writes the same
+// one key the radio writes, which is what keeps it after the session.
 //
 //   * the game's own physics engine exactly as installed - DiscFlightBehaviour, the disc's own
 //     curve asset, this hole's wind and terrain (this is what every throw has always flown);
@@ -221,6 +224,82 @@ namespace TechDiscInput
         internal const string OptionKey = "TechDisc.FlightEngine";
         internal const string ForceWindOffKey = "TechDisc.ForceDisableWind";
 
+        /// The key the selection is cycled with in game, and what `Controls.EngineKey` holds when
+        /// nothing names one. `P` is the default because the shipped game binds nothing to it: its
+        /// own bindings, read out of the input asset it ships (`<Keyboard>/w`, `/a`, `/s`, `/d`,
+        /// `/e`, `/c`, `/q`, `/1`, `/2`, `/space`, `/shift`, `/ctrl`, `/alt`, `/enter`, `/escape`,
+        /// `/tab`, `/pageUp`, `/pageDown`, `/home`, `/end`, `/comma`, `/period`, and the four
+        /// arrows), do not include it, and neither do the mod's own keys. `F` is the game's arm
+        /// switch, measured rather than read off that asset, so it is stayed off too.
+        internal const string EngineKeyKey = "Controls.EngineKey";
+        internal const string DefaultEngineKey = "P";
+
+        /// The keys this build already gives an action: the harness's three, the side step's three
+        /// and the four arrows the aim is steered with. A cycle key that names one of them would
+        /// put two actions on one press, so the name is refused and the reason said, rather than a
+        /// swing or a step happening every time someone reaches for the engine.
+        internal static readonly string[] ReservedKeys = new[]
+        {
+            "f9", "f10", "f12", "z", "x", "backspace",
+            "uparrow", "downarrow", "leftarrow", "rightarrow",
+        };
+
+        /// What a refused name already does, in the words the refusal is said in.
+        internal static string ReservedKeyUse(string name)
+        {
+            switch (NormalizeKey(name))
+            {
+                case "f9": return "F9 is the swing when held and the pointer step when tapped";
+                case "f10": return "F10 is the UI driver's press, and the launch-override line when held";
+                case "f12": return "F12 is the UI driver's mode, and the game's debug UI when held";
+                case "z": return "Z steps one metre left of the aim";
+                case "x": return "X steps one metre right of the aim";
+                case "backspace": return "Backspace walks back to the lie";
+                case "uparrow":
+                case "downarrow":
+                case "leftarrow":
+                case "rightarrow": return "the arrow keys steer the aim";
+                default: return null;
+            }
+        }
+
+        /// A key name as the config holds it, in the shape names are compared in: letters and
+        /// digits only, lowercase. "Left-Arrow", "left arrow" and "leftarrow" are the one key, the
+        /// way TryParseOption reads an option name.
+        internal static string NormalizeKey(string text)
+        {
+            var s = "";
+            foreach (var c in text ?? "")
+                if (char.IsLetterOrDigit(c)) s += char.ToLowerInvariant(c);
+            return s;
+        }
+
+        /// Whether this name names a key this build already uses, spelled however it was spelled.
+        internal static bool IsReservedKey(string name)
+        {
+            var n = NormalizeKey(name);
+            if (n.Length == 0) return false;
+            foreach (var k in ReservedKeys)
+                if (k == n) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Whether this name is a number rather than a key name. An enum parses "1" as the key whose
+        /// value is 1, which is Space, so a person who wrote the digit key they wanted would get a
+        /// key they did not write and would press the wrong one. The digit keys are named `Digit1`
+        /// to `Digit0` and the numpad's `Numpad0` to `Numpad9`, and a name that is only digits is
+        /// refused with that said rather than guessed at.
+        /// </summary>
+        internal static bool IsNumericKeyName(string name)
+        {
+            var n = NormalizeKey(name);
+            if (n.Length == 0) return false;
+            foreach (var c in n)
+                if (!char.IsDigit(c)) return false;
+            return true;
+        }
+
         /// <summary>The value written for an option: ASCII, no spaces, so a hand-edited cfg holds
         /// the same word the panel writes.</summary>
         internal static string Key(FlightEngineOption o)
@@ -314,6 +393,32 @@ namespace TechDiscInput
         /// swing keeps the speed the game's own power meter gave it.</summary>
         internal static double SpeedScale(FlightEngineKind kind) =>
             kind == FlightEngineKind.SimpleTunedGameEngine ? SimpleTuneSpeedScale : 1.0;
+
+        /// <summary>
+        /// The option after `o` in `Options`, wrapping back to the first - what one press of the
+        /// cycle key moves the selection to. One key and a wrap rather than five switches, because
+        /// the selection is one value: a press that runs past the last option has to land
+        /// somewhere, and the first option is where someone who pressed too many times wants to
+        /// come back to. The order is the order the panel lists the five, so a press and a click
+        /// cannot put the options in two different orders.
+        /// </summary>
+        internal static FlightEngineOption Next(FlightEngineOption o) =>
+            Options[Position(o) % Options.Length];
+
+        /// <summary>Where an option sits in `Options`, counted from one, so a press can say
+        /// "3 of 5" and a person pressing again knows how far round the cycle they have gone. An
+        /// option the list does not hold - which cannot happen while the five are the five - is
+        /// answered as the first rather than as a position outside the list.</summary>
+        internal static int Position(FlightEngineOption o)
+        {
+            for (var i = 0; i < Options.Length; i++)
+                if (Options[i] == o) return i + 1;
+            return 1;
+        }
+
+        /// <summary>The position as it is printed in a press's log line.</summary>
+        internal static string PositionText(FlightEngineOption o) =>
+            Position(o) + " of " + Options.Length;
 
         /// <summary>The scalar as it is printed - one decimal, so a log line and the panel's radio
         /// read "1.1" rather than "1.100000".</summary>

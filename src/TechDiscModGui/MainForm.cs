@@ -92,6 +92,10 @@ namespace TechDiscModGui
         // is a sentence about a file that no longer holds that shape.
         private bool _engineKeyWritten;
         private TextBox _windBox;
+        // Controls.EngineKey: the key that moves the flight selection to its next option in game.
+        // A box rather than a fixed key because the game's own bindings are many, and the one key
+        // free on somebody's keyboard is not the one free on another's.
+        private TextBox _engineKeyBox;
         // The driving range: a course that is one huge flat field with no wind. Two switches,
         // because they do two different things - one puts a card in the game's menu, the other
         // flattens the hole this session loaded - and one box, because which layout lends the range
@@ -652,6 +656,36 @@ namespace TechDiscModGui
             Span(t, _lblEngine);
             ShowEngineOption();
 
+            // The key that changes the selection without leaving the hole. The five radios above are
+            // the choice and this box is the key that walks it: a press writes TechDisc.FlightEngine
+            // the same way a radio does, so the panel shows what the tee just chose.
+            _engineKeyBox = new TextBox
+            {
+                AutoSize = false,
+                Width = 120,
+                Height = 24,
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(0, 2, 8, 2),
+            };
+            var btnSaveEngineKey = Button("Save key", async (_, _) => await SetConfigStringAsync("Controls", "EngineKey", _engineKeyBox.Text));
+            var engineKeyRow = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                Margin = new Padding(0, 2, 0, 2),
+            };
+            engineKeyRow.Controls.Add(new Label
+            {
+                AutoSize = true,
+                Text = EngineKeyLabel(),
+                Margin = new Padding(0, 4, 8, 4),
+                ForeColor = SystemColors.GrayText,
+            });
+            engineKeyRow.Controls.Add(_engineKeyBox);
+            engineKeyRow.Controls.Add(btnSaveEngineKey);
+            Span(t, engineKeyRow);
+
             // The wind a test run throws: one box, because the point of a wind condition is that
             // several of them are thrown at the same tee in one session, and the box is the way
             // to name the one every row of a file flies.
@@ -713,7 +747,19 @@ namespace TechDiscModGui
                 "a nose-up throw pitched into its own climb and the flight fell short of what the " +
                 "throw measured. " +
                 "The five radio options are the whole of the flight selection, and they write one key, " +
-                "TechDisc.FlightEngine. The first of them - the app's default - is the simple tune of " +
+                "TechDisc.FlightEngine. The box under them, Controls.EngineKey, is the key that moves " +
+                "that selection to its next option without leaving the hole: P by default, through the " +
+                "five in the order they are listed here and round again from the last to the first. " +
+                "Each press writes TechDisc.FlightEngine exactly as a radio does, so the choice is " +
+                "kept - the pane's engine line reads it, the next throw flies it, the next launch " +
+                "starts on it - and a disc already in flight keeps the engine it left with, because " +
+                "the engine is decided at the release. Empty names no key and leaves these radios as " +
+                "the only way to choose. A name this build already uses is refused rather than doubled " +
+                "and the log says what that key does: F9, F10, F12, Z, X, Backspace and the four " +
+                "arrows. The game's own bindings are W A S D E C Q 1 2 Space Shift Ctrl Alt Enter " +
+                "Escape Tab PageUp PageDown Home End Comma Period and the arrows, and F switches the " +
+                "throwing arm - so a key outside those is one that costs no game control. " +
+                "The first of them - the app's default - is the simple tune of " +
                 "the base game: the game's own engine with the throw's speed times " +
                 FlightRule.SpeedScaleText() + " on the release and nothing else moved, so the game's " +
                 "aerodynamics, this hole's wind and this hole's terrain fly the disc as they do with " +
@@ -994,6 +1040,7 @@ namespace TechDiscModGui
                 _chkWindOff.Checked = st.ForceDisableWind;
                 _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine;
                 _windBox.Text = st.WindOverride ?? "";
+                _engineKeyBox.Text = st.EngineKey ?? "";
                 _chkRange.Checked = st.DrivingRangeCourse;
                 _chkRangeOnHole.Checked = st.DrivingRangeOnHole;
                 _rangeBaseBox.Text = st.DrivingRangeBaseLayout ?? "";
@@ -1156,7 +1203,7 @@ namespace TechDiscModGui
         private void Revert(ModState st)
         {
             _suppress = true;
-            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; CheckEngineOption(st.FlightOption); _chkWindOff.Checked = st.ForceDisableWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _windBox.Text = st.WindOverride ?? ""; _chkRange.Checked = st.DrivingRangeCourse; _chkRangeOnHole.Checked = st.DrivingRangeOnHole; _rangeBaseBox.Text = st.DrivingRangeBaseLayout ?? ""; }
+            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; CheckEngineOption(st.FlightOption); _chkWindOff.Checked = st.ForceDisableWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _windBox.Text = st.WindOverride ?? ""; _engineKeyBox.Text = st.EngineKey ?? ""; _chkRange.Checked = st.DrivingRangeCourse; _chkRangeOnHole.Checked = st.DrivingRangeOnHole; _rangeBaseBox.Text = st.DrivingRangeBaseLayout ?? ""; }
             _suppress = false;
         }
 
@@ -1324,6 +1371,18 @@ namespace TechDiscModGui
 
         internal static string RangeOnHoleLabel() =>
             "Harness: make the loaded hole that field, whatever course it is (Debug.DrivingRangeOnHole)";
+
+        /// <summary>
+        /// The engine cycle key's own text: what one press does and the entry that key writes, in
+        /// the same shape as the labels above it, so the selftest can read the two together and see
+        /// a box that renamed the selection without saying which key it wrote. "empty = no key" is
+        /// in the label because an empty box is a choice a person makes - the pane's engine note
+        /// drops its engine half when nothing is named, and a box that left it blank-looking would
+        /// read as a half-filled field rather than as no key at all.
+        /// </summary>
+        internal static string EngineKeyLabel() =>
+            "Key that selects the next engine in game, one press per option (" +
+            FlightRule.EngineKeyKey + "; empty = no key):";
 
         internal static string EngineOptionLabel(FlightEngineOption o)
         {

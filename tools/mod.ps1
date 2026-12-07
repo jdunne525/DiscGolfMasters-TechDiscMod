@@ -207,6 +207,23 @@ function Plugin-Config-Notes {
             $notes += "TechDisc.FlightEngine is $engine, which names none of the five options the plugin and the panel list (SimpleTunedBaseGame, BaseGameEngine, TunedBaseGameEngine, TechDiscNoWind, TechDiscWithWind): it is read as no choice, so a legacy switch decides and the app's default decides where none is on"
         }
     }
+    # The key that moves the selection in game. It is a control rather than a flight change, so it
+    # is only worth a line when it names nothing, names a key this build already uses, or names a
+    # key other than the default - the three states where pressing does not do what a person expects.
+    if ($t -match '(?ms)\[Controls\].*?^\s*EngineKey[ \t]*=[ \t]*([^\r\n]*)') {
+        $engineKey = $Matches[1].Trim()
+        $taken = @('f9', 'f10', 'f12', 'z', 'x', 'backspace', 'uparrow', 'downarrow', 'leftarrow', 'rightarrow')
+        $norm = ($engineKey -replace '[^A-Za-z0-9]', '').ToLower()
+        if ($engineKey -eq '') {
+            $notes += 'Controls.EngineKey names nothing, so no key changes the selected engine in game and the control panel''s five radios are the only way to choose one. tools\mod.cmd play-normal writes it as P: one press moves TechDisc.FlightEngine to the next of the five options and round again from the last to the first, writing the key each time so the choice is kept'
+        } elseif ($taken -contains $norm) {
+            $notes += "Controls.EngineKey is $engineKey, a key this build already uses - F9 swings or steps the pointer, F10 presses the UI driver and the launch-override line, F12 drives the menus and the game's debug UI, Z and X step the lie, Backspace walks back to it and the four arrows steer the aim - so the name is refused and no key moves the selection. Name another key (P, G, F7, Tab, PageUp) or empty for no cycle key at all"
+        } elseif ($norm -match '^\d+$') {
+            $notes += "Controls.EngineKey is $engineKey, a number rather than a key name, and the plugin refuses it: a key enum reads 1 as the key whose value happens to be 1, which is not the digit key anyone meant to write. Name the key the input system names it - Digit1 to Digit0 for the row of digits, Numpad0 to Numpad9 for the numpad, P, G, F7, Tab, PageUp for the rest - or leave it empty for no cycle key"
+        } elseif ($norm -ne 'p') {
+            $notes += "Controls.EngineKey is $engineKey rather than the default P: that key moves TechDisc.FlightEngine to the next of the five options on the tee, and round again from the last to the first, writing the key on every press so the pane's engine line, the next throw and the next launch all read the same choice"
+        }
+    }
     # The wind off, whichever engine is selected. It is not a sixth option, so a status that
     # names an engine and not this box can describe a windy flight where the air is calm.
     if ($t -match '(?ms)\[TechDisc\].*?^\s*ForceDisableWind\s*=\s*(\w+)') {

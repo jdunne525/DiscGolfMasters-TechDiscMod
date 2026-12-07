@@ -12,7 +12,8 @@
 //   * which physics engine the mod is loaded with - the app's flight selection, in the few
 //     words the box has room for (`FlightRule.PanelEngineLine`), with the wind the option asks
 //     for and `TechDisc.ForceDisableWind` taken into account; this is the pane's answer to
-//     "what is flying my discs";
+//     "what is flying my discs", and the cycle key moves it while the hole is loaded, so the
+//     line is a live reading of the selection rather than what the launch settled on;
 //   * what the link is doing, in one line: listening to which address, a throw detected, an
 //     attempt too slow to be a throw, no play token, a request failing. This is the line that
 //     answers "is it hearing my Tech Disc at all";
@@ -32,12 +33,13 @@
 //     flew with these numbers, once it has landed: the pane says what the last throw did.
 //     Which disc the game is holding is not on this box at all: the disc is the hole's, and the
 //     launch log line names it when it matters;
-//   * and at the bottom, in the smallest type on the box, the keys of both controls the box
-//     belongs to: `arrows aim  z left  x right  backspace = the lie`. It is the one line here
-//     that offers an action rather than reporting a state - the others are readings, and the
-//     two readings the arrows and the side step used to have on the box (`aim keys ...` and
-//     `sidestep ...`) are gone: their keys are still this line, and what a step or a turn did
-//     is in the throw's log line.
+//   * and at the bottom, in the smallest type on the box, the keys of the three controls the box
+//     belongs to: `arrows aim  z/x/backspace = the lie  P engine`. It is the one line here that
+//     offers an action rather than reporting a state - the others are readings, and the two
+//     readings the arrows and the side step used to have on the box (`aim keys ...` and
+//     `sidestep ...`) are gone: their keys are still this line, and what a step or a turn did is in
+//     the throw's log line. The last two words name the key that moves the `engine` line above;
+//     they come from Controls.EngineKey and are left off the line when that key names nothing.
 //
 // The launch-angle gauge this panel used to carry is gone. It was 240 px tall, it sat beside
 // the game's own gauge, and the three numbers on the angle line say the same thing in one line.
@@ -284,7 +286,7 @@ namespace TechDiscInput
         private void Update()
         {
             var title = Title();
-            var hint = SidestepHint();
+            var hint = KeyHint();
             LiveAim();
 
             // Only while a hole is actually loaded. What the panel says only matters when a
@@ -304,9 +306,9 @@ namespace TechDiscInput
                 }
             }
 
-            // The note names the keys of both controls the box belongs to; it moves with
-            // nothing, so it is read on every frame and written only when it differs from what is
-            // on screen.
+            // The note names the keys of the three controls the box belongs to, including the one
+            // that moves the engine line above it; the engine key is the only part that can move, so
+            // it is read on every frame and written only when it differs from what is on screen.
             if (hint != _lastHint)
             {
                 _lastHint = hint;
@@ -388,17 +390,18 @@ namespace TechDiscInput
         }
 
         /// <summary>
-        /// The one line that offers an action rather than a reading: the keys of both controls
-        /// the box belongs to. The step moves the lie you throw from and the arrows turn the
-        /// direction you throw along, and neither has a control of the game's own to point at -
-        /// the box no longer prints where a step left you or how far the arrows turned the aim,
-        /// so this note is the only place on the screen those keys are named. It is the one line
-        /// on this box with nothing else on screen for it, so it names all five keys in the
-        /// fewest words that stay inside the box's width at 14 px: 48 characters, about 373 px of
-        /// the 410 px the rect holds - and it was read off the screen at 1920x1080 with the whole
-        /// line drawn, no word cut.
+        /// The one line that offers an action rather than a reading: the keys of the three controls
+        /// the box belongs to. The step moves the lie you throw from, the arrows turn the direction
+        /// you throw along, and one key moves the flight selection this box's `engine` line reports -
+        /// the box's answer to "how do I change that line without leaving the hole". None of the
+        /// three has a control of the game's own to point at, and the box no longer prints where a
+        /// step left you or how far the arrows turned the aim, so this note is the only place on the
+        /// screen those keys are named. It is written by TechDiscThrowState.KeyHintLine, which is
+        /// what keeps it inside the box's width at the status font and drops the engine part of the
+        /// line when `Controls.EngineKey` names no key - a note that named a key doing nothing would
+        /// be the box saying something false about itself.
         /// </summary>
-        private static string SidestepHint() => "arrows aim  z left  x right  backspace = the lie";
+        private static string KeyHint() => TechDiscThrowState.KeyHintLine(FlightEngine.KeyWord());
 
         private static bool AddMode() =>
             LaunchMode == null || !LaunchMode.Value.Trim().StartsWith("Replace", StringComparison.OrdinalIgnoreCase);
@@ -431,6 +434,9 @@ namespace TechDiscInput
         /// selection, not the engine one particular disc flew: the rule in FlightRule hands a
         /// game-controls swing and every putt back to the game's own engine, and the first thing a
         /// disc touches hands a borrowed engine back - both are said in the throw's log line.
+        ///
+        /// It is read again on the box's own redraw, so a press of the cycle key shows up here: the
+        /// press writes the selection this line reads, which is the pane's side of that key.
         /// </summary>
         private static string EngineLine() =>
             FlightRule.PanelEngineLine(FlightEngine.Effective(out _), FlightEngine.ForceDisableWind());
@@ -640,7 +646,7 @@ namespace TechDiscInput
                 _imguiStatus = ImGuiStyle(StatusFont);
                 _imguiBody = ImGuiStyle(BodyFont);
             }
-            var hint = SidestepHint();
+            var hint = KeyHint();
 
             var top = (UnityEngine.Screen.height - PanelH) / 2f;   // centred vertically, as the canvas box is
 

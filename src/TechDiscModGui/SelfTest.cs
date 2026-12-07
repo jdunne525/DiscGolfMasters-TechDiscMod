@@ -15,6 +15,7 @@
 // failure.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -56,6 +57,7 @@ namespace TechDiscModGui
                 FlightOptionState();
                 EngineRuleState();
                 EngineOptionLabels();
+                EngineCycleKey();
                 DrivingRangeState();
                 DrivingRangeLabels();
                 BannerWithoutGame();
@@ -724,6 +726,102 @@ namespace TechDiscModGui
             Check("the fourth says a TechDisc path in still air", labels[3].Contains("TechDisc servers") && labels[3].Contains("still air"));
             Check("the fifth says that path with the wind added", labels[4].Contains("with wind simulation"));
             Check("and the five say five different things", labels.Distinct().Count() == 5);
+        }
+
+        /// <summary>
+        /// The key that changes the selected engine in game: Controls.EngineKey. What these checks
+        /// hold to are the three things a press promises. It walks the panel's five options in the
+        /// panel's own order and comes round again, so five presses leave the selection where it was
+        /// rather than somewhere else. It names one key rather than a sentence, and a name this
+        /// build already uses is refused, because a key that also swings the disc or steps the lie
+        /// would do both on every press. And it reads back out of the config as the plugin reads it,
+        /// including empty, which is a person asking for no key rather than a blank that silently
+        /// means P.
+        /// </summary>
+        private static void EngineCycleKey()
+        {
+            // One press per option, in the order the panel lists them, and round again.
+            var seen = new List<FlightEngineOption>();
+            var at = FlightRule.DefaultOption;
+            for (var i = 0; i < FlightRule.Options.Length; i++)
+            {
+                at = FlightRule.Next(at);
+                seen.Add(at);
+            }
+            Check("one press takes the selection to the next option the panel lists",
+                  seen[0] == FlightRule.Options[1] && seen[1] == FlightRule.Options[2] &&
+                  seen[2] == FlightRule.Options[3] && seen[3] == FlightRule.Options[4]);
+            Check("and the last option wraps back to the first rather than running off the list",
+                  seen[4] == FlightRule.Options[0] && seen[4] == FlightRule.DefaultOption);
+            var round = FlightRule.DefaultOption;
+            for (var i = 0; i < FlightRule.Options.Length; i++) round = FlightRule.Next(round);
+            Check("five presses are back where the press started", round == FlightRule.DefaultOption);
+            for (var i = 0; i < FlightRule.Options.Length; i++)
+                Check("the press from option " + i + " says which of the five it landed on",
+                      FlightRule.PositionText(FlightRule.Options[i]) == (i + 1) + " of " +
+                      FlightRule.Options.Length);
+            Check("and the option a press reaches is still the option the panel writes",
+                  FlightRule.Key(FlightRule.Next(FlightRule.Options[4])) ==
+                  FlightRule.Key(FlightRule.Options[0]));
+
+            // A key name as the config holds it: the input system spells the arrow keys
+            // "LeftArrow", a hand-edited cfg spells them any way a person types them.
+            Check("a key name is read past how it was spelled",
+                  FlightRule.NormalizeKey("Left-Arrow") == "leftarrow" &&
+                  FlightRule.NormalizeKey("left arrow") == "leftarrow" &&
+                  FlightRule.NormalizeKey("P") == "p" &&
+                  FlightRule.NormalizeKey(" PageUp ") == "pageup");
+
+            // The keys this build already uses. A cycle key on one of them would put two actions
+            // on one press, so the name is refused and the refusal says what that key does.
+            foreach (var taken in new[] { "F9", "F10", "F12", "Z", "X", "Backspace", "UpArrow",
+                                          "DownArrow", "LeftArrow", "RightArrow" })
+                Check("the cycle key refuses " + taken + ", which this build already uses",
+                      FlightRule.IsReservedKey(taken) && FlightRule.ReservedKeyUse(taken) != null);
+            Check("and refuses them however they were spelled",
+                  FlightRule.IsReservedKey("left-arrow") && FlightRule.IsReservedKey("  f9 "));
+            foreach (var free in new[] { "P", "G", "F7", "Tab", "PageUp", "Home", "End", "Comma", "Period" })
+                Check("and accepts " + free + ", which the mod uses for nothing", !FlightRule.IsReservedKey(free));
+            Check("a name that belongs to nothing is not refused, and says nothing",
+                  !FlightRule.IsReservedKey("Whatever") && FlightRule.ReservedKeyUse("Whatever") == null);
+            Check("and an empty name is not a taken key",
+                  !FlightRule.IsReservedKey("") && !FlightRule.IsReservedKey(null));
+            // A name that is only digits. An enum reads "1" as the key whose value is 1, which is
+            // not the digit key anyone meant to write, so a number is refused rather than guessed
+            // at - the digit keys are named Digit1 to Digit0 and the numpad's Numpad0 to Numpad9.
+            Check("a number is refused as a key name rather than read as some key's value",
+                  FlightRule.IsNumericKeyName("1") && FlightRule.IsNumericKeyName("12") &&
+                  !FlightRule.IsNumericKeyName("Digit1") && !FlightRule.IsNumericKeyName("Numpad1") &&
+                  !FlightRule.IsNumericKeyName("P") && !FlightRule.IsNumericKeyName(""));
+            Check("the default key is a name the mod uses for nothing",
+                  !FlightRule.IsReservedKey(FlightRule.DefaultEngineKey) &&
+                  FlightRule.NormalizeKey(FlightRule.DefaultEngineKey) == "p");
+
+            // The key the panel offers, in the panel's own words: the label names the entry it
+            // writes, because every control on this page says so and a box that renamed the
+            // selection without saying which key it wrote is a mystery on the page.
+            var keyLabel = MainForm.EngineKeyLabel();
+            Check("the panel's engine-key box names the entry it writes",
+                  keyLabel.Contains("Controls.EngineKey"));
+            Check("and says what an empty box means", keyLabel.Contains("no key"));
+            Check("and does not claim a key the config did not name", !keyLabel.Contains("FlightEngine"));
+
+            // The key through the config file, the way the plugin's own entry reads it: BepInEx
+            // writes a description line above every value, so a cfg that only describes the key is
+            // no value, and an empty value is a person asking for no cycle key at all.
+            var described = "[Controls]\n# One key that changes which physics engine the tech disc flies on.\n# Default value: P\nEngineKey = \n";
+            Check("a config that describes the key and holds nothing asks for no key",
+                  IniFile.Read(described, "Controls", "EngineKey") == "");
+            Check("a config that never mentions it is the plugin's default",
+                  IniFile.Read("[TechDisc]\nBaseUrl = https://api.techdisc.com\n", "Controls", "EngineKey") == null);
+            Check("a named key reads back as it was written",
+                  IniFile.Read(IniFile.Set(described, "Controls", "EngineKey", "F7"), "Controls", "EngineKey") == "F7");
+            Check("and the flight selection survives that write",
+                  IniFile.Read(IniFile.Set(described, "TechDisc", "FlightEngine", "TunedBaseGameEngine"),
+                               "TechDisc", "FlightEngine") == "TunedBaseGameEngine");
+            var plain = new ModState();
+            Check("a state with no config file shows the plugin's default key",
+                  plain.EngineKey == FlightRule.DefaultEngineKey);
         }
 
         /// <summary>

@@ -35,6 +35,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using TechDiscInput;
 
 namespace TechDiscPanelCheck
@@ -119,6 +120,7 @@ namespace TechDiscPanelCheck
             TheDiscSpinOnAPath();
             TheEngineFollowsHowTheDiscWasThrown();
             TheFiveEngineOptions();
+            TheKeyThatChangesTheEngine();
             TheWindOptionAndTheBoxThatOverridesIt();
             AnOldConfigStillNamesItsEngine();
             TheOverrideAndTheMeasurementRun();
@@ -1713,6 +1715,77 @@ namespace TechDiscPanelCheck
                       == FlightEngineKind.SimpleTunedGameEngine);
             Check("the base game engine's sentence says installed, not tuned",
                   FlightRule.OptionText(FlightEngineOption.BaseGameEngine, false).Contains("exactly as installed"));
+        }
+
+        /// <summary>
+        /// The key that changes the selected engine in game, and the two things a press is judged
+        /// by on the pane: the `engine` line it moves, and the note under the numbers that names the
+        /// key. The pane is where a press is read back, so these check the press against the box
+        /// rather than against the config: a press that left the engine line saying the old engine
+        /// would be a key with no visible answer, and a note naming a key that was refused, or
+        /// naming nothing, would be the box lying about itself.
+        /// </summary>
+        private static void TheKeyThatChangesTheEngine()
+        {
+            // One press, the next option, and round again - the order being the panel's, so a press
+            // and a click cannot walk the five in two different orders.
+            var walk = new List<FlightEngineOption>();
+            for (var at = FlightRule.DefaultOption; walk.Count < FlightRule.Options.Length * 2; at = FlightRule.Next(at))
+                walk.Add(FlightRule.Next(at));
+            Check("a press walks the five in the panel's order and comes round twice without slipping",
+                  walk[0] == FlightRule.Options[1] && walk[3] == FlightRule.Options[4] &&
+                  walk[4] == FlightRule.Options[0] && walk[9] == FlightRule.Options[0]);
+            Check("so five presses leave the selection where the first press found it",
+                  walk[4] == FlightRule.DefaultOption);
+
+            // The pane's engine line is what a press answers on, so the five options have to say
+            // five different things on it: two options the box says the same way would be a press
+            // whose effect nobody can see.
+            var lines = new HashSet<string>();
+            foreach (var o in FlightRule.Options)
+                lines.Add(FlightRule.PanelEngineLine(o, false));
+            Check("and the pane says each of the five differently, so a press shows up on the box",
+                  lines.Count == FlightRule.Options.Length);
+            Check("each line still names an engine rather than a mode, and says no more than the box holds",
+                  lines.All(l => l.StartsWith("engine  ") && l.Length <= 44));
+            Check("the wind box moves the one option that asks for a wind and no other line",
+                  FlightRule.PanelEngineLine(FlightEngineOption.TechDiscWithWind, true)
+                      .Contains("wind off") &&
+                  FlightRule.PanelEngineLine(FlightEngineOption.TechDiscWithWind, false)
+                      .Contains("with wind") &&
+                  FlightRule.PanelEngineLine(FlightEngineOption.BaseGameEngine, true)
+                      == FlightRule.PanelEngineLine(FlightEngineOption.BaseGameEngine, false));
+
+            // The note under the numbers. It offers an action rather than a reading, and the engine
+            // half of it is the only half that can move: it names the key the config bound the cycle
+            // to, drops that half when nothing is bound, and never runs past the box's width for a
+            // name longer than any single key.
+            var dflt = TechDiscThrowState.KeyHintLine(FlightRule.DefaultEngineKey);
+            Check("the note names the key the cycle is bound to, beside the keys of the other controls",
+                  dflt.Contains("arrows aim") && dflt.Contains("z/x/backspace") &&
+                  dflt.Contains(FlightRule.DefaultEngineKey + " engine"));
+            Check("and it stays inside the width the note was read at on the box",
+                  dflt.Length <= TechDiscThrowState.WarnMaxChars);
+            Check("a key named by nothing is no key, so the note says no key",
+                  !TechDiscThrowState.KeyHintLine(null).Contains("engine") &&
+                  !TechDiscThrowState.KeyHintLine("").Contains("engine") &&
+                  !TechDiscThrowState.KeyHintLine("   ").Contains("engine"));
+            Check("and the keys of the step and the arrows are on the line whatever the engine half does",
+                  TechDiscThrowState.KeyHintLine(null).Contains("z/x/backspace") &&
+                  TechDiscThrowState.KeyHintLine(null).Contains("arrows aim"));
+            foreach (var word in new[] { "P", "G", "F7", "Tab", "PageUp", "Space", "Enter", "Home",
+                                          "End", "Comma", "Period", "Numpad0" })
+                Check("a key called " + word + " is named on the line and inside the box",
+                      TechDiscThrowState.KeyHintLine(word).Contains(word + " engine") &&
+                      TechDiscThrowState.KeyHintLine(word).Length <= TechDiscThrowState.WarnMaxChars);
+            Check("a name longer than the box keeps the keys of the other controls and clips the name",
+                  TechDiscThrowState.KeyHintLine("LeftShift").Contains("arrows aim") &&
+                  TechDiscThrowState.KeyHintLine("LeftShift").Contains("z/x/backspace") &&
+                  TechDiscThrowState.KeyHintLine("LeftShift").Length <= TechDiscThrowState.WarnMaxChars);
+            var longName = TechDiscThrowState.KeyHintLine("NotAKeyAtAllButHandWrittenSoLong");
+            Check("and a hand-written name the length of a sentence costs the note a word, not the note",
+                  longName.Length <= TechDiscThrowState.WarnMaxChars &&
+                  longName.Contains("arrows aim") && longName.Contains("engine"));
         }
 
         /// <summary>

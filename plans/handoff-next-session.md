@@ -1956,3 +1956,122 @@ harness file over it: the stub's `BaseUrl`, `AutoThrow = false`, `EnableUIDriver
 real install's config was not touched — the game is left in normal play. `README.md`'s description of
 the box and of the arrow keys was rewritten to what it prints now; `img\screenshots_a.png` is still
 the player's older image, which is item 4 of `plans\todo-left-open.md`.
+
+## Added 2026-12-07 (task `Kya7nrRF-VW_`): one key on the tee moves the selected physics engine
+
+The ask was a keyboard key that changes which physics engine the tech disc flies on, toggles
+between the options available, keeps the choice once made, and shows the new selection on the pane
+on the left. It is `Controls.EngineKey`, **P** by default, and one press moves
+`TechDisc.FlightEngine` to the next of the five options the panel lists and round again from the
+last to the first. The pane answer was the interesting half: the `engine` line already read the
+selection on every redraw, so a press needed no redraw code at all — only the press writing the
+same key the radio writes — while the small key note under the numbers had to gain the key's name
+and lose it again when nothing names one.
+
+* **The cycle is `FlightRule.Next(option)`** = `Options[Position(o) % Options.Length]`, in the
+  panel's own order (`SimpleTunedBaseGame, BaseGameEngine, TunedBaseGameEngine, TechDiscNoWind,
+  TechDiscWithWind`), so five presses are back where the first started and a press and a click
+  cannot walk the five in two different orders. `Position`/`PositionText` say `3 of 5` in the
+  press's log line. One key and a wrap rather than five switches, because the selection is one
+  value: running past the last option has to land somewhere, and the first is where someone who
+  pressed too many times wants to come back to.
+* **A press writes, through the same writer the settle uses.** `Plugin.WriteFlightOption(option)`
+  is extracted out of `SettleFlightOption` and is what both the startup settle and a press call:
+  `TechDisc.FlightEngine` plus the three switches the selection replaced (`SimulatedFlight`,
+  `TunedFlight`, `SimulatedFlightWind`, the last following `FlightRule.WindFlies` so
+  `TechDisc.ForceDisableWind` still outranks the option that asks for a wind), then one save. That
+  is the retention: the choice goes into the file the next launch reads, not into this session's
+  memory, and the panel's radio and a press cannot leave the file holding two engines. The static
+  writers save through `Plugin._cfg` — a `BepInEx.Configuration.ConfigFile` taken from `Config` in
+  `Load()` — because `Config` is `BasePlugin`'s instance property and the frame loop is an injected
+  component, not the plugin's own object. (`BepInEx.Configuration.BaseConfig` does not exist in
+  BepInEx 6; `ConfigFile` is the type.)
+* **The key is read from the config, not hard-wired.** `FlightEngine.TryCycleKey` answers the
+  `UnityEngine.InputSystem.Key` the name means, the input system's own word for it, or the reason
+  it names nothing; `KeyWord()` is the word the pane prints; `CycleKeyControl(kb)` caches the
+  lookup per distinct name (the frame loop asks every frame, and a config the panel rewrote while
+  the game ran is picked up when the name changes, with no restart); `CycleKeyText()` is the
+  startup line. `Keyboard`'s indexer is generated as the non-standard `get_Item(Key)` by the proxy
+  assembly, so it is called by name — `kb[_cycleKey]` will not compile.
+* **Three kinds of name are refused, with the reason said.** A name this build already uses —
+  `F9`, `F10`, `F12`, `Z`, `X`, `Backspace`, the four arrows — because a cycle key on one of them
+  would put two actions on one press, and `FlightRule.ReservedKeyUse` says which action owns it. A
+  name that is only digits, because `Enum.Parse` reads `"1"` as the key whose *value* is 1 —
+  `Space` — so a person who wrote the digit key they wanted would press a key they did not write;
+  the digit keys are `Digit1`…`Digit0` and the numpad's `Numpad0`…`Numpad9`. And a name the enum
+  does not know. Names are compared with `FlightRule.NormalizeKey` (letters and digits only,
+  lowercase), so `Left-Arrow`, `left arrow` and `LeftArrow` are one key. Startup logs `ENGINE KEY:`
+  with the key and what a press does, or `ENGINE KEY OFF` with the reason; `tools\mod.cmd status`
+  says the same three things about the key in the file (names nothing / refused / not the default).
+* **P, chosen by reading the game's bindings.** The shipped input asset binds `<Keyboard>/w a s d e
+  c q 1 2 space shift ctrl alt enter escape tab pageUp pageDown home end comma period` plus the
+  four arrows, and `F` is the game's own arm switch (measured, not read off that asset), so `P` is
+  a key that costs no game control and is not one of this mod's own. It is a config entry rather
+  than a fixed key because the one key free on somebody's keyboard is not the one free on
+  another's; the panel has a `Save key` box under the five radios for it.
+* **The pane's note carries the key, and drops it when there is none.**
+  `TechDiscThrowState.KeyHintLine(word)` is the line — `arrows aim  z/x/backspace = the lie  P
+  engine` — written by `StatusHud.KeyHint()` at the 14 px status font inside the existing
+  `WarnMaxChars` 48. It is in `TechDiscThrowState` for the same reason the status line is: `Text`
+  clips to its rect, and the width is now a function of a name the config can rename; the second
+  form (`… = lie`) is what a long name costs rather than what it pushes off the box, and a name
+  longer than any single key gives way with the box's own `~`. With no cycle key the engine half is
+  simply absent, because a note naming a key that does nothing is the box saying something false
+  about itself.
+* **What a press does not touch:** the wind box, the always-use-selected box, and the rule about
+  which discs the engine is put on (`FlightRule.Decide` still hands a game-controls swing and every
+  putt to the game's engine). A disc already in the air keeps the engine it left with, because every
+  engine asks which one it is at the release. The press is read in the same frame loop as `Z`/`X`/
+  `Backspace`, with the same edge detection, and works in a menu as well as on a hole — the choice
+  is about the next throw wherever that throw is made.
+
+Measured in `_sandbox\game-full` at 1920x1080 (`_sandbox\run-engine-key.sh`, Canon Park 1, no API
+so the link line says `link error`, `Debug.EnableUIDriver` for the menu walk). Startup:
+`ENGINE KEY: P moves the flight selection to the next option (Controls.EngineKey) …` beside
+`FLIGHT PHYSICS: THE GAME'S OWN PHYSICS ENGINE … (BaseGameEngine)`, `Harmony patches applied: 24`.
+Six presses walked the cycle and the wrap, each logging `flight engine: <from> -> <to> (n of 5 …)`:
+`TechDiscNoWind → TechDiscWithWind (5 of 5)`, `TechDiscWithWind → SimpleTunedBaseGame (1 of 5)`,
+then `1→2→3→4→5`. The box read `engine  game physics, tuned`, then `engine  Tech Disc flight, no
+wind`, then `engine  Tech Disc flight, with wind`, with `arrows aim  z/x/backspace = the lie  P
+engine` under it — three crops in `screenshots\`. The file ended on
+`FlightEngine = TechDiscWithWind`, `SimulatedFlight = true`, `TunedFlight = false`,
+`SimulatedFlightWind = false`. A second launch on that file (`_sandbox\run-engine-key2.sh`) started
+on `FLIGHT PHYSICS: TECHDISC SIMULATION (TechDiscWithWind)` and drew
+`engine  Tech Disc flight, with wind` — the press's choice, on a launch that never saw the press.
+The same launch with `EngineKey = Z` logged `ENGINE KEY OFF - 'Z' is refused because Z steps one
+metre left of the aim …`, drew the note as `arrows aim  z/x/backspace = the lie` with no engine half
+(`screenshots\techdisc-engine-key-no-key-note-panel.png`), and two `P` presses logged no
+`flight engine:` line at all.
+
+`cmd //c "tools\panel-test.cmd"` reads `== 596 passed, 0 failed ==` (the new checks: a press walking
+the five twice without slipping, the five pane lines differing from each other and each inside the
+rect, the wind box moving only the option that asks for a wind, the note naming the bound key, the
+note saying no key when nothing is bound, twelve key names inside the width, a hand-written name
+costing a word rather than the note). `cmd //c "tools\mod-gui.cmd --selftest"` reads
+`== 284 passed, 0 failed ==` (the cycle order and wrap, position text, the ten refused names however
+spelled, nine free names accepted, a number refused, the panel's box naming the entry it writes and
+what an empty box means, and the key read back out of a cfg the way the plugin's entry reads it).
+`dotnet test tests\TechDiscPhysics.Tests` reads `Failed: 0, Passed: 74`,
+`cmd //c "tools\uninstall-test.cmd"` reads `== 64 passed, 0 failed ==`, and
+`bash tools\techdisc-reader-test.sh` reads `== 32 passed, 0 failed ==` (one earlier run took a
+failure off the stub's rate limit, as before). Both builds are clean, the plugin's only warning
+still the pre-existing `FlightRecorder.cs` CS0472.
+
+The dll is in the person's install — `C:\Games\DiscGolfMasters_TechDiscMod\BepInEx\plugins\TechDiscInput.Il2Cpp.dll`,
+md5 `43b608ba2656985f647d4e881dfa6404`, the same as `bin\Release\net6.0\`,
+`_sandbox\deploy-il2cpp\` and `_sandbox\game-full\`; it stamps `0.1.25+9a8f1816-dirty`, built before
+this commit. The game is stopped, `_sandbox\game-full\BepInEx\config` is back on
+`tools\normal-play.cfg` (the driver had staged `P-engine-key.cfg` over it, and its `EngineKey = Z`
+with it), and `tools\mod.cmd play-normal` put the real install's config back on play with
+`Controls.EngineKey = P` — `tools\mod.cmd status` says nothing about the key at P, which is the
+quiet, correct reading. `README.md` gained "The key that changes the engine" and its pane paragraph
+now prints the note as the box prints it; `tools\normal-play.cfg` names `EngineKey = P` with why an
+empty key is a choice rather than a default.
+
+One thing the walk taught that is worth keeping: `tools\ui-index.py` matches a needle against the
+`button[N]` lines of the newest dump, and those lines carry the button's own screen position, which
+is not the position the `UI pointer:` line prints for the same button — the `ar-go.sh` needle
+`CourseConditions(Clone)  @(274` matched the pointer line of an older window and answers -1 now.
+Name the button, not its coordinates. And the EA build's `enter` that dismisses the modification
+dialog also presses whatever the menu has focused: this walk reached the course cards without any
+`F10` at all, so a missing `SideMenu_New/PlayButton` in a dump is not always a dialog.

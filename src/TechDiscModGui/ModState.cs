@@ -169,6 +169,13 @@ namespace TechDiscModGui
         /// this build can load, Canon Park first. A name that matches nothing is why a card is not
         /// added, and the log says it.
         public string DrivingRangeBaseLayout = "";
+        /// <summary>
+        /// Controls.EngineKey: the key that moves the flight selection to its next option in game.
+        /// The plugin's default ("P") when the file names nothing, because that is what the next
+        /// launch will answer; empty in the file means no key, which is what the report says rather
+        /// than what it hides behind the default.
+        /// </summary>
+        public string EngineKey = FlightRule.DefaultEngineKey;
 
         public DateTime PluginBuiltUtc;
         public DateTime LogLastWriteUtc;
@@ -324,6 +331,12 @@ namespace TechDiscModGui
             s.AlwaysUseSelectedEngine = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "AlwaysUseSelectedEngine"));
             s.TestFlightEngine = cfgText != null && IsTrue(IniFile.Read(cfgText, "Debug", "TestFlightEngine"));
             s.WindOverride = cfgText == null ? "" : (IniFile.Read(cfgText, "Debug", "WindOverride") ?? "");
+            // The key that cycles the selection in game. The plugin's default when the file says
+            // nothing; a key the file holds is shown as it was written, because a name the input
+            // system does not read is a thing worth seeing rather than a box that silently shows P.
+            s.EngineKey = cfgText == null
+                          ? FlightRule.DefaultEngineKey
+                          : (IniFile.Read(cfgText, "Controls", "EngineKey") ?? FlightRule.DefaultEngineKey).Trim();
             s.FlightDebugMode = FlightDebugModeOf(cfgText);
             s.BaseUrl = cfgText == null ? TechDiscClient.DefaultBaseUrl : NonEmpty(IniFile.Read(cfgText, "TechDisc", "BaseUrl"), TechDiscClient.DefaultBaseUrl);
 

@@ -7,7 +7,13 @@
 // testing an engine on purpose, and whether the disc about to fly left with a Tech Disc throw's
 // numbers.
 //
-// The selection lives in one key, TechDisc.FlightEngine, and the panel's radio writes it. The
+// The selection lives in one key, TechDisc.FlightEngine, and two things write it: the app's radio,
+// and one key pressed in game - Controls.EngineKey, P by default, which moves the selection to the
+// next option the panel lists and round again. A press writes the same key a radio writes, through
+// the same writer in Plugin.cs, because a choice made on the tee that only lived in this session's
+// memory would be gone on the next launch and would not match what the panel shows. Which discs
+// that engine is put on is the rule below and nothing else: a press moves the selection, not the
+// wind box, not the override box, not the rule. The
 // three switches that selection replaced - TechDisc.SimulatedFlight, TechDisc.TunedFlight and
 // TechDisc.SimulatedFlightWind - are still read, and they are still what the two engines drive: a
 // config file that says one of them is on means that engine, because a harness cfg or a file an
@@ -52,6 +58,13 @@ namespace TechDiscInput
         /// and putts flown by the game's engine unmodified.
         internal static ConfigEntry<bool> WindOffOption;
 
+        /// Controls.EngineKey: the key that cycles the selection in game, one press per option in
+        /// the order the panel lists them. Empty names no key, and then the control panel's radio
+        /// is the selection's only control. What a press writes is TechDisc.FlightEngine - the same
+        /// one key the radio writes - which is why a press is kept: the choice goes into the file
+        /// the next launch reads, not only into this session's memory.
+        internal static ConfigEntry<string> CycleKeyEntry;
+
         // The three switches the five radio options replaced. They are the runtime state the two
         // engines drive - the plugin keeps them equal to whatever the selection settled on - and
         // an on while the selection key names nothing is also a legacy config naming an engine.
@@ -90,6 +103,142 @@ namespace TechDiscInput
 
         /// <summary>Whether the force-disable-wind box is on.</summary>
         internal static bool ForceDisableWind() => WindOffOption != null && WindOffOption.Value;
+
+        /// The name Controls.EngineKey holds, trimmed, empty when the entry is missing or holds
+        /// nothing.
+        internal static string RawCycleKey() =>
+            CycleKeyEntry == null ? "" : (CycleKeyEntry.Value ?? "").Trim();
+
+        /// <summary>
+        /// What the cycle key's name means: the key it names and the input system's own word for it
+        /// ("p", "Left-Arrow" and "left arrow" answer "P", "LeftArrow", "LeftArrow"), or the reason
+        /// it names no key. The word is what the pane's note prints, so the box says the key rather
+        /// than whatever spelling a config was edited with, and a name that is refused is said with
+        /// the action that already owns that key.
+        ///
+        /// The name has to be a name, not a number: an enum parses "1" as the key whose value is 1,
+        /// which is Space, and a person who wrote the digit key they wanted would get a key they did
+        /// not write. The digit keys are named `Digit1` to `Digit0` for that reason, and a name that
+        /// only reads as a number is refused with that said.
+        /// </summary>
+        internal static bool TryCycleKey(out UnityEngine.InputSystem.Key key, out string word,
+                                         out string whyNot)
+        {
+            key = UnityEngine.InputSystem.Key.None;
+            word = null;
+            whyNot = null;
+            var name = RawCycleKey();
+            if (name.Length == 0)
+            {
+                whyNot = FlightRule.EngineKeyKey + " names nothing, so no key moves the selection in game";
+                return false;
+            }
+            if (FlightRule.IsReservedKey(name))
+            {
+                var use = FlightRule.ReservedKeyUse(name) ?? "this build already uses that key";
+                whyNot = "'" + name + "' is refused because " + use + " - name another key in " +
+                         FlightRule.EngineKeyKey + " to put the cycle on one";
+                return false;
+            }
+            var normalized = FlightRule.NormalizeKey(name);
+            if (normalized.Length == 0)
+            {
+                whyNot = "'" + name + "' holds no key name in it";
+                return false;
+            }
+            if (FlightRule.IsNumericKeyName(name))
+            {
+                whyNot = "'" + name + "' is a number, not a key name - the digit keys are Digit1 to " +
+                         "Digit0 and the numpad's Numpad0 to Numpad9, so the key is named as one of " +
+                         "those rather than as its number";
+                return false;
+            }
+            try
+            {
+                var k = (UnityEngine.InputSystem.Key)Enum.Parse(typeof(UnityEngine.InputSystem.Key),
+                                                               normalized, true);
+                if (k == UnityEngine.InputSystem.Key.None)
+                {
+                    whyNot = "'" + name + "' is the name for no key";
+                    return false;
+                }
+                if (!string.Equals(k.ToString(), normalized, StringComparison.OrdinalIgnoreCase))
+                {
+                    whyNot = "'" + name + "' reads as the number " + (int)k + " rather than as a key " +
+                             "name - the digit keys are Digit1 to Digit0, the numpad's Numpad0 to " +
+                             "Numpad9, so name the key and not its number";
+                    return false;
+                }
+                key = k;
+                word = k.ToString();
+                return true;
+            }
+            catch (Exception)
+            {
+                whyNot = "'" + name + "' is not a key name the input system knows - " +
+                         FlightRule.DefaultEngineKey + ", G, F7, Tab or PageUp are names it reads, " +
+                         "and empty asks for no cycle key at all";
+                return false;
+            }
+        }
+
+        /// <summary>The key word the pane's note names, or null when no key cycles the selection -
+        /// which is also why the note drops that part of its line.</summary>
+        internal static string KeyWord()
+        {
+            if (!TryCycleKey(out _, out var word, out _)) return null;
+            return word;
+        }
+
+        // The name the two fields below were worked out from, the key it names, and whether that
+        // name was usable. The frame loop asks for the key every frame, so a name is read once per
+        // distinct value; a config the control panel rewrote while the game ran is picked up by
+        // the name changing, with no restart.
+        private static string _cycleNameSeen;
+        private static UnityEngine.InputSystem.Key _cycleKey = UnityEngine.InputSystem.Key.None;
+        private static bool _cycleUsable;
+
+        /// <summary>The KeyControl to watch this frame, or null when no key cycles the selection or
+        /// the keyboard has none. Read once per name, for the reason above.</summary>
+        internal static UnityEngine.InputSystem.Controls.KeyControl CycleKeyControl(
+            UnityEngine.InputSystem.Keyboard kb)
+        {
+            if (kb == null) return null;
+            var name = RawCycleKey();
+            if (name != _cycleNameSeen)
+            {
+                _cycleNameSeen = name;
+                _cycleUsable = TryCycleKey(out var key, out _, out _);
+                _cycleKey = _cycleUsable ? key : UnityEngine.InputSystem.Key.None;
+            }
+            if (!_cycleUsable) return null;
+            // The keyboard's own lookup by key code. `Keyboard`'s indexer is generated as the
+            // non-standard accessor `get_Item(Key)` by the proxy assembly, so it is called by name
+            // rather than with []; a key the layout does not carry answers null, which is the same
+            // answer as a name that named no key.
+            try { return kb.get_Item(_cycleKey); }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>
+        /// Said once at startup beside the flight lines: which key moves the selection, what one
+        /// press does, and where the choice goes. A session whose engine line will not move is the
+        /// wrong conclusion when the name was refused or left empty, so the refusal and its reason
+        /// are logged as plainly as the key itself.
+        /// </summary>
+        internal static string CycleKeyText()
+        {
+            if (!TryCycleKey(out _, out var word, out var whyNot))
+                return "ENGINE KEY OFF - " + whyNot + ". The control panel's five radios are the " +
+                       "selection's only other control, and " + FlightRule.OptionKey + " holds what " +
+                       "the next throw flies";
+            return "ENGINE KEY: " + word + " moves the flight selection to the next option " +
+                   "(" + FlightRule.EngineKeyKey + "), through the five the panel lists and round " +
+                   "again - " + FlightRule.OptionKey + " is written on every press, so the choice " +
+                   "is kept through a restart, the pane's engine line reads it, and the next throw " +
+                   "flies it (a disc already in flight keeps the engine it left with, because the " +
+                   "engine is decided at the release)";
+        }
 
         /// <summary>
         /// The engine this session is set to fly discs on: the radio's value, or the engine the

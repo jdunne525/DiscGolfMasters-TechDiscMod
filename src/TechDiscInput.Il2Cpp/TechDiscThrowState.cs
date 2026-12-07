@@ -472,6 +472,44 @@ namespace TechDiscInput
         internal const int WarnMaxChars = 48;
 
         /// <summary>
+        /// The key note under the throw's numbers - the box's one line that offers an action
+        /// rather than reporting a state. It names the keys of the three controls the box belongs
+        /// to: the arrows that aim, the step to the side and back to the lie, and the one key that
+        /// moves the flight selection to its next option.
+        ///
+        /// It is here rather than in StatusHud for the reason the status line is: `Text` clips to
+        /// its rect rather than growing, and the note now carries a key that `Controls.EngineKey`
+        /// can rename, so the width is a function of what the config holds. It keeps
+        /// `WarnMaxChars` - the 48 characters the note was read at on screen, about 373 px of the
+        /// rect's 410 px - and the two forms are the note with room for the key's name and the
+        /// note with a word less, which is what a long key name costs rather than what it pushes
+        /// off the box.
+        ///
+        /// `engineKeyWord` is the key the cycle is bound to, as the input system names it ("P",
+        /// "F7", "Tab"), or null/empty when `Controls.EngineKey` names nothing. The note never
+        /// names a key that does nothing: with no cycle key the engine part of the line is simply
+        /// not there, and the radio in the control panel is the selection's only control.
+        /// </summary>
+        internal static string KeyHintLine(string engineKeyWord)
+        {
+            const string keys = "arrows aim  z/x/backspace = the lie";
+            const string keysShort = "arrows aim  z/x/backspace = lie";
+            const string suffix = " engine";
+            if (string.IsNullOrEmpty(engineKeyWord)) return keys;
+
+            var word = engineKeyWord.Trim();
+            if (word.Length == 0) return keys;
+            if (keys.Length + 2 + word.Length + suffix.Length <= WarnMaxChars)
+                return keys + "  " + word + suffix;
+            if (keysShort.Length + 2 + word.Length + suffix.Length <= WarnMaxChars)
+                return keysShort + "  " + word + suffix;
+            // A name longer than any single key is a hand-written config's mistake, not a key: the
+            // name gives way (with the box's own `~`) rather than the rest of the note.
+            var room = WarnMaxChars - keysShort.Length - 2 - suffix.Length;
+            return keysShort + "  " + Short(word, Math.Max(1, room)) + suffix;
+        }
+
+        /// <summary>
         /// The one line that says a throw's hand and the game's hand are not the same hand, and
         /// what to press: null when both hands are known and agree, or when either is unknown.
         ///

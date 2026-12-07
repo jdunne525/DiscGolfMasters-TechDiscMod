@@ -262,6 +262,18 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> _aimKeys;
         internal static ConfigEntry<float> _aimKeyStrength;
 
+        // Controls.EngineKey: the key that cycles the flight selection in game. The cycle itself is
+        // FlightRule.Next, the writing is WriteFlightOption below, and the press is read in the
+        // frame loop; this is the one entry that says which key carries it and, when it is empty,
+        // that no key does.
+        internal static ConfigEntry<string> _engineKey;
+
+        // The plugin's own config, held for the static writers: Config is BasePlugin's instance
+        // property, and the two things that put a flight selection into the file - the settle at
+        // Awake and one press of the cycle key on the game's frame - are both static, because the
+        // frame loop is an injected component rather than part of the plugin's own object.
+        private static BepInEx.Configuration.ConfigFile _cfg;
+
         // A Tech Disc throw's numbers go onto LaunchOverride (memory, for the one disc that
         // flies with them), not onto the Launch.* config entries: BepInEx saves those, so a
         // throw written there outlived the session and threw every later disc - including
@@ -270,6 +282,7 @@ namespace TechDiscInput
         public override void Load()
         {
             Log = base.Log;   // static handle so the patch classes can log too
+            _cfg = Config;    // and the same for the config, which the static flight writers save
             _logSamples = Config.Bind("Debug", "LogPowerSamples", false,
                 "Log every Vector2 the game receives as throw power input.");
 
@@ -374,6 +387,8 @@ namespace TechDiscInput
                 "Let the arrow keys steer the aim, as the mouse does: up and down raise or lower the launch angle, left and right turn the direction sideways. They go through the game's own aiming seam - the same event its mouse look raises - so the turn is the game's own rate, its own +-30 degree cap and its own tee-pad limit, and the disc leaves along the aim you steered to. Off makes the arrows raise nothing, and the aim is the mouse's and the stick's alone.");
             _aimKeyStrength = Config.Bind("Controls", "AimKeyStrength", 0.25f,
                 "How hard an arrow key pushes that seam, 0.2 to 1. 0.2 is the game's own stick deadzone - below it it reads a key as nothing - and 1 is a stick shoved all the way over, which is a mouse flick rather than a keyboard aim. 0.25 turns the aim at roughly 25-30 degrees a second.");
+            _engineKey = Config.Bind("Controls", "EngineKey", FlightRule.DefaultEngineKey,
+                "One key that changes which physics engine the tech disc flies on: press it and the flight selection moves to the next of the five options the control panel lists, and round again from the last back to the first. Each press writes TechDisc.FlightEngine - the same key the panel's radio writes - and the three switches that selection replaced, so the choice is kept: the pane's engine line reads it, the next throw flies it, and the next launch starts on it. A disc already in flight keeps the engine it left with, because the engine is decided at the release. The name is the input system's own (P, G, F7, Tab, PageUp; spaces and hyphens are ignored, so left-arrow is LeftArrow; a number is not a key name, because the digit keys are Digit1 to Digit0 and the numpad's are Numpad0 to Numpad9). Empty names no key and leaves the panel's radio as the only way to change the selection. A name this build already uses is refused rather than doubled: F9, F10, F12, Z, X, Backspace and the four arrows. P is the default because the game binds nothing to it - its shipped bindings are W A S D E C Q 1 2 Space Shift Ctrl Alt Enter Escape Tab PageUp PageDown Home End Comma Period, plus the arrows, and F switches the throwing arm - so a name outside those is a key that costs no game control.");
 
             SideStep.Enabled = _sideStep;
             SideStep.StepM = _sideStepM;
@@ -578,6 +593,7 @@ namespace TechDiscInput
             // and the harness keys that say a session is measuring.
             FlightEngine.OptionEntry = _flightEngine;
             FlightEngine.WindOffOption = _windOffAlways;
+            FlightEngine.CycleKeyEntry = _engineKey;
             FlightEngine.SimulatedFlightOption = _techSimulatedFlight;
             FlightEngine.TunedFlightOption = _tunedFlight;
             FlightEngine.PathWindOption = _techSimWind;
@@ -818,6 +834,10 @@ namespace TechDiscInput
             // switches it comes from: "this disc flew like the game's own although a flight option was
             // on" is the wrong conclusion when the rule - or the override box - is what decided it.
             Log.LogInfo("WHICH ENGINE FLIES A DISC: " + FlightEngine.StartupText());
+            // The key that moves the selection in game, said at Awake beside the selection itself:
+            // a person who presses and sees the engine line stay put needs the reason in the log,
+            // which is either an empty Controls.EngineKey or a name this build already uses.
+            Log.LogInfo(FlightEngine.CycleKeyText());
             // Whether a disc flying a simulated path is given a wind. It is the one thing the
             // path cannot have come from the servers, so a flight that lands short of the same
             // throw's other run is the wrong conclusion if a wind term was armed and unsaid.
@@ -898,6 +918,29 @@ namespace TechDiscInput
         private void SettleFlightOption()
         {
             var option = FlightEngine.Effective(out var chosenBy);
+            WriteFlightOption(option);
+
+            if (chosenBy != null)
+                Log.LogInfo("flight engine " + FlightRule.Key(option) + " - " + chosenBy + ", because " + FlightRule.OptionKey +
+                            " names nothing; that key and the three switches the selection replaced are " +
+                            "written to match it, so this file says one engine");
+        }
+
+        /// <summary>
+        /// Put `option` into the config: the selection key, and the three switches that selection
+        /// replaced set to the state this engine needs. One writer for both things that choose an
+        /// engine - the settle at startup, and one press of the cycle key in game - so the two
+        /// cannot leave the file holding two engines, and so a choice made on the tee is kept the
+        /// same way a choice made in the panel is: in the file, under the key the next launch reads.
+        ///
+        /// The switches are written because they are still what the two engines drive at runtime,
+        /// and because a file that names an engine two ways is read differently by the panel, by
+        /// tools\mod.cmd status and by a build before the selection. The wind switch follows
+        /// FlightRule.WindFlies, so TechDisc.ForceDisableWind still outranks the option that asks
+        /// for a wind.
+        /// </summary>
+        internal static void WriteFlightOption(FlightEngineOption option)
+        {
             var want = FlightRule.Key(option);
             var wantPath = FlightRule.KindOf(option) == FlightEngineKind.SimulatedPath;
             var wantTuned = FlightRule.KindOf(option) == FlightEngineKind.TunedGameEngine;
@@ -913,11 +956,47 @@ namespace TechDiscInput
             if (_techSimWind != null && _techSimWind.Value != wantWind)
             { _techSimWind.Value = wantWind; changed = true; }
 
-            if (chosenBy != null)
-                Log.LogInfo("flight engine " + want + " - " + chosenBy + ", because " + FlightRule.OptionKey +
-                            " names nothing; that key and the three switches the selection replaced are " +
-                            "written to match it, so this file says one engine");
-            if (changed) Config.Save();
+            if (changed) _cfg?.Save();
+        }
+
+        /// <summary>
+        /// One press of the cycle key: the selection moves to the next option the panel lists and is
+        /// written into the config, so it is the selection on the next throw, on the next launch and
+        /// in the pane's engine line on its next redraw. The press changes nothing else - it is the
+        /// selection, not the wind box, not the override box, and not which discs the engine is put
+        /// on, which FlightRule's rule still decides.
+        ///
+        /// A disc already in flight keeps the engine it left with: every engine asks
+        /// FlightEngine.DecideForThrow at the release, so a press mid-flight cannot take an engine
+        /// away from a disc that is flying on one, which is the same reason a contact hands it back.
+        /// </summary>
+        internal static void CycleFlightEngine()
+        {
+            var from = FlightEngine.Effective(out _);
+            var to = FlightRule.Next(from);
+            WriteFlightOption(to);
+
+            var line = "flight engine: " + FlightRule.Key(from) + " -> " + FlightRule.Key(to) +
+                       " (" + FlightRule.PositionText(to) + ", of the five the panel lists) - " +
+                       FlightRule.OptionText(to, FlightEngine.ForceDisableWind()) + "; " +
+                       FlightRule.OptionKey + " written to the config and the three switches the " +
+                       "selection replaced written to match it, so this choice is kept through a " +
+                       "restart. The pane's engine line reads " +
+                       "\"" + FlightRule.PanelEngineLine(to, FlightEngine.ForceDisableWind()) + "\" " +
+                       "and the next throw flies it; a disc already in flight keeps the engine it " +
+                       "left with";
+            // What the new option needs that the old one did not, said at the press rather than
+            // left to a throw that then does not do what the line just promised.
+            if (FlightRule.KindOf(to) == FlightEngineKind.SimulatedPath)
+                line += ". A path is asked of the TechDisc servers at the release, so the link " +
+                        "needs its play token and its address for this option to fly a path";
+            else if (FlightRule.KindOf(to) == FlightEngineKind.TunedGameEngine)
+                line += ". The tuning is read from " +
+                        (string.IsNullOrEmpty(TunedFlight.SourcePath)
+                            ? "tuned-flight.cfg, which has not been read yet - it is read again at " +
+                              "the next throw, and says so if nothing is there"
+                            : TunedFlight.SourcePath);
+            Log.LogInfo(line);
         }
 
         /// <summary>
@@ -1589,6 +1668,7 @@ namespace TechDiscInput
             internal bool UiModeOn => _uiMode;
             // The side step's keys, edge-detected: Z left, X right, Backspace back to the lie.
             private bool _zWasDown, _xWasDown, _backWasDown;
+            private bool _engineWasDown;
             private string _uiScene = "";
             private readonly List<UnityEngine.UI.Button> _uiButtons = new List<UnityEngine.UI.Button>();
             private readonly List<string> _uiPaths = new List<string>();
@@ -1727,6 +1807,15 @@ namespace TechDiscInput
                     Press(kb.zKey, ref _zWasDown, () => SideStep.Step(player, -1));
                     Press(kb.xKey, ref _xWasDown, () => SideStep.Step(player, +1));
                     Press(kb.backspaceKey, ref _backWasDown, () => SideStep.Back(player));
+
+                    // The flight selection's cycle key: one press, the next option the panel lists,
+                    // written into the config so it is kept. It changes a setting rather than the
+                    // player or a throw, so it works in a menu as well as on a hole - the choice is
+                    // about the next throw wherever that throw is made - and the key the entry names
+                    // is read from the config rather than hard-wired, so a name that clashes with a
+                    // key someone wants for something else is a config edit rather than a rebuild.
+                    var cycle = FlightEngine.CycleKeyControl(kb);
+                    if (cycle != null) Press(cycle, ref _engineWasDown, CycleFlightEngine);
                 }
 
                 SideStep.Tick(player, Time.deltaTime);
