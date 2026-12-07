@@ -46,6 +46,13 @@ namespace TechDiscInput
         /// flies every disc however it was thrown.
         internal static ConfigEntry<bool> AlwaysSelected;
 
+        /// TechDisc.PuttingUsesSelectedEngine: the putting box. Off, the game's putting mode is the
+        /// game's own throw - a Tech Disc thrown in it throws a game putt on the game's engine. On,
+        /// a Tech Disc throw thrown in putting mode is thrown as the throw it was reported: its own
+        /// numbers on the disc and the selected engine flying it. Putts made with the game's own
+        /// controls are the game's either way, because they are not Tech Disc throws.
+        internal static ConfigEntry<bool> PuttingSelected;
+
         /// TechDisc.FlightEngine: the app's selection, the one value the panel's radio writes.
         /// An empty or unknown value is no choice at all - see SelectedOption, which falls back on
         /// the three switches the selection replaced and then on FlightRule.DefaultOption.
@@ -316,14 +323,21 @@ namespace TechDiscInput
             catch (Exception) { return false; }
         }
 
+        /// <summary>Whether the putting box is on.</summary>
+        internal static bool PuttingUsesSelected() => PuttingSelected != null && PuttingSelected.Value;
+
         /// <summary>Which engine flies this disc, and why. Called at the release by every engine,
         /// so they cannot disagree about one throw.</summary>
         internal static FlightDecision DecideForThrow(bool throwIsPutt)
         {
             DebugMode(out var debugKey);
+            // The putting box overrides the putting half of the rule for a Tech Disc throw only: a
+            // swing of the game's own controls is not made a Tech Disc throw by a switch, and the
+            // rule hands that disc to the game whatever this box says.
             return FlightRule.Decide(SelectedOption(), ForceDisableWind(),
                                      ThrownByTechDisc(), Putting(throwIsPutt), debugKey,
-                                     AlwaysSelected != null && AlwaysSelected.Value);
+                                     AlwaysSelected != null && AlwaysSelected.Value,
+                                     PuttingUsesSelected());
         }
 
         /// <summary>What the disc touching something does: a borrowed engine stops holding it, and
@@ -382,6 +396,12 @@ namespace TechDiscInput
             if (DebugMode(out var which))
                 sb.Append(" - AND HERE: this session is measuring flights (" + which + "), so the selected engine " +
                           "flies every throw of it, however it was thrown (a contact still hands it back)");
+
+            if (PuttingUsesSelected())
+                sb.Append(" - AND HERE: TechDisc.PuttingUsesSelectedEngine is on, so a Tech Disc throw thrown in " +
+                          "the game's putting mode is thrown as the throw it was reported - its own numbers on " +
+                          "the disc and the selected engine flying it (a putt you swing with the game's own " +
+                          "controls is still the game's own throw)");
 
             if (FlightRule.KindOf(option) == FlightEngineKind.GameUnmodified)
                 sb.Append(" - that option moves nothing, so every disc flies the game's own aerodynamics " +

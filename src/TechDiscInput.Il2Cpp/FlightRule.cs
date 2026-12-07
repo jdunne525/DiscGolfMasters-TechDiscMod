@@ -25,13 +25,17 @@
 //     nothing to do with it;
 //   * a disc thrown while the game is putting is flown by the game's engine, UNMODIFIED, for the
 //     same reason and because the tuning knows drive-shaped throws (40 to 65 mph) and a putt is
-//     not one of them;
+//     not one of them - and the game's putt swing throws it at a speed it takes from the distance
+//     to the basket, so none of the throw's own numbers reach the disc either;
 //   * a disc thrown with the Tech Disc follows whichever engine the radio selects;
 //   * a measurement session is armed to test an engine, so there the selected engine flies every
 //     throw however it was thrown - that is what a comparison between two engines is made of,
 //     and the runs that fitted the tuning were thrown with the game's own swing;
 //   * TechDisc.AlwaysUseSelectedEngine says the same thing on purpose: fly the selected engine
 //     however the disc was thrown;
+//   * TechDisc.PuttingUsesSelectedEngine is the narrower ask: throw a Tech Disc thrown in the
+//     game's putting mode as the throw it was reported - the selected engine, its own numbers -
+//     and leave the putts made with the game's own controls to the game;
 //   * TechDisc.ForceDisableWind is the one switch that overrides the selection about the wind and
 //     nothing else: on, the hole's wind answers calm to the game's aerodynamics and no wind term
 //     is put on a simulated path, whichever option was chosen.
@@ -223,6 +227,15 @@ namespace TechDiscInput
         /// The config key the selection lives in, and the key that overrides it about the wind.
         internal const string OptionKey = "TechDisc.FlightEngine";
         internal const string ForceWindOffKey = "TechDisc.ForceDisableWind";
+
+        /// The putting box. Off - the default, and normal play - is the game's own putting mode:
+        /// a Tech Disc thrown while the game is putting throws a game putt, at the speed the game
+        /// takes from the distance to the basket, on the game's own engine, with none of the
+        /// Tech Disc's numbers on the disc. On, a Tech Disc throw thrown in putting mode is thrown
+        /// as the throw it was reported: its own speed, spin and angles go on the disc and it
+        /// flies the selected engine. A putt swung with the game's own controls stays the game's
+        /// either way, because it is not a Tech Disc throw.
+        internal const string PuttingKey = "TechDisc.PuttingUsesSelectedEngine";
 
         /// The key the selection is cycled with in game, and what `Controls.EngineKey` holds when
         /// nothing names one. `P` is the default because the shipped game binds nothing to it: its
@@ -470,9 +483,14 @@ namespace TechDiscInput
         /// <param name="debugModeName">the harness key that says this session is measuring
         /// flights, or null when it is an ordinary session.</param>
         /// <param name="forceAlways">TechDisc.AlwaysUseSelectedEngine.</param>
+        /// <param name="puttingUsesSelected">TechDisc.PuttingUsesSelectedEngine: a Tech Disc throw
+        /// thrown in the game's putting mode is thrown as the throw it was reported rather than as
+        /// a game putt. Off is normal play, which is why it is optional: every call that does not
+        /// name it asks the rule as the game ships it.</param>
         internal static FlightDecision Decide(FlightEngineOption option, bool forceDisableWind,
                                               bool thrownByTechDisc, bool putting,
-                                              string debugModeName, bool forceAlways)
+                                              string debugModeName, bool forceAlways,
+                                              bool puttingUsesSelected = false)
         {
             var selected = KindOf(option);
             var what = OptionText(option, forceDisableWind);
@@ -493,9 +511,23 @@ namespace TechDiscInput
                     "exists to test this engine on every throw of it, however it was thrown");
 
             if (putting)
+            {
+                // TechDisc.PuttingUsesSelectedEngine asks about one kind of throw: the Tech Disc's.
+                // A swing made with the game's own controls is not made a Tech Disc throw by a
+                // switch, so it stays the game's either way, and with the box off the game's own
+                // putting mode keeps every putt - the putt swing throws the disc at a speed it takes
+                // from the distance to the basket, and nothing here was measured against one.
+                if (puttingUsesSelected && thrownByTechDisc)
+                    return new FlightDecision(selected,
+                        what + " because " + PuttingKey + " is on, so a Tech Disc throw made in the game's " +
+                        "putting mode is thrown as the throw it was reported - its own numbers on the " +
+                        "disc and the selected engine flying it");
                 return new FlightDecision(FlightEngineKind.GameUnmodified,
                     "the game's own physics engine, unmodified, because this is a putt: the game's putt swing throws " +
-                    "it, and neither the fitted tuning, a simulated flight nor a speed scalar was measured against a putt");
+                    "it, and neither the fitted tuning, a simulated flight nor a speed scalar was measured against a putt" +
+                    (thrownByTechDisc ? "" : " - and this swing was made with the in-game controls, which " +
+                     PuttingKey + " does not reach"));
+            }
 
             if (!thrownByTechDisc)
                 return new FlightDecision(FlightEngineKind.GameUnmodified,

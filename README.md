@@ -65,15 +65,18 @@ inside the mod, and removing it is a button in the same box.
 ## Play
 
 Throw your Tech Disc as you normally would. Within a second or two the mod reads that throw
-from Tech Disc and the disc in the game releases with those numbers. `Release the disc when a
-throw arrives` is on by default — turn it off if you would rather press the game's own release
-and only borrow the numbers.
+from Tech Disc and the disc in the game releases with those numbers. `TechDisc.AutoThrow` is on by
+default — that release is how the mod is meant to work, so it is no longer a box on the panel; a
+run that wants the game's own release and only the Tech Disc's numbers writes `false` into that key
+in the mod's config file while the game is closed.
 
 A throw only releases when the game is ready to throw and no disc is in flight. A throw that
 arrives while you are walking to the next lie saves its numbers and says so instead of firing
 into a menu, and the next disc you throw gets them. **Nothing is written to a throw that isn't
-armed**: with no Tech Disc throw waiting, your swing gives the disc the game's own numbers. A
-putt is always the game's own throw — a drive's numbers are never put on a putt swing.
+armed**: with no Tech Disc throw waiting, your swing gives the disc the game's own numbers. A putt
+is the game's own throw — a drive's numbers are never put on a putt swing — unless the panel's
+**"No in-game putting mode"** box (`TechDisc.PuttingUsesSelectedEngine`) is ticked, which throws a
+Tech Disc thrown in putting mode as the throw it was reported instead.
 
 The box on the left of the screen shows it all while a hole is loaded: `TECH DISC` in green,
 the link's state, which physics engine the mod is loaded with (`engine  game physics, speed x1.1`,
@@ -276,7 +279,7 @@ one key, `TechDisc.FlightEngine`:
 | `TechDiscNoWind` | a Tech Disc path (`TechDisc.SimulatedFlight`) flown in still air |
 | `TechDiscWithWind` | that same path with the game's own wind terms put on it |
 
-Under them, the panel's **"Force the wind off, whichever engine is selected"** box
+Under them, the panel's **"Wind off for the selected engine"** box
 (`TechDisc.ForceDisableWind`) overrides the selection about the air alone: on, the game's wind
 samples answer calm and no wind term goes on a simulated path, whichever option is chosen - which
 silences the wind `TechDiscWithWind` asks for. It changes no engine, no putt and no swing of the
@@ -301,9 +304,17 @@ Which engine flies which disc is a rule, stated once in
   made with the game's own controls. The keys that say so are `Debug.TestFlightEngine` and the
   harness (`Debug.ThrowScriptFile`, `Debug.RecordFlight`, `Debug.FixDisc`, `Debug.NoWind`,
   `Debug.WindOverride`, `Debug.AeroProbeFile`, `Debug.AttitudeProbeFile`);
-* `TechDisc.AlwaysUseSelectedEngine` - the panel's **"always use the selected engine, however the
-  disc was thrown"** box - says the same thing on purpose: the selected engine flies every disc,
-  your own swings and putts included;
+* `TechDisc.AlwaysUseSelectedEngine` - the panel's **"Selected engine for every throw"** box -
+  says the same thing on purpose: the selected engine flies every disc, your own swings and putts
+  included, even the throws made with the game's own controls;
+* `TechDisc.PuttingUsesSelectedEngine` - the panel's **"No in-game putting mode"** box, off by
+  default - is the narrower ask of the two: it reaches a Tech Disc throw thrown while the game is
+  in putting mode and nothing else. Off, that throw is a game putt - the game takes its speed from
+  the distance to the basket, none of the Tech Disc's numbers go on the disc, and the game's engine
+  flies it unmodified. On, the throw is thrown as the throw it was reported - its own speed, spin,
+  hyzer, nose and launch on the disc, flown by the engine `TechDisc.FlightEngine` names. A putt you
+  swing with the game's own controls stays the game's own throw either way, because it is not a
+  Tech Disc throw, and neither box puts an engine on a disc the game threw;
 * and **the moment the disc comes into contact with anything** - ground, a trunk, a chain, the
   basket, a brush of grass - the borrowed engine is done with it: from that frame the game's
   unmodified aerodynamics fly the rest of the flight. A simulated path is handed back; the tuned
@@ -428,13 +439,14 @@ A course that is nothing but a field: **3000 m of ground at one height, nothing 
 of a throw, no air moving in it**, with its basket **1000 m (3281 ft) out** so a hole is a dozen
 throws rather than two. It exists because every engine comparison in this repo is read against a
 flight with nothing in it but the disc and the air — on a real hole the fairway tilts, the wind
-gusts and swings, and a drive that clips a tree is thrown away as a hit rather than measured. Off
-by default, and nothing about it moves until a key says otherwise.
+gusts and swings, and a drive that clips a tree is thrown away as a hit rather than measured. On
+by default, which only offers the card: nothing about a hole you play moves until that card is
+picked, and `TechDisc.DrivingRangeCourse` off puts the course lists back to what the game ships.
 
 The panel's **Offer the Driving Range course** box (`TechDisc.DrivingRangeCourse`) adds the card
 to the game's course lists — the offline mode's list included — and touches nothing else: play
 that card and the hole is the field, play any other course and the game is as installed. The
-panel's **Harness: make the loaded hole that field** box (`Debug.DrivingRangeOnHole`) is the
+panel's **"Loaded hole becomes that field"** box (`Debug.DrivingRangeOnHole`) is the
 measurement run's version of the same field, put onto whichever hole is loaded, because the solo
 front end is the game's own and a mod can ask it for a card but not insist; it flattens somebody's
 hole, so `tools\mod.cmd play-normal` writes it off. `TechDisc.DrivingRangeBaseLayout` names which layout lends the range
@@ -505,10 +517,10 @@ the game folder clean.
 | amber line on the box: `lefty throw …` / `righty throw …` | your throw's hand and the game's Lefty mode are different hands, so the disc flies the game's way; set Lefty mode on the game's settings screen — the mod will not do it for you |
 | game starts with the modification dialog | normal; press Enter |
 | panel shows a key with an expiry in the past | paste a new Play token |
-| the disc flies nothing like your throw | check the box's numbers — they are what your Tech Disc recorded — and the throw's line in `BepInEx\LogOutput.log`, which says what the disc was actually given; the nose angle's sign has its own checkbox |
+| the disc flies nothing like your throw | check the box's numbers — they are what your Tech Disc recorded — and the throw's line in `BepInEx\LogOutput.log`, which says what the disc was actually given; the nose angle's sign is `TechDisc.InvertNose`, on by default and no longer a box on the panel, because the Tech Disc gives nose-up as positive while the game's nose field tilts the nose DOWN for a positive value |
 | the disc flies short and even, and the panel's line under the radios says a Tech Disc path is selected | that path is simulated in **still air** - the request carries no wind - and down to a flat plane rather than this hole's terrain, so the game takes the disc back at the real ground. Choose the `Base game engine` radio for the hole's own physics, or the option with wind simulation for a wind on the disc |
 | the disc flies nothing like your Tech Disc throw, and the panel's line says the tuned base game engine is selected | that engine is the game's own physics with fitted numbers, not the server's flight: it is closer, not identical, and it knows drive-shaped throws. Choose the `Base game engine` radio for the game as installed |
-| the disc flies as though the hole has no breeze | the panel's **"Force the wind off"** box is ticked (`TechDisc.ForceDisableWind`): the game's wind samples answer calm for whichever engine is selected, and the option that asks for a wind is left without one. `Debug.NoWind` is the harness's own version of the same calm |
+| the disc flies as though the hole has no breeze | the panel's **"Wind off for the selected engine"** box is ticked (`TechDisc.ForceDisableWind`): the game's wind samples answer calm for whichever engine is selected, and the option that asks for a wind is left without one. `Debug.NoWind` is the harness's own version of the same calm |
 | a throw carries further than the last session's, with nothing else changed | the selected engine is the simple tune - the game's own flight with the release speed times 1.1. The release line says `simple tune: mph ... -> ... (x1.1)`, and `Base game engine` flies the speed the game gave |
 | the ground under you is a flat green plane, and the log says `driving range: field built in scene …` | the Driving Range is what is loaded - `TechDisc.DrivingRangeCourse` playing its card, or `Debug.DrivingRangeOnHole` putting the field on whichever hole is loaded. That plane is the ground the tunes are measured on; leave the hole and its own terrain comes back |
 | the Driving Range card was picked and the hole still looks like the course it borrowed | the log says why: `a hole is loaded in scene … but the round does not say it is the range - …` writes out what each place the game says its course answered. The field is put on a hole only when one of those readings names this course, and `Debug.DrivingRangeOnHole` is the switch that puts it on whichever hole is loaded without the card |

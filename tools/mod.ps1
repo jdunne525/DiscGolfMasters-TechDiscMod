@@ -24,7 +24,9 @@
 # physics engine unmodified, a Tech Disc throw flies whatever TechDisc.FlightEngine selects -
 # the control panel's five radio options - and a disc comes back to the game's engine at the
 # first contact, except for a speed scalar, which is on the release only.
-# TechDisc.AlwaysUseSelectedEngine is the box that overrides it, TechDisc.ForceDisableWind is the
+# TechDisc.AlwaysUseSelectedEngine is the box that overrides it, TechDisc.PuttingUsesSelectedEngine
+# is the box that asks for the throw rather than for a game putt when a Tech Disc is thrown in the
+# game's putting mode, TechDisc.ForceDisableWind is the
 # box that takes the wind off whichever engine is selected, and Debug.TestFlightEngine is the key
 # that says the session is measuring an engine rather than playing.
 #
@@ -231,6 +233,13 @@ function Plugin-Config-Notes {
             $notes += 'TechDisc.ForceDisableWind is ON: the wind is off for whichever engine TechDisc.FlightEngine names - WeatherManager.GetWindAtPos answers calm to the game''s aerodynamics and no wind term goes on a simulated path, so the with-wind option flies its path without the wind it asks for and a disc the game''s engine flies feels still air whatever the hole''s CourseCondition says. A hole''s breeze is part of the game as shipped: tools\mod.cmd play-normal writes it off. It changes no engine and no putt, and Debug.NoWind is the harness''s own version of the same calm'
         }
     }
+    # The putting box. Off is normal play - the game's own putting mode - so only the ON case is
+    # worth a line: it is the one state where a Tech Disc thrown near the basket is not a putt.
+    if ($t -match '(?ms)\[TechDisc\].*?^\s*PuttingUsesSelectedEngine\s*=\s*(\w+)') {
+        if ($Matches[1] -eq 'true') {
+            $notes += "TechDisc.PuttingUsesSelectedEngine is ON: a Tech Disc throw thrown while the game is in putting mode is thrown as the throw it was reported - its own speed, spin, hyzer, nose and launch on the disc, flown by the engine TechDisc.FlightEngine names - rather than as a game putt at a speed the game takes from the distance to the basket. A putt you swing with the game's own controls is still the game's own throw, because it is not a Tech Disc throw, and the config's Launch.* values are still refused on a putt swing. tools\mod.cmd play-normal writes it off"
+        }
+    }
     # The three switches the selection replaced. They answer only while TechDisc.FlightEngine
     # names nothing, and the plugin writes them back to match the engine the key names.
     if ($engine -eq '' -and ($t -match '(?ms)\[TechDisc\].*?^\s*SimulatedFlight\s*=\s*(\w+)')) {
@@ -267,12 +276,14 @@ function Plugin-Config-Notes {
         }
     }
     # The driving range: a course this mod builds at runtime, and a harness key that flattens the
-    # loaded hole. Both are off in normal play - one adds a card to the game's menus, the other
-    # makes a hole of another course into a test field - so only the ON cases and a base layout
-    # named by hand are worth a line.
+    # loaded hole. The card is offered by default - the flat field and its still air are what a
+    # flight here is measured against - while flattening a hole of another course is a measurement
+    # run's decision, so only the ON case of that key and a base layout named by hand are worth a line.
     if ($t -match '(?ms)\[TechDisc\].*?^\s*DrivingRangeCourse\s*=\s*(\w+)') {
         if ($Matches[1] -eq 'true') {
-            $notes += 'TechDisc.DrivingRangeCourse is ON: the Driving Range - one huge flat field with nothing on it and Calm 0 m/s air, built at runtime over the scene and hole of another layout - is added to the game''s course lists. Playing that card is the only thing it does, and no other hole is touched, but the menu is no longer as shipped: tools\mod.cmd play-normal writes it off'
+            $notes += 'TechDisc.DrivingRangeCourse is ON (the default): the Driving Range - one huge flat field with nothing on it and Calm 0 m/s air, built at runtime over the scene and hole of another layout - is offered in the game''s course lists. Playing that card is the only thing it does, and every course the game ships stays in the list beside it; write it off to put the course lists back to exactly what the game ships'
+        } else {
+            $notes += 'TechDisc.DrivingRangeCourse is off: the Driving Range card is not in the game''s course lists, so the course lists are exactly what the game ships. The default is on, because the field''s one-height ground and still air are what this mod''s flights are measured against'
         }
     }
     if ($t -match '(?ms)\[Debug\].*?^\s*DrivingRangeOnHole\s*=\s*(\w+)') {

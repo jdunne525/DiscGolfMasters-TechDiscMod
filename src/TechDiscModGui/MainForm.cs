@@ -3,10 +3,12 @@
 //   Where it is        which game, which build, where the plugin dll and the log are
 //   Install            one Install button: installed means the mod loads, and Uninstall takes
 //                      it out again. There is no on and no off to press.
-//   In game            the two switches a player actually flips (auto-release, the on-screen
-//                      panel) and the nose-angle sign. The throw source has no switch: the
-//                      Tech Disc throws whenever the mod is installed, so this group says that
-//                      and offers what is left to choose
+//   In game            what the mod does on the tee: the engine a Tech Disc throw flies, the key
+//                      that moves that choice in game, the air, the on-screen line, the putting
+//                      mode and the Driving Range card. Each option is one control with one line
+//                      under it, because a paragraph nobody can skim is its own kind of cut-off
+//                      text. The throw source has no switch: the Tech Disc throws whenever the mod
+//                      is installed, so this group says that and offers what is left to choose
 //   Tech Disc API key  the play token: paste it, save it, see when it dies, check it works
 //   What happened      the output of whatever just ran, and the plugin log's tail
 //
@@ -81,7 +83,11 @@ namespace TechDiscModGui
         private TextBox _keyBox;
         private TextBox _logBox;
         private CheckBox _chkShowKey;
-        private CheckBox _chkAutoThrow, _chkHud, _chkInvertNose, _chkWindOff, _chkAlwaysEngine;
+        private CheckBox _chkHud, _chkWindOff, _chkAlwaysEngine, _chkPutting;
+        // The page no longer offers TechDisc.AutoThrow or TechDisc.InvertNose. Both stay entries the
+        // plugin keeps on - both are on as shipped, and a box that lets either be turned off is a way
+        // to make a throw fly wrong without meaning to. The report still says what they hold, and the
+        // note under the group says they are no longer here.
         // The flight selection: one radio per option, in FlightRule.Options' order, the first being
         // the app's default. One control each because a disc flies one engine, and the label under
         // them says the same sentence the plugin logs for the option in hand.
@@ -98,10 +104,10 @@ namespace TechDiscModGui
         private TextBox _engineKeyBox;
         // The driving range: a course that is one huge flat field with no wind. Two switches,
         // because they do two different things - one puts a card in the game's menu, the other
-        // flattens the hole this session loaded - and one box, because which layout lends the range
-        // its scene is a name rather than a yes or no.
+        // flattens the hole this session loaded. Which layout lends the range its scene is the
+        // file's own key and no longer a box here: an empty value is the plugin's own preference
+        // and a name is a thing to type in a cfg, not a choice to make on a panel.
         private CheckBox _chkRange, _chkRangeOnHole;
-        private TextBox _rangeBaseBox;
 
         public MainForm()
         {
@@ -513,34 +519,26 @@ namespace TechDiscModGui
             var g = Group("What the mod does in game");
             var t = TwoColumn();
 
-            _chkAutoThrow = new CheckBox
-            {
-                AutoSize = true,
-                Text = "Release the disc when a throw arrives (TechDisc.AutoThrow)",
-                Margin = new Padding(0, 4, 20, 4),
-            };
+            // One control per option, each with the one line under it that says what the click
+            // writes. The words are the shortest that still say the thing, and no control is wider
+            // than the narrowest page, so nothing is cut off at a window's edge - which is what the
+            // long labels and the one long paragraph under them used to be.
             _chkHud = new CheckBox
             {
                 AutoSize = true,
-                Text = "Show the on-screen panel (Debug.ShowStatusHud)",
-                Margin = new Padding(0, 4, 20, 4),
+                Text = HudLabel(),
+                Margin = new Padding(0, 3, 20, 2),
             };
-            _chkAutoThrow.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "AutoThrow", _chkAutoThrow.Checked); };
             _chkHud.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("Debug", "ShowStatusHud", _chkHud.Checked); };
-            _chkInvertNose = new CheckBox
-            {
-                AutoSize = true,
-                Text = "Negate the reported nose angle (TechDisc.InvertNose)",
-                Margin = new Padding(0, 4, 20, 4),
-            };
-            _chkInvertNose.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "InvertNose", _chkInvertNose.Checked); };
+            Span(t, Option(_chkHud, HudHelp()));
+
             // Which engine flies a disc: five radio options, one key. Radio rather than boxes
             // because the five are alternatives - a disc flies one engine at a time - and boxes a
             // person can tick together are how the file used to hold SimulatedFlight and
             // TunedFlight at once. The order is FlightRule.Options' order, so the panel and the
             // plugin cannot list the five differently, and the first of them is the app's default.
             _rbEngine = new RadioButton[FlightRule.Options.Length];
-            var engines = new FlowLayoutPanel
+            var engines = WrapAt(new FlowLayoutPanel
             {
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -548,7 +546,7 @@ namespace TechDiscModGui
                 WrapContents = false,
                 MaximumSize = new Size(ValueColWidth, 0),
                 Margin = new Padding(0, 2, 0, 2),
-            };
+            }, ValueColWidth, false);
             for (var i = 0; i < FlightRule.Options.Length; i++)
             {
                 var option = FlightRule.Options[i];
@@ -574,28 +572,51 @@ namespace TechDiscModGui
                 _rbEngine[i] = rb;
                 engines.Controls.Add(rb);
             }
-            // The wind, off, whatever the selection asks for. It is its own box because it is not a
-            // sixth engine: it overrides the five about the air alone, and it answers for the
-            // engine that asks for a wind as much as for the ones that do not.
+            Span(t, GrayLabel(EngineSelectionLabel()));
+            Span(t, engines);
+            // The plugin's own sentence for the option in hand: what the panel says a disc flies is
+            // what the log says it flew, and the wind box below changes that sentence the same way
+            // it changes the flight.
+            _lblEngine = Value();
+            Span(t, _lblEngine);
+            Span(t, Help(EngineSelectionHelp()));
+            ShowEngineOption();
+
+            // The wind, off, whatever the selection asks for. Its own box because it is not a sixth
+            // engine: it overrides the five about the air alone.
             _chkWindOff = new CheckBox
             {
                 AutoSize = true,
-                Text = "Force the wind off, whichever engine is selected (TechDisc.ForceDisableWind)",
-                Margin = new Padding(0, 4, 20, 4),
+                Text = WindOffLabel(),
+                Margin = new Padding(0, 3, 20, 2),
             };
             _chkWindOff.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "ForceDisableWind", _chkWindOff.Checked); ShowEngineOption(); };
-            // The override on the rule that says which discs the selection may take. Off is normal
-            // play: a throw made with the mouse and every putt fly the game's own engine unmodified;
-            // on, the selected engine flies them too. It is its own box because it is a decision
-            // about the rule, not a sixth engine: ticking it changes which discs the option in hand
-            // is put on.
+            Span(t, Option(_chkWindOff, WindOffHelp()));
+
+            // The override on the rule about which discs the selection may take: a decision about
+            // the rule, not a sixth engine, and the one box that reaches your own swings.
             _chkAlwaysEngine = new CheckBox
             {
                 AutoSize = true,
-                Text = "Always use the selected engine, however the disc was thrown (TechDisc.AlwaysUseSelectedEngine)",
-                Margin = new Padding(0, 4, 20, 4),
+                Text = AlwaysEngineLabel(),
+                Margin = new Padding(0, 3, 20, 2),
             };
             _chkAlwaysEngine.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "AlwaysUseSelectedEngine", _chkAlwaysEngine.Checked); };
+            Span(t, Option(_chkAlwaysEngine, AlwaysEngineHelp()));
+
+            // The putting box: the game's own putting mode, or the throw the Tech Disc reported.
+            // Off is how the game ships - a putt's speed comes from the distance to the basket -
+            // and it is a box of its own rather than part of the box above because it asks for one
+            // kind of throw, not for every disc.
+            _chkPutting = new CheckBox
+            {
+                AutoSize = true,
+                Text = PuttingLabel(),
+                Margin = new Padding(0, 3, 20, 2),
+            };
+            _chkPutting.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "PuttingUsesSelectedEngine", _chkPutting.Checked); };
+            Span(t, Option(_chkPutting, PuttingHelp()));
+
             // The driving range, in the plugin's own words: the sentence the report line prints is
             // DrivingRange.PanelSentence, which the plugin also logs at startup, so the panel cannot
             // offer a course the game does not build.
@@ -603,62 +624,23 @@ namespace TechDiscModGui
             {
                 AutoSize = true,
                 Text = RangeCourseLabel(),
-                Margin = new Padding(0, 4, 20, 4),
+                Margin = new Padding(0, 3, 20, 2),
             };
             _chkRange.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "DrivingRangeCourse", _chkRange.Checked); };
+            Span(t, Option(_chkRange, RangeCourseHelp()));
+
             _chkRangeOnHole = new CheckBox
             {
                 AutoSize = true,
                 Text = RangeOnHoleLabel(),
-                Margin = new Padding(0, 4, 20, 4),
+                Margin = new Padding(0, 3, 20, 2),
             };
             _chkRangeOnHole.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("Debug", "DrivingRangeOnHole", _chkRangeOnHole.Checked); };
-            _windBox = new TextBox
-            {
-                AutoSize = false,
-                Width = 220,
-                Height = 24,
-                Anchor = AnchorStyles.Left,
-                Margin = new Padding(0, 2, 8, 2),
-            };
-            var btnSaveWind = Button("Save wind", async (_, _) => await SetConfigStringAsync("Debug", "WindOverride", _windBox.Text));
+            Span(t, Option(_chkRangeOnHole, RangeOnHoleHelp()));
 
-            var checks = WrapAt(new FlowLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                WrapContents = true,
-                MaximumSize = new Size(ValueColWidth, 0),
-                Margin = new Padding(0, 2, 0, 2),
-            }, ValueColWidth, false);
-            checks.Controls.Add(_chkAutoThrow);
-            checks.Controls.Add(_chkHud);
-            checks.Controls.Add(_chkInvertNose);
-            checks.Controls.Add(_chkWindOff);
-            checks.Controls.Add(_chkAlwaysEngine);
-            checks.Controls.Add(_chkRange);
-            checks.Controls.Add(_chkRangeOnHole);
-            Span(t, checks);
-
-            // The selection, and the plugin's own sentence for the option in hand: the words come
-            // from FlightRule, so what the panel says a disc flies is what the log says it flew,
-            // and the wind box changes the sentence the same way it changes the flight.
-            var engineLabel = new Label
-            {
-                AutoSize = true,
-                Text = "which engine flies a disc (TechDisc.FlightEngine):",
-                Margin = new Padding(0, 6, 0, 0),
-                ForeColor = SystemColors.GrayText,
-            };
-            Span(t, engineLabel);
-            Span(t, engines);
-            _lblEngine = Value();
-            Span(t, _lblEngine);
-            ShowEngineOption();
-
-            // The key that changes the selection without leaving the hole. The five radios above are
-            // the choice and this box is the key that walks it: a press writes TechDisc.FlightEngine
-            // the same way a radio does, so the panel shows what the tee just chose.
+            // The key that changes the selection without leaving the hole, and the wind a test run
+            // throws: a named box with its save button under it, so a narrow window drops the
+            // button to a second row instead of cutting the name off.
             _engineKeyBox = new TextBox
             {
                 AutoSize = false,
@@ -667,50 +649,11 @@ namespace TechDiscModGui
                 Anchor = AnchorStyles.Left,
                 Margin = new Padding(0, 2, 8, 2),
             };
-            var btnSaveEngineKey = Button("Save key", async (_, _) => await SetConfigStringAsync("Controls", "EngineKey", _engineKeyBox.Text));
-            var engineKeyRow = new FlowLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                WrapContents = false,
-                Margin = new Padding(0, 2, 0, 2),
-            };
-            engineKeyRow.Controls.Add(new Label
-            {
-                AutoSize = true,
-                Text = EngineKeyLabel(),
-                Margin = new Padding(0, 4, 8, 4),
-                ForeColor = SystemColors.GrayText,
-            });
-            engineKeyRow.Controls.Add(_engineKeyBox);
-            engineKeyRow.Controls.Add(btnSaveEngineKey);
-            Span(t, engineKeyRow);
+            Span(t, BoxOption(EngineKeyLabel(), _engineKeyBox,
+                              Button("Save key", async (_, _) => await SetConfigStringAsync("Controls", "EngineKey", _engineKeyBox.Text)),
+                              EngineKeyHelp()));
 
-            // The wind a test run throws: one box, because the point of a wind condition is that
-            // several of them are thrown at the same tee in one session, and the box is the way
-            // to name the one every row of a file flies.
-            var windRow = new FlowLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                WrapContents = false,
-                Margin = new Padding(0, 2, 0, 2),
-            };
-            windRow.Controls.Add(new Label
-            {
-                AutoSize = true,
-                Text = "Debug.WindOverride (harness):",
-                Margin = new Padding(0, 4, 8, 4),
-                ForeColor = SystemColors.GrayText,
-            });
-            windRow.Controls.Add(_windBox);
-            windRow.Controls.Add(btnSaveWind);
-            Span(t, windRow);
-
-            // Which layout lends the range its scene and its hole. This build ships three course
-            // scenes and no new scene can be added to a shipped IL2CPP build, so the field is always
-            // put over a hole the game can load, and the name in this box says which one.
-            _rangeBaseBox = new TextBox
+            _windBox = new TextBox
             {
                 AutoSize = false,
                 Width = 220,
@@ -718,165 +661,11 @@ namespace TechDiscModGui
                 Anchor = AnchorStyles.Left,
                 Margin = new Padding(0, 2, 8, 2),
             };
-            var btnSaveRangeBase = Button("Save base course",
-                async (_, _) => await SetConfigStringAsync("TechDisc", "DrivingRangeBaseLayout", _rangeBaseBox.Text));
-            var rangeRow = new FlowLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                WrapContents = false,
-                Margin = new Padding(0, 2, 0, 2),
-            };
-            rangeRow.Controls.Add(new Label
-            {
-                AutoSize = true,
-                Text = "TechDisc.DrivingRangeBaseLayout (empty = Canon Park first):",
-                Margin = new Padding(0, 4, 8, 4),
-                ForeColor = SystemColors.GrayText,
-            });
-            rangeRow.Controls.Add(_rangeBaseBox);
-            rangeRow.Controls.Add(btnSaveRangeBase);
-            Span(t, rangeRow);
+            Span(t, BoxOption(WindOverrideLabel(), _windBox,
+                              Button("Save wind", async (_, _) => await SetConfigStringAsync("Debug", "WindOverride", _windBox.Text)),
+                              WindOverrideHelp()));
 
-            var note = Note(
-                "The Tech Disc is the throw source: there is no switch for it and no key that presses " +
-                "one, because two sources were one switch too many. Uninstall above takes the plugin " +
-                "out, which is the game exactly as shipped. " +
-                "The nose box is on by default because the Tech Disc gives nose-up as positive while " +
-                "the game's nose field tilts the nose DOWN for a positive value: written as it came, " +
-                "a nose-up throw pitched into its own climb and the flight fell short of what the " +
-                "throw measured. " +
-                "The five radio options are the whole of the flight selection, and they write one key, " +
-                "TechDisc.FlightEngine. The box under them, Controls.EngineKey, is the key that moves " +
-                "that selection to its next option without leaving the hole: P by default, through the " +
-                "five in the order they are listed here and round again from the last to the first. " +
-                "Each press writes TechDisc.FlightEngine exactly as a radio does, so the choice is " +
-                "kept - the pane's engine line reads it, the next throw flies it, the next launch " +
-                "starts on it - and a disc already in flight keeps the engine it left with, because " +
-                "the engine is decided at the release. Empty names no key and leaves these radios as " +
-                "the only way to choose. A name this build already uses is refused rather than doubled " +
-                "and the log says what that key does: F9, F10, F12, Z, X, Backspace and the four " +
-                "arrows. The game's own bindings are W A S D E C Q 1 2 Space Shift Ctrl Alt Enter " +
-                "Escape Tab PageUp PageDown Home End Comma Period and the arrows, and F switches the " +
-                "throwing arm - so a key outside those is one that costs no game control. " +
-                "The first of them - the app's default - is the simple tune of " +
-                "the base game: the game's own engine with the throw's speed times " +
-                FlightRule.SpeedScaleText() + " on the release and nothing else moved, so the game's " +
-                "aerodynamics, this hole's wind and this hole's terrain fly the disc as they do with " +
-                "nothing selected at all. Base game engine moves nothing. Tuned base game engine asks " +
-                "the Tech Disc servers nothing and keeps this hole's wind and terrain, because the " +
-                "game's own engine flies the disc with the fitted numbers from tuned-flight.cfg put on " +
-                "the disc's lift, drag, moment, the angle they are read at, its spin bleed, its " +
-                "transverse drag, its inertia and its turn and fade; those numbers come from a fitting " +
-                "done offline against the flights saved in this repo. The two Tech disc options fly a " +
-                "path the TechDisc servers computed for the throw instead of the game's aerodynamics: " +
-                "the flight request carries no wind field, so the path that comes back is a still-air " +
-                "path and its ground is a flat plane below the release rather than this hole's terrain, " +
-                "and the disc goes back to the game at the first touch of the real ground or when the " +
-                "path runs out. The option with wind puts the game's own wind terms on that path: its " +
-                "WindPushForce, the downwind push it applies above a metre off the ground, and the drag " +
-                "the changed airspeed adds, which is what makes a headwind shorten a flight and a " +
-                "crosswind drift it - both of them only above that metre, so a disc close to the ground " +
-                "catches no wind at all. The disc's pose comes from the path every frame, so the game's lift " +
-                "and pitching moment are NOT put back on it: a torque has nothing to turn, and the lift " +
-                "the wind would add is about four tenths of a g at a 5 m/s headwind, which climbs a disc " +
-                "out of its own path. How hard those two push is four keys of the file's own, " +
-                "TechDisc.WindStrength on both together, TechDisc.WindDragFraction and " +
-                "TechDisc.WindPushFraction on each half alone, and TechDisc.WindDragShape on which " +
-                "drag the along-line wind is read through, and the wind paragraph at the end " +
-                "of this note says what each of them is worth. " +
-                "All five are Tech Disc corrections in one respect: they are put on a disc thrown with " +
-                "your Tech Disc and on nothing else. A disc thrown with the in-game controls flies the " +
-                "game's own physics engine exactly as installed, and so does every putt - the tuning is " +
-                "numbers fitted against Tech Disc drives, a simulated path is a Tech Disc flight, and a " +
-                "putt is neither: the game's putt swing throws a disc at speeds nothing here was " +
-                "measured at. The override box says otherwise on purpose: ticked, the engine the " +
-                "selection names flies every disc however it was thrown, your own swings and putts " +
-                "included. An armed measurement run says the same thing without the box - " +
-                "Debug.TestFlightEngine, or a harness key (Debug.ThrowScriptFile, Debug.RecordFlight, " +
-                "Debug.FixDisc, Debug.NoWind, Debug.WindOverride, Debug.AeroProbeFile, " +
-                "Debug.AttitudeProbeFile) - because putting two engines side by side on the same swings " +
-                "is what such a run is for, and the throws it makes are made with the game's own " +
-                "controls. " +
-                "Whatever the radio says, a disc that comes into contact with anything goes back to the " +
-                "game's own unmodified engine for the rest of that flight: ground, a trunk, a chain, " +
-                "the basket, a brush of grass. The engine that was flying it stops at the contact and " +
-                "says so in the game's log, which is also how a simulated path has always ended at the " +
-                "real ground. The simple tune is the one exception the log says out loud: its scalar is " +
-                "on the release only, so a disc it flew has nothing to hand back - the game's own " +
-                "aerodynamics have flown it from the first frame of its flight. " +
-                "The wind box underneath forces the wind off whichever engine is selected. It is not a " +
-                "sixth option: it overrides the five about the air alone. On, the game's wind samples " +
-                "answer calm, so a disc the game's own engine flies feels still air whatever the hole's " +
-                "CourseCondition says, and no wind term goes on a simulated path - which silences the " +
-                "wind the option with wind asks for. Which engine flies a disc, and who flies a putt or " +
-                "a swing of your own, are the selection's and the override box's answer, and this box " +
-                "changes neither. Debug.NoWind is the harness's own version of the same calm. " +
-                "The line under the radios is the plugin's own sentence for the option in hand, and it " +
-                "changes with the wind box the way the flight does. The `disc flight` line in the log " +
-                "pane says which engine flies which disc as the config stands, from the same rule the " +
-                "game applies at the release, so the panel cannot say one engine and the log another. " +
-                "A config an older build left, or a harness cfg, holds the three switches this selection " +
-                "replaced - TechDisc.SimulatedFlight, TechDisc.TunedFlight, " +
-                "TechDisc.SimulatedFlightWind. While TechDisc.FlightEngine names nothing the plugin " +
-                "flies the engine one of those names, because a file written to fly something should not " +
-                "be read as the app's new default, and it then writes the selection and the switches " +
-                "back to match so the file says one engine; the line under the radios says when an old " +
-                "switch is what chose the engine. " +
-                "Debug.WindOverride names the wind a run throws, as \"along/across/up\" metres per second " +
-                "against each throw's own aim - a headwind is a negative along number, so -5/0/0 is a " +
-                "5 m/s headwind and 0/5/0 a wind blowing to the thrower's right - steady, no gust, so a " +
-                "repeated row repeats. Empty leaves the hole's own wind, and a harness row's own wind " +
-                "column outranks the box. Both are harness switches: normal play leaves them off and " +
-                "empty. Four more keys in the file set how hard the wind pushes: TechDisc.WindStrength " +
-                "on both terms together (1 is the game's own accelerations, and 0.5 is the default, half of " +
-                "them, because the accelerations belong to a response a path cannot carry - a stopgap, not " +
-                "a fit: at half a 5 m/s headwind still costs about 20 m where the game lost 14.1 m, a " +
-                "tailwind still gives back about 14 m where the game gained 1.7 m, and the crosswind, the " +
-                "one term that matched at 1, drifts about half as far as the game's disc) and " +
-                "TechDisc.WindDragFraction " +
-                "on the drag half alone, which is the half that does not transfer well - at Minoka Springs " +
-                "a 5 m/s crosswind moved the game's disc 13.1 m downwind and a disc flying the path 11.7 m, " +
-                "which matches, while a 5 m/s headwind cost the game's throw 14.1 m of carry and cost the " +
-                "same throw on the path 40.8 m, because the wind's extra lift and the pitching moment that " +
-                "settles it are the halves a path cannot take. 0.35 on that key lands the headwind at " +
-                "-14.4 m, and it lands a 10 m/s one at -35.6 m against the game's -40.5 m, which is why one " +
-                "constant is not a fit. TechDisc.WindPushFraction is the crosswind half alone, at 1 because " +
-                "that half measured right and is not expected to move; it is a key so that an oblique wind - " +
-                "along and across at once - can be read as one half or the other. TechDisc.WindDragShape is " +
-                "the third thing: Shipped is the flat 1 above, Fitted is a curve over the along-line air that " +
-                "leaves about 0.35 of the drag delta at a 5 m/s headwind and about 0.06 of it at a 5 m/s " +
-                "tailwind, because the half a path cannot carry is lift and climb against a headwind and lift " +
-                "loss and an early drop with a tailwind. Its default is Shipped: the curve has one measured " +
-                "anchor, and the gate plans\\wind-refit-on-a-path.md sets for it - the fitted shape agreeing " +
-                "with the game's flight at Minoka Springs YELLOW 1 and at the Driving Range, on both the " +
-                "Explorer and the Captain - is unmet, so nothing anybody plays on reads an unfitted curve. " +
-                "analysis\\flight-comparison\\wind-minoka\\README.md is the measurement, " +
-                "and a coupled wind response belongs to TechDisc.FlightEngine = TunedBaseGameEngine, where " +
-                "the game's aerodynamics own the attitude. " +
-                "The Driving Range is a course rather than a switch on your holes: one huge flat field " +
-                "of " + DrivingRange.FieldSpanM.ToString("0") + " m with nothing standing in its play area and " +
-                "no air moving in it (" + DrivingRange.ConditionName + " " + DrivingRange.ConditionWindSpeed.ToString("0.0") +
-                " m/s), and its basket " + DrivingRange.MetresToFeet(DrivingRange.TargetDistanceM).ToString() +
-                " ft out so a hole is many throws rather than two, which is the ground and the air every " +
-                "engine in this repo is fitted against - " +
-                "Terrain.SampleHeight, TerrainData.GetInterpolatedHeight and SurfaceMapper.GetMainTexture " +
-                "all answer that one plane, so a landing does not depend on which of the game's three " +
-                "height reads happened to fire. The first box adds the card to the game's course lists " +
-                "and touches nothing else; off leaves the menus as the game ships them. The second is the " +
-                "harness's version - the loaded hole becomes that field whatever course it belongs to, " +
-                "which is how a measurement run reaches the field when the card is not the way to a tee - " +
-                "and it flattens somebody's hole, so normal play leaves it off. The course's calm is the " +
-                "hole's own weather, not Debug.NoWind: a tune test that wants a headwind at the range " +
-                "still names one in the box above and gets it. The third box names which layout lends the " +
-                "range its scene and its hole, because this build ships three course scenes " +
-                "(" + string.Join(", ", DrivingRange.BuiltInCourseScenes) + ") and no new scene can be " +
-                "added to a shipped IL2CPP build; empty takes the first loaded layout whose scene this " +
-                "build can load, Canon Park first, and a name that matches nothing is said in the log " +
-                "with the card not added. " +
-                "These boxes write the plugin's config file; a running game rewrites that file when " +
-                "it exits, so change them while the game is closed.");
-            Span(t, note);
+            Span(t, Note(RemovedSettingsNote()));
 
             g.Controls.Add(t);
             return g;
@@ -1052,17 +841,15 @@ namespace TechDiscModGui
                     ? $"{st.LogPath}  ({st.LogBytes} bytes, {st.LogLastWriteUtc.ToLocalTime():yyyy-MM-dd HH:mm})"
                     : OrMissing(st.LogPath, false);
 
-                _chkAutoThrow.Checked = st.AutoThrow;
                 _chkHud.Checked = st.ShowStatusHud;
-                _chkInvertNose.Checked = st.InvertNose;
                 CheckEngineOption(st.FlightOption);
                 _chkWindOff.Checked = st.ForceDisableWind;
                 _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine;
+                _chkPutting.Checked = st.PuttingUsesSelectedEngine;
                 _windBox.Text = st.WindOverride ?? "";
                 _engineKeyBox.Text = st.EngineKey ?? "";
                 _chkRange.Checked = st.DrivingRangeCourse;
                 _chkRangeOnHole.Checked = st.DrivingRangeOnHole;
-                _rangeBaseBox.Text = st.DrivingRangeBaseLayout ?? "";
 
                 _lKeyState.Text = st.TokenPresent
                     ? $"{st.TokenDescribe} from {st.TokenSource}" +
@@ -1222,7 +1009,7 @@ namespace TechDiscModGui
         private void Revert(ModState st)
         {
             _suppress = true;
-            if (st != null) { _chkAutoThrow.Checked = st.AutoThrow; _chkHud.Checked = st.ShowStatusHud; _chkInvertNose.Checked = st.InvertNose; CheckEngineOption(st.FlightOption); _chkWindOff.Checked = st.ForceDisableWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _windBox.Text = st.WindOverride ?? ""; _engineKeyBox.Text = st.EngineKey ?? ""; _chkRange.Checked = st.DrivingRangeCourse; _chkRangeOnHole.Checked = st.DrivingRangeOnHole; _rangeBaseBox.Text = st.DrivingRangeBaseLayout ?? ""; }
+            if (st != null) { _chkHud.Checked = st.ShowStatusHud; CheckEngineOption(st.FlightOption); _chkWindOff.Checked = st.ForceDisableWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _chkPutting.Checked = st.PuttingUsesSelectedEngine; _windBox.Text = st.WindOverride ?? ""; _engineKeyBox.Text = st.EngineKey ?? ""; _chkRange.Checked = st.DrivingRangeCourse; _chkRangeOnHole.Checked = st.DrivingRangeOnHole; }
             _suppress = false;
         }
 
@@ -1373,60 +1160,137 @@ namespace TechDiscModGui
         private static string OrMissing(string path, bool present) =>
             string.IsNullOrEmpty(path) ? "(unknown)" : present ? path : path + "  (missing)";
 
+        // ---- what each option says -------------------------------------------------------
+        //
+        // Every control's text in one place. A control names the key or the value its click writes
+        // in its own text rather than in the line under it, because a box that renames a setting
+        // without saying what it wrote leaves a person guessing which of the file's keys moved.
+        // --selftest reads these for both halves of that, and for every one of them fitting the
+        // narrowest page this window can be drawn in, which is what keeps a label off an edge.
+
+        /// <summary>The on-screen lines checkbox: the box that shows or hides the Tech Disc's own
+        /// lines, and the entry its click writes.</summary>
+        internal static string HudLabel() => "Show the Tech Disc line on screen (Debug.ShowStatusHud)";
+
+        internal static string HudHelp() =>
+            "The lines at the bottom left: the last throw's numbers, your aim, the engine in use.";
+
+        /// <summary>The radios' name. The key is named here rather than on each of the five,
+        /// because the five are the five values of that one key.</summary>
+        internal static string EngineSelectionLabel() => "Which engine flies a disc (TechDisc.FlightEngine):";
+
+        internal static string EngineSelectionHelp() =>
+            "The engine you pick flies a Tech Disc throw. Your own swings and every putt fly the game's own " +
+            "engine, unless a box below says otherwise, and a disc goes back to the game's engine the moment " +
+            "it touches anything. The engine key box further down is the key that moves this choice on the " +
+            "tee without leaving the hole.";
+
         /// <summary>
-        /// One line per option: what it flies, and the value it writes into the file. The words are
-        /// here rather than read out of FlightRule's sentence for an option because that sentence
-        /// carries the wind as well, and a radio label that rewrote itself when the wind box moved
-        /// would read as the option having changed. The scalar in the first label is FlightRule's own
-        /// number, so the panel cannot promise a speed the plugin does not apply.
+        /// One line per option: what it flies, and the value its click writes into
+        /// TechDisc.FlightEngine. The words are here rather than read out of FlightRule's sentence
+        /// for an option because that sentence carries the wind as well, and a radio label that
+        /// rewrote itself when the wind box moved would read as the option having changed. The
+        /// scalar in the first label is FlightRule's own number, so the panel cannot promise a speed
+        /// the plugin does not apply.
         /// </summary>
-        /// <summary>The Driving Range checkbox's own text: what the box does, and the key that
-        /// click writes. The selftest reads these two to be sure a box cannot say one key and
-        /// write another, the way the engine labels are read.</summary>
-        internal static string RangeCourseLabel() =>
-            "Offer the Driving Range course - one flat field " + DrivingRange.FieldSpanM.ToString("0") +
-            " m, cleared of what stands in its way, basket " +
-            DrivingRange.MetresToFeet(DrivingRange.TargetDistanceM).ToString() + " ft out, no wind (" +
-            DrivingRange.ConditionName + " " + DrivingRange.ConditionWindSpeed.ToString("0.0") +
-            " m/s) (TechDisc.DrivingRangeCourse)";
-
-        internal static string RangeOnHoleLabel() =>
-            "Harness: make the loaded hole that field, whatever course it is (Debug.DrivingRangeOnHole)";
-
-        /// <summary>
-        /// The engine cycle key's own text: what one press does and the entry that key writes, in
-        /// the same shape as the labels above it, so the selftest can read the two together and see
-        /// a box that renamed the selection without saying which key it wrote. "empty = no key" is
-        /// in the label because an empty box is a choice a person makes - the pane's engine note
-        /// drops its engine half when nothing is named, and a box that left it blank-looking would
-        /// read as a half-filled field rather than as no key at all.
-        /// </summary>
-        internal static string EngineKeyLabel() =>
-            "Key that selects the next engine in game, one press per option (" +
-            FlightRule.EngineKeyKey + "; empty = no key):";
-
         internal static string EngineOptionLabel(FlightEngineOption o)
         {
             var key = FlightRule.OptionKey + " = " + FlightRule.Key(o);
             switch (o)
             {
                 case FlightEngineOption.SimpleTunedBaseGame:
-                    return "Simple tune of the base game - the game's own engine with the throw speed times " +
-                           FlightRule.SpeedScaleText() + " on the release, nothing else (" + key + ")";
+                    return "Simple tune, speed x" + FlightRule.SpeedScaleText() + " (" + key + ")";
                 case FlightEngineOption.BaseGameEngine:
-                    return "Base game engine - the game's own physics exactly as installed, nothing moved (" + key + ")";
+                    return "Game engine as installed (" + key + ")";
                 case FlightEngineOption.TunedBaseGameEngine:
-                    return "Tuned base game engine - the game's own engine with TechDisc's fitted numbers on it (" + key + ")";
+                    return "Game engine + fitted numbers (" + key + ")";
                 case FlightEngineOption.TechDiscNoWind:
-                    return "Tech disc physics engine, no wind - a flight path the TechDisc servers computed, " +
-                           "flown in still air (" + key + ")";
+                    return "TechDisc path, no wind (" + key + ")";
                 case FlightEngineOption.TechDiscWithWind:
-                    return "Tech disc physics engine, with wind simulation - that path with the game's own " +
-                           "wind terms put on it (" + key + ")";
+                    return "TechDisc path, with wind (" + key + ")";
                 default:
                     return FlightRule.Key(o) + " (" + key + ")";
             }
         }
+
+        internal static string WindOffLabel() => "Wind off for the selected engine (TechDisc.ForceDisableWind)";
+
+        internal static string WindOffHelp() =>
+            "Calm air for whichever engine is picked: the game's wind samples answer calm, and no wind term " +
+            "goes on a simulated path. A hole's breeze is part of the game as shipped, so leave this off to play.";
+
+        internal static string AlwaysEngineLabel() => "Selected engine for every throw (TechDisc.AlwaysUseSelectedEngine)";
+
+        internal static string AlwaysEngineHelp() =>
+            "The engine you pick flies every disc, even for in-game controls throws and putts. Without it the " +
+            "selection is put on a Tech Disc throw only, and a disc still goes back to the game's engine at " +
+            "the first touch of anything.";
+
+        /// <summary>The putting box. It is its own box rather than part of the one above because it
+        /// asks about one kind of throw: a Tech Disc thrown while the game is putting.</summary>
+        internal static string PuttingLabel() => "No in-game putting mode (TechDisc.PuttingUsesSelectedEngine)";
+
+        internal static string PuttingHelp() =>
+            "Off, the default, is the game's putting mode: a Tech Disc thrown while the game is putting throws " +
+            "a game putt - its speed comes from the distance to the basket, none of the Tech Disc's numbers go " +
+            "on it, and the game's engine flies it. On, that throw is thrown as the throw it was reported: its " +
+            "own speed, spin and angles on the disc, on the engine you picked. A putt you swing with the " +
+            "game's own controls stays the game's either way.";
+
+        /// <summary>The engine cycle key's own text: the entry its Save button writes. "empty = no
+        /// key" is in the label because an empty box is a choice a person makes, not a field left
+        /// half-filled.</summary>
+        internal static string EngineKeyLabel() => "Engine key (" + FlightRule.EngineKeyKey + "; empty = no key):";
+
+        internal static string EngineKeyHelp() =>
+            "One press on the tee moves the selection above to the next of the five and writes it, so the " +
+            "panel, the next throw and the next launch all read that engine. A key this build already uses is " +
+            "refused, and the game's log says what that key does.";
+
+        internal static string WindOverrideLabel() => "Wind override (Debug.WindOverride):";
+
+        /// <summary>How the wind box is used, because a box that reads as a weather dial is the
+        /// wrong thing to reach for: it is a measurement run's condition, and the wind-off box above
+        /// it answers even a named wind calm.</summary>
+        internal static string WindOverrideHelp() =>
+            "The wind a measurement run throws, as along/across/up metres per second against each throw's own " +
+            "aim: -5/0/0 is a 5 m/s headwind, 0/5/0 a wind blowing to the thrower's right. Steady, no gust, so " +
+            "a row thrown twice lands the same way. It bites only while a harness key is armed - Debug.NoWind, " +
+            "Debug.TestFlightEngine, Debug.RecordFlight, Debug.ThrowScriptFile, Debug.FixDisc - and a row's own " +
+            "wind column outranks it. Leave it empty to play the hole's own wind, and remember that Wind off " +
+            "above answers even a named wind calm.";
+
+        /// <summary>The Driving Range checkbox's own text, with the line under it saying what the
+        /// course is. The selftest reads the two together to be sure a box cannot say one key and
+        /// write another, the way the engine labels are read.</summary>
+        internal static string RangeCourseLabel() => "Offer the Driving Range course (TechDisc.DrivingRangeCourse)";
+
+        internal static string RangeCourseHelp() =>
+            "One flat field of " + DrivingRange.FieldSpanM.ToString("0") + " m, cleared of what stands in its " +
+            "way, basket " + DrivingRange.MetresToFeet(DrivingRange.TargetDistanceM).ToString() + " ft out, no " +
+            "wind (" + DrivingRange.ConditionName + " " + DrivingRange.ConditionWindSpeed.ToString("0.0") +
+            " m/s): the ground and the air every engine here is measured against. On by default, and it only " +
+            "adds a card to the game's course lists - playing that card is your choice, and no hole is touched. " +
+            "Off leaves the menus exactly as the game ships them.";
+
+        internal static string RangeOnHoleLabel() => "Loaded hole becomes that field (Debug.DrivingRangeOnHole)";
+
+        internal static string RangeOnHoleHelp() =>
+            "The harness's version of the same field: the hole you loaded becomes it, whatever course it " +
+            "belongs to - its terrain off, its air calm, its trees and props gone. A measurement run's field, " +
+            "not a hole to play.";
+
+        /// <summary>The line under the whole group: what the page writes, and the two settings it no
+        /// longer offers. Said on the page rather than left out, because a person who used to find
+        /// those two boxes here should learn where they went from the page they are missing from.</summary>
+        internal static string RemovedSettingsNote() =>
+            "These boxes write the plugin's config file, and a running game rewrites that file when it " +
+            "exits - change them while the game is closed. Two settings are no longer on this page and " +
+            "nothing here changes them: the disc release when a Tech Disc throw arrives " +
+            "(TechDisc.AutoThrow) and the negating of the reported nose angle (TechDisc.InvertNose). " +
+            "Both stay as the plugin defaults them, which is how they are meant to be: the Tech Disc " +
+            "gives nose-up as positive while the game's nose field tilts the nose DOWN for a positive " +
+            "value, so written as it came a nose-up throw pitched into its own climb.";
 
         /// <summary>The option the radios hold, or the app's default when none is checked - which is
         /// only ever before a config has been read.</summary>
@@ -1521,6 +1385,75 @@ namespace TechDiscModGui
             Margin = new Padding(0, 4, 0, 0),
             Text = text,
         }, ValueColWidth, false);
+
+        /// <summary>One option: its control, and the one line under it that says what the control
+        /// does. Stacked rather than side by side, so a narrow window reflows the line under the
+        /// control instead of cutting the control's own text at the page's edge.</summary>
+        private FlowLayoutPanel Option(Control control, string help)
+        {
+            var p = WrapAt(new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                MaximumSize = new Size(ValueColWidth, 0),
+                Margin = new Padding(0, 2, 0, 2),
+            }, ValueColWidth, false);
+            p.Controls.Add(control);
+            if (!string.IsNullOrEmpty(help)) p.Controls.Add(Help(help));
+            return p;
+        }
+
+        /// <summary>The gray line under an option. A Label, so it wraps inside the page instead of
+        /// running past it.</summary>
+        private Label Help(string text) => WrapAt(new Label
+        {
+            AutoSize = true,
+            MaximumSize = new Size(ValueColWidth, 0),
+            ForeColor = SystemColors.GrayText,
+            Margin = new Padding(0, 0, 0, 6),
+            Text = text,
+        }, ValueColWidth, false);
+
+        /// <summary>A gray name for a row of controls. Short by design - --selftest holds every
+        /// option's text to the narrowest page - so it needs no wrap of its own.</summary>
+        private static Label GrayLabel(string text) => new Label
+        {
+            AutoSize = true,
+            ForeColor = SystemColors.GrayText,
+            Margin = new Padding(0, 6, 0, 0),
+            Text = text,
+        };
+
+        /// <summary>A named box with its save button, and the line that says what saving does. The
+        /// button is in a wrapping row under the name, so a window too narrow for both drops the
+        /// button to a second row rather than cutting the name off.</summary>
+        private FlowLayoutPanel BoxOption(string name, TextBox box, Button save, string help)
+        {
+            var row = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = true,
+                Margin = new Padding(0, 2, 0, 2),
+            };
+            row.Controls.Add(box);
+            row.Controls.Add(save);
+            var p = WrapAt(new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                MaximumSize = new Size(ValueColWidth, 0),
+                Margin = new Padding(0, 2, 0, 2),
+            }, ValueColWidth, false);
+            p.Controls.Add(GrayLabel(name));
+            p.Controls.Add(row);
+            if (!string.IsNullOrEmpty(help)) p.Controls.Add(Help(help));
+            return p;
+        }
 
         /// <summary>A row of buttons that wraps inside the visible width instead of running off
         /// the right edge of a narrow window.</summary>

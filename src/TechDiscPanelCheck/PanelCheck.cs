@@ -109,6 +109,7 @@ namespace TechDiscPanelCheck
             InvariantNumbers();
             NothingArmedWritesNothing();
             APuttIsTheGamesOwnThrow();
+            ThePuttingBoxIsArmedOnly();
             ArmedValueBeatsTheConfig();
             TheLaunchAngleVector();
             TheAimSignAddsRatherThanSubtracts();
@@ -122,6 +123,7 @@ namespace TechDiscPanelCheck
             TheDiscSpinOnAPath();
             TheDiscsFaceNormalOnAPath();
             TheEngineFollowsHowTheDiscWasThrown();
+            ThePuttingOptionThrowsTheTechDiscThrow();
             TheFiveEngineOptions();
             TheKeyThatChangesTheEngine();
             TheWindOptionAndTheBoxThatOverridesIt();
@@ -1136,6 +1138,35 @@ namespace TechDiscPanelCheck
         }
 
         /// <summary>
+        /// TechDisc.PuttingUsesSelectedEngine on the write rule: the one thing that lets a throw's
+        /// numbers onto a swing the game is putting with. It is armed-only, because the option asks
+        /// for the throw a person made with their Tech Disc - the config's Launch.Enabled is not such
+        /// a throw, so a harness that wants a putt's numbers still has to name a putt.
+        /// </summary>
+        private static void ThePuttingBoxIsArmedOnly()
+        {
+            LaunchOverride.Clear();
+            Check("with the box on, a putt swing with nothing armed is still the game's own throw",
+                  LaunchOverride.LeftToTheGame(true, false, true) && !LaunchOverride.Writes(false, true, false, true));
+            Check("because the box asks for a Tech Disc throw, and Launch.Enabled is not one",
+                  !LaunchOverride.Writes(true, true, false, true));
+            Check("and an armed Tech Disc throw is taken onto the putt swing",
+                  armed(() => LaunchOverride.LeftToTheGame(true, false, true)) == false &&
+                  armed(() => LaunchOverride.Writes(false, true, false, true)) == true);
+            Check("a drive's numbers, once armed, are the throw the option asks for",
+                  armed(() => LaunchOverride.Writes(true, true, false, true)) == true);
+            Check("and a putt's own numbers are taken either way",
+                  armed(() => LaunchOverride.Writes(false, true, true, true)) == true);
+            Check("with the box off again the armed drive is left to the game's putt swing",
+                  armed(() => LaunchOverride.LeftToTheGame(true, false, false)) == true &&
+                  armed(() => LaunchOverride.Writes(true, true, false, false)) == false);
+            Check("and a call that names no putting option asks the rule as the game ships it",
+                  armed(() => LaunchOverride.Writes(true, true, false)) == false &&
+                  armed(() => LaunchOverride.Writes(false, true, true)) == true);
+            LaunchOverride.Clear();
+        }
+
+        /// <summary>
         /// Which value goes onto the disc when both a Tech Disc throw and the config file hold
         /// one. The throw wins; a value neither holds stays unset, which means the game's own.
         /// </summary>
@@ -1684,6 +1715,45 @@ namespace TechDiscPanelCheck
             var simplePutt = FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, true, true, null, false);
             Check("and a putt is not given the scalar either",
                   simplePutt.Engine == FlightEngineKind.GameUnmodified);
+        }
+
+        /// <summary>
+        /// TechDisc.PuttingUsesSelectedEngine on the engine rule: the narrower ask. Off - the
+        /// default, and normal play - is the rule above, unchanged. On, a Tech Disc throw thrown while
+        /// the game is putting is thrown as the throw it was reported, because that option asks for
+        /// the throw rather than for a putt the game invented. A swing of the game's own controls is
+        /// not made a Tech Disc throw by a switch, so it stays the game's either way, and an armed
+        /// measurement run still flies every throw of it.
+        /// </summary>
+        private static void ThePuttingOptionThrowsTheTechDiscThrow()
+        {
+            Check("the option is off unless the rule is told it is on, and its key is the panel's key",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, true, true, null, false).Engine
+                      == FlightEngineKind.GameUnmodified &&
+                  FlightRule.PuttingKey == "TechDisc.PuttingUsesSelectedEngine");
+
+            var on = FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, true, true, null, false, true);
+            Check("on, a Tech Disc throw made in the game's putting mode flies the selected engine",
+                  on.Engine == FlightEngineKind.SimulatedPath);
+            Check("and the sentence says which key is why", on.Why.Contains(FlightRule.PuttingKey) &&
+                  on.Why.Contains("putting mode"));
+            Check("the tuning and the scalar are put on it the same way they are on any Tech Disc throw",
+                  FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, true, true, null, false, true).Engine
+                      == FlightEngineKind.TunedGameEngine &&
+                  FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, true, true, null, false, true).Engine
+                      == FlightEngineKind.SimpleTunedGameEngine);
+            Check("while a putt swung with the game's own controls is still the game's own throw",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, null, false, true).Engine
+                      == FlightEngineKind.GameUnmodified);
+            Check("and a game engine option moves nothing even with the option on",
+                  FlightRule.Decide(FlightEngineOption.BaseGameEngine, false, true, true, null, false, true).Engine
+                      == FlightEngineKind.GameUnmodified);
+            Check("an armed measurement run flies the selected engine on a putt with the option off, as before",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, true, true, "Debug.TestFlightEngine", false, false).Engine
+                      == FlightEngineKind.SimulatedPath);
+            Check("and the override box says every disc either way, putting included",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, null, true, false).Engine
+                      == FlightEngineKind.SimulatedPath);
         }
 
         private static void TheFiveEngineOptions()

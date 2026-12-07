@@ -16,6 +16,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -60,6 +61,7 @@ namespace TechDiscModGui
                 EngineCycleKey();
                 DrivingRangeState();
                 DrivingRangeLabels();
+                OptionWordsFitThePage();
                 BannerWithoutGame();
                 BannerWithLeftoverLoader();
                 SmallWindowWidths();
@@ -723,8 +725,8 @@ namespace TechDiscModGui
                   labels[0].Contains("Simple tune") && labels[0].Contains("1.1"));
             Check("the second says the game's engine as installed", labels[1].Contains("as installed"));
             Check("the third says TechDisc's fitted numbers on the game's engine", labels[2].Contains("fitted"));
-            Check("the fourth says a TechDisc path in still air", labels[3].Contains("TechDisc servers") && labels[3].Contains("still air"));
-            Check("the fifth says that path with the wind added", labels[4].Contains("with wind simulation"));
+            Check("the fourth says a TechDisc path flown in still air", labels[3].Contains("TechDisc path") && labels[3].Contains("no wind"));
+            Check("the fifth says that path with the wind added", labels[4].Contains("with wind"));
             Check("and the five say five different things", labels.Distinct().Count() == 5);
         }
 
@@ -878,6 +880,38 @@ namespace TechDiscModGui
             Check("and a state with no override says nothing about the box",
                   !path.AlwaysUseSelectedEngine && !path.FlightRuleText().Contains("AlwaysUseSelectedEngine"));
 
+            // The putting box, which is the narrower ask: a Tech Disc thrown while the game is
+            // putting, not every disc. Off is the file's own off and the game's putting mode; on
+            // asks for the throw the person made, and says so in the same rule text - while a putt
+            // swung with the game's own controls is still the game's own throw, because that swing
+            // is not a Tech Disc throw and no switch makes it one.
+            var puttingOff = new ModState { FlightEngine = "TechDiscNoWind" };
+            Check("the putting box reads an on written to its own key",
+                  IniFile.Read(IniFile.Set(describedOnly, "TechDisc", "PuttingUsesSelectedEngine", "true"),
+                               "TechDisc", "PuttingUsesSelectedEngine") == "true");
+            Check("and a config that never mentions it is off, which is the game's putting mode",
+                  IniFile.Read(describedOnly, "TechDisc", "PuttingUsesSelectedEngine") == null &&
+                  !puttingOff.PuttingUsesSelectedEngine &&
+                  !puttingOff.FlightRuleText().Contains("PuttingUsesSelectedEngine") &&
+                  puttingOff.FlightRuleText().Contains("a Tech Disc throw made while the game is putting - " +
+                                                       "the game's own physics engine, unmodified"));
+            var puttingOn = new ModState { FlightEngine = "TechDiscNoWind", PuttingUsesSelectedEngine = true };
+            Check("on, the rule says a Tech Disc throw made in putting mode flies the selected engine",
+                  puttingOn.FlightRuleText().Contains("a Tech Disc throw made while the game is putting - " +
+                                                      "a Tech Disc simulated flight path") &&
+                  puttingOn.FlightRuleText().Contains("TechDisc.PuttingUsesSelectedEngine is on"));
+            Check("while a swing of the game's own controls is still the game's own throw",
+                  puttingOn.FlightRuleText().Contains("a throw made with the in-game controls - the game's own " +
+                                                      "physics engine, unmodified") &&
+                  puttingOn.FlightRuleText().Contains("a putt - the game's own physics engine, unmodified"));
+            Check("and the report's putting line names the key either way",
+                  puttingOn.Report().Contains("TechDisc.PuttingUsesSelectedEngine = true") &&
+                  puttingOff.Report().Contains("TechDisc.PuttingUsesSelectedEngine = false"));
+            Check("the simple tune is said on a Tech Disc throw made in putting mode once the box is on",
+                  new ModState { FlightEngine = "SimpleTunedBaseGame", PuttingUsesSelectedEngine = true }
+                      .FlightRuleText().Contains("a Tech Disc throw made while the game is putting - " +
+                                                 "the game's own physics engine with its throw speed times 1.1"));
+
             var forced = new ModState { FlightEngine = "TechDiscNoWind", AlwaysUseSelectedEngine = true };
             Check("the override box puts the selected engine on a swing of the game's own",
                   forced.FlightRuleText().Contains("a throw made with the in-game controls - a Tech Disc simulated flight path"));
@@ -906,10 +940,12 @@ namespace TechDiscModGui
 
         /// <summary>
         /// The driving range as the panel reads it: two switches in two sections of the file and a
-        /// layout name in a third place, all off and empty by default. The report's course line is
-        /// DrivingRange.PanelSentence - the plugin's own words, the same it logs at startup - so
-        /// what these check is that a config with nothing in it says no card and no flattened hole,
-        /// and that each switch says the thing only it does.
+        /// layout name in a third place. The card is offered by default - the flat field and its
+        /// still air are what a flight here is measured against - and the harness key that flattens
+        /// the loaded hole is off by default. The report's course line is DrivingRange.PanelSentence
+        /// - the plugin's own words, the same it logs at startup - so what these check is that a
+        /// config with nothing in it offers the card and flattens no hole, and that each switch says
+        /// the thing only it does.
         /// </summary>
         private static void DrivingRangeState()
         {
@@ -929,11 +965,13 @@ namespace TechDiscModGui
                   IniFile.Read("[TechDisc]\nDrivingRangeBaseLayout = Canon\n", "TechDisc", "DrivingRangeBaseLayout") == "Canon" &&
                   IniFile.Read("[TechDisc]\nDrivingRangeBaseLayout = \n", "TechDisc", "DrivingRangeBaseLayout") == "");
 
-            // Off is what a config that never mentions the course says, and it says no card.
+            // On is what a config that never mentions the course says, and it says the card is
+            // offered: playing it is a choice, and the only hole it makes flat is the one that card
+            // plays.
             var none = new ModState();
-            Check("a state with nothing in it offers no card and flattens no hole",
-                  !none.DrivingRangeCourse && !none.DrivingRangeOnHole && none.DrivingRangeBaseLayout == "" &&
-                  none.Report().Contains("No Driving Range card is added") &&
+            Check("a state with nothing in it offers the card and flattens no hole",
+                  none.DrivingRangeCourse && !none.DrivingRangeOnHole && none.DrivingRangeBaseLayout == "" &&
+                  none.Report().Contains("card is added") &&
                   none.Report().Contains("Debug.DrivingRangeOnHole is off"));
             Check("and it names the plugin's own preference for the scene it borrows",
                   none.Report().Contains("Canon_Park"));
@@ -943,6 +981,8 @@ namespace TechDiscModGui
             Check("the harness switch says the loaded hole is made into the field",
                   new ModState { DrivingRangeOnHole = true }.Report().Contains("Debug.DrivingRangeOnHole is on") &&
                   new ModState { DrivingRangeOnHole = true }.Report().Contains("whatever course it belongs to"));
+            Check("and the harness switch is off unless the file says it, because it flattens a hole of another course",
+                  IniFile.Read(described, "Debug", "DrivingRangeOnHole") == null && !none.DrivingRangeOnHole);
             Check("a base layout in the file is named as the scene the range borrows",
                   new ModState { DrivingRangeCourse = true, DrivingRangeBaseLayout = "canon" }
                       .Report().Contains("TechDisc.DrivingRangeBaseLayout: canon"));
@@ -951,20 +991,111 @@ namespace TechDiscModGui
         }
 
         /// <summary>The two checkboxes' own text, each naming the key its click writes - the same
-        /// rule the engine labels are held to, so a box cannot say one key and write another.</summary>
+        /// rule the engine labels are held to, so a box cannot say one key and write another. What
+        /// the box is on is one line; what it does is the line under it, which is where the course's
+        /// own numbers are said.</summary>
         private static void DrivingRangeLabels()
         {
             var card = MainForm.RangeCourseLabel();
+            var cardHelp = MainForm.RangeCourseHelp();
             var onHole = MainForm.RangeOnHoleLabel();
-            Check("the card box names TechDisc.DrivingRangeCourse",
-                  card.Contains("TechDisc.DrivingRangeCourse") && card.Contains("Driving Range"));
-            Check("and it says what the course is: the flat field, the cleared field, the distance out and the calm",
-                  card.Contains("flat field") && card.Contains("no wind") && card.Contains("3000 m") &&
-                  card.Contains("3281 ft") && card.Contains("cleared"));
+            var onHoleHelp = MainForm.RangeOnHoleHelp();
+            Check("the card box names TechDisc.DrivingRangeCourse and says it is offered",
+                  card.Contains("TechDisc.DrivingRangeCourse") && card.Contains("Driving Range") &&
+                  card.Contains("Offer"));
+            Check("and the line under it says what the course is: the flat field, the cleared field, the distance out and the calm",
+                  cardHelp.Contains("flat field") && cardHelp.Contains("no wind") && cardHelp.Contains("3000 m") &&
+                  cardHelp.Contains("3281 ft") && cardHelp.Contains("cleared"));
+            Check("and it says playing the card is the choice and off is the menu as shipped",
+                  cardHelp.Contains("your choice") && cardHelp.Contains("ships"));
             Check("the harness box names Debug.DrivingRangeOnHole, in the section it is written to",
                   onHole.Contains("Debug.DrivingRangeOnHole") && !onHole.Contains("TechDisc.DrivingRangeOnHole"));
+            Check("and the line under it says it is the loaded hole that becomes the field",
+                  onHoleHelp.Contains("hole you loaded") && onHoleHelp.Contains("whatever course"));
             Check("and the two boxes say two different things",
-                  card != onHole && !card.Contains("loaded hole"));
+                  card != onHole && !card.Contains("loaded hole") && !onHole.Contains("Driving Range course"));
+        }
+
+        /// <summary>
+        /// Every option's own text, measured in the panel's font against the narrowest page the
+        /// window can be laid out at. A checkbox and a radio are AutoSize and do not wrap, so text
+        /// wider than the page is cut off at the window's edge - which is the mistake these hold to,
+        /// and the reason the labels are short. The line under each option is a Label, which wraps,
+        /// so it is held to being one line's worth of words rather than to a width.
+        /// </summary>
+        private static void OptionWordsFitThePage()
+        {
+            // The smallest page the panel lays out, less the group's own padding: the narrowest a
+            // control can ever be drawn in, whichever way the window is dragged.
+            var widest = MainForm.PageWrap.PageFloor - MainForm.PageWrap.GroupMargin - 24;
+            using (var font = new Font("Segoe UI", 9f))
+            {
+                var texts = new List<string>
+                {
+                    MainForm.HudLabel(), MainForm.EngineSelectionLabel(), MainForm.WindOffLabel(),
+                    MainForm.AlwaysEngineLabel(), MainForm.PuttingLabel(), MainForm.EngineKeyLabel(),
+                    MainForm.WindOverrideLabel(), MainForm.RangeCourseLabel(), MainForm.RangeOnHoleLabel(),
+                };
+                texts.AddRange(FlightRule.Options.Select(o => MainForm.EngineOptionLabel(o)));
+                foreach (var text in texts)
+                    Check("a control's text fits the narrowest page: " + text,
+                          TextRenderer.MeasureText(text, font, new Size(int.MaxValue, 0),
+                                                   TextFormatFlags.NoPrefix).Width <= widest);
+            }
+
+            var helps = new[]
+            {
+                MainForm.HudHelp(), MainForm.EngineSelectionHelp(), MainForm.WindOffHelp(),
+                MainForm.AlwaysEngineHelp(), MainForm.PuttingHelp(), MainForm.EngineKeyHelp(),
+                MainForm.WindOverrideHelp(), MainForm.RangeCourseHelp(), MainForm.RangeOnHoleHelp(),
+            };
+            foreach (var help in helps)
+                Check("an option's own line is a line, not an essay: " + help.Substring(0, Math.Min(30, help.Length)),
+                      help.Length <= 700 && !help.Contains("\n"));
+            Check("every option has a line under it", helps.All(h => h.Length > 0));
+            // Each control names the entry its click writes, so a box cannot say one key and write
+            // another - the same rule the engine labels are held to, now read across the whole group.
+            Check("the on-screen line box names Debug.ShowStatusHud", MainForm.HudLabel().Contains("Debug.ShowStatusHud"));
+            Check("the wind box names TechDisc.ForceDisableWind", MainForm.WindOffLabel().Contains(FlightRule.ForceWindOffKey));
+            Check("the every-throw box names TechDisc.AlwaysUseSelectedEngine",
+                  MainForm.AlwaysEngineLabel().Contains("TechDisc.AlwaysUseSelectedEngine"));
+            Check("the putting box names TechDisc.PuttingUsesSelectedEngine", MainForm.PuttingLabel().Contains(FlightRule.PuttingKey));
+            Check("the engine key box names Controls.EngineKey and not the selection", MainForm.EngineKeyLabel().Contains(FlightRule.EngineKeyKey));
+            Check("the wind override box names Debug.WindOverride", MainForm.WindOverrideLabel().Contains("Debug.WindOverride"));
+            Check("the two driving range boxes name the two different keys they write",
+                  MainForm.RangeCourseLabel().Contains("TechDisc.DrivingRangeCourse") &&
+                  MainForm.RangeOnHoleLabel().Contains("Debug.DrivingRangeOnHole"));
+            Check("the radios' name says which key the five values belong to",
+                  MainForm.EngineSelectionLabel().Contains(FlightRule.OptionKey));
+            // The wind box is the option a person reaches for wrongly, so its line has to say what
+            // it is for and when it bites, rather than only what it holds.
+            Check("the wind override line says it is a measurement run's wind and when it bites",
+                  MainForm.WindOverrideHelp().Contains("measurement run") &&
+                  MainForm.WindOverrideHelp().Contains("harness key") &&
+                  MainForm.WindOverrideHelp().Contains("along/across/up"));
+            Check("and says the hole's own wind is what play leaves it as",
+                  MainForm.WindOverrideHelp().Contains("the hole's own wind"));
+            Check("the engine line says the choice flies a Tech Disc throw, and your swings the game's",
+                  MainForm.EngineSelectionHelp().Contains("Tech Disc throw") &&
+                  MainForm.EngineSelectionHelp().Contains("game's own engine") &&
+                  MainForm.EngineSelectionHelp().Contains("swings"));
+            Check("and says the key below moves that choice in game",
+                  MainForm.EngineSelectionHelp().Contains("engine key box") &&
+                  MainForm.EngineSelectionHelp().Contains("without leaving the hole"));
+            Check("the driving range line says the card is offered by default and off is the menu as shipped",
+                  MainForm.RangeCourseHelp().Contains("On by default") &&
+                  MainForm.RangeCourseHelp().Contains("as the game ships them"));
+            Check("the override line says it reaches even the in-game controls throws",
+                  MainForm.AlwaysEngineHelp().Contains("even for in-game controls throws"));
+            Check("the putting line says what off is, what on asks for, and that your own putt is the game's",
+                  MainForm.PuttingHelp().Contains("game's putting mode") &&
+                  MainForm.PuttingHelp().Contains("the throw it was reported") &&
+                  MainForm.PuttingHelp().Contains("game's own controls"));
+            Check("the engine key line says one press moves the selection and writes it",
+                  MainForm.EngineKeyHelp().Contains("next of the five") && MainForm.EngineKeyHelp().Contains("writes it"));
+            Check("and the removed settings are said where they are no longer offered",
+                  MainForm.RemovedSettingsNote().Contains("TechDisc.AutoThrow") &&
+                  MainForm.RemovedSettingsNote().Contains("TechDisc.InvertNose"));
         }
 
         private static void BannerWithoutGame()

@@ -235,6 +235,7 @@ namespace TechDiscInput
         internal static ConfigEntry<string> _flightEngine;
         internal static ConfigEntry<bool> _windOffAlways;
         internal static ConfigEntry<bool> _alwaysSelected;
+        internal static ConfigEntry<bool> _puttingUsesSelected;
         internal static ConfigEntry<bool> _testEngine;
 
         // The driving range: a course that is one huge flat field, with no wind, to test the
@@ -535,6 +536,23 @@ namespace TechDiscInput
                 "moment it comes into contact with anything - ground, a trunk, a chain, the basket, a bush - and a " +
                 "measurement run already flies the engine under test on every throw of it without this box, " +
                 "because comparing two engines is what such a run is for.");
+            // The putting box. Off is normal play and is the game's own putting mode: the game's putt
+            // swing throws the disc at a speed it takes from the distance to the basket, none of the
+            // Tech Disc's numbers go on it, and the game's engine flies it. On asks for the throw the
+            // person actually made: a Tech Disc throw thrown in putting mode keeps its numbers and
+            // flies the selected engine. Putts swung with the game's own controls are the game's
+            // either way - they are not Tech Disc throws - and the config's Launch.* values are not a
+            // Tech Disc throw either, so a harness still refuses to write them onto a putt swing.
+            _puttingUsesSelected = Config.Bind("TechDisc", "PuttingUsesSelectedEngine", false,
+                "Don't use the game's putting mode for Tech Disc throws. Off (the default, and normal " +
+                "play): throwing your Tech Disc while the game is in putting mode throws a game putt - the " +
+                "game takes the speed from how far the basket is, none of the Tech Disc's numbers go on the " +
+                "disc, and the game's own physics engine flies it unmodified. On: a Tech Disc throw thrown " +
+                "in putting mode is thrown as the throw it was reported - its own speed, spin, hyzer, nose " +
+                "and launch go on the disc and it flies the engine TechDisc.FlightEngine selects, like any " +
+                "other Tech Disc throw. A putt you throw with the game's own controls flies the game's own " +
+                "engine either way, because it is not a Tech Disc throw, and a putt the Tech Disc itself " +
+                "reported is a putt and keeps its own numbers either way.");
             // One key that says this session exists to test an engine, so the engine under test is
             // flown on every throw of it - including the throws made with the game's own controls,
             // which is how the runs that fitted the tuning were thrown.
@@ -549,18 +567,22 @@ namespace TechDiscInput
                 "into contact with anything, except foliage in a measurement run, where Debug.MaxFoliageHits " +
                 "decides what still counts as a clean flight.");
 
-            // The driving range: the course the engines are tested on. Off by default, because a
-            // course added to a person's menu is a change to the game they did not ask for, and a
-            // hole made flat behind their back is a flight nobody meant to measure.
-            _drivingRangeCourse = Config.Bind("TechDisc", "DrivingRangeCourse", false,
+            // The driving range: the course the engines are tested on. On by default, because the
+            // flat field and its still air are what this mod exists to measure; it is offered rather
+            // than forced - playing the card is the only thing it does - and Debug.DrivingRangeOnHole,
+            // which flattens a hole of another course, stays off.
+            _drivingRangeCourse = Config.Bind("TechDisc", "DrivingRangeCourse", true,
                 "Add the Driving Range to the game's course lists: a course that is one huge flat " +
                 "field with nothing on it and no wind, built at runtime over the scene and the hole of " +
                 "the layout TechDisc.DrivingRangeBaseLayout names. It is there because every flight " +
                 "comparison in this repo needs a hole whose ground is one height and whose air does not " +
                 "move: on a real hole the fairway tilts, the wind gusts and swings 53 degrees " +
                 "(plans\\game-physics-vs-techdisc.md's R4) and a drive that clips a tree is discarded " +
-                "rather than measured. Playing that course is the only thing this key does - no other " +
-                "hole is touched - and off leaves the course lists exactly as the game ships them. " +
+                "rather than measured. It is offered rather than forced: playing that course is the only " +
+                "thing this key does - no other hole is touched, and every course the game ships stays in " +
+                "the list beside it. On by default, because the field's one-height ground and still air " +
+                "are what this mod's flights are measured against; off puts the course lists back to " +
+                "exactly what the game ships. " +
                 "The field is the course's own ground and the course's own weather, not Debug.NoWind: " +
                 "a run that wants a headwind at the range still names one.");
             _drivingRangeBaseLayout = Config.Bind("TechDisc", "DrivingRangeBaseLayout", "",
@@ -625,6 +647,7 @@ namespace TechDiscInput
             FlightEngine.TunedFlightOption = _tunedFlight;
             FlightEngine.PathWindOption = _techSimWind;
             FlightEngine.AlwaysSelected = _alwaysSelected;
+            FlightEngine.PuttingSelected = _puttingUsesSelected;
             FlightEngine.TestEngine = _testEngine;
             FlightEngine.NoWind = _noWind;
             FlightEngine.WindOverride = _windOverride;
@@ -845,7 +868,11 @@ namespace TechDiscInput
                         "lie, so a base read from that transform as the disc leaves the hand is the " +
                         "aim of wherever the player is standing then, not of the throw that flew");
             Log.LogInfo("a swing the game is putting with takes only a putt's numbers: a drive's " +
-                        "numbers are never written onto a putt, whatever Launch.Enabled says");
+                        "numbers are never written onto a putt, whatever Launch.Enabled says" +
+                        (_puttingUsesSelected != null && _puttingUsesSelected.Value
+                            ? " - EXCEPT HERE: TechDisc.PuttingUsesSelectedEngine is on, so a Tech Disc throw " +
+                              "thrown in putting mode keeps its own numbers and flies the selected engine"
+                            : " (TechDisc.PuttingUsesSelectedEngine is off)"));
             // Whether the disc flies on the game's own physics or a TechDisc simulation, and which
             // of the five selections this session flies. Said at Awake because the difference is the
             // whole flight, and the reason it can look wrong is the wind one of them does not have.
@@ -1403,10 +1430,14 @@ namespace TechDiscInput
                 // A putt swing takes a putt's numbers and refuses a drive's: the game says
                 // which swing this is, and the throw the link brought back says which of the
                 // two it is. Said before the write rule, because this is the case where numbers
-                // were armed and this disc is not the one to take them.
+                // were armed and this disc is not the one to take them. TechDisc.PuttingUsesSelected
+                // Engine is read here rather than remembered at Awake, because it is the same value
+                // the engine rule is read with at this release and the two must answer one throw
+                // the same way.
                 var armedIsPutt = TechDiscThrowState.IsPutt;
+                var puttingUsesSelected = FlightEngine.PuttingUsesSelected();
 
-                if (LaunchOverride.LeftToTheGame(putting, armedIsPutt))
+                if (LaunchOverride.LeftToTheGame(putting, armedIsPutt, puttingUsesSelected))
                 {
                     LaunchState.Source = "game controls";
                     LaunchState.ThrownThrowId = null;
@@ -1427,7 +1458,7 @@ namespace TechDiscInput
                 // Whether the mod touches this disc at all: a throw whose numbers are armed -
                 // a Tech Disc throw's, or Launch.Enabled with the config's values - is written,
                 // anything else leaves with the game's own launch state.
-                if (!LaunchOverride.Writes(tuneOn, putting, armedIsPutt))
+                if (!LaunchOverride.Writes(tuneOn, putting, armedIsPutt, puttingUsesSelected))
                 {
                     LaunchState.Source = "game controls";
                     LaunchState.ThrownThrowId = null;

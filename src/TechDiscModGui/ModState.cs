@@ -11,7 +11,8 @@
 //   "uninstalled", because the file is still there and still removable,
 //   the throw source - the Tech Disc, whenever the mod loads: there is no key for it, so
 //   what this class reads instead is whether the config still holds the key the plugin no
-//   longer reads, and the two switches a player does flip (auto-release, the panel),
+//   longer reads, and the two settings the plugin keeps for itself now (auto-release, the
+//   nose-angle sign), which the report says and the panel no longer writes,
 //   is there a play token, how big it is, when it dies - never what it says.
 
 using System;
@@ -141,6 +142,14 @@ namespace TechDiscModGui
         /// comes back to the game's unmodified engine the moment it touches anything, except for a
         /// speed scalar, which is on the release only.
         public bool AlwaysUseSelectedEngine;
+        /// TechDisc.PuttingUsesSelectedEngine: the putting box. Off - the default, and normal play -
+        /// is the game's own putting mode: a Tech Disc thrown while the game is putting throws a game
+        /// putt, at a speed the game takes from the distance to the basket, on the game's own engine,
+        /// with none of the Tech Disc's numbers on the disc. On, a Tech Disc throw thrown in putting
+        /// mode is thrown as the throw it was reported: its own numbers on the disc and the engine the
+        /// selection names flying it. A putt swung with the game's own controls is the game's either
+        /// way, because it is not a Tech Disc throw.
+        public bool PuttingUsesSelectedEngine;
         /// TechDisc.TestFlightEngine's cousin Debug.TestFlightEngine: this session is testing a
         /// flight engine on purpose, so the engine the selection names flies every throw of it -
         /// the way a comparison between two engines is made. Off by default.
@@ -156,10 +165,11 @@ namespace TechDiscModGui
         /// conclusion if a named wind was armed and nobody said it.
         public string WindOverride = "";
         /// TechDisc.DrivingRangeCourse: the Driving Range course - one huge flat field, no wind -
-        /// added to the game's course lists. Off by default, because a card in a person's menu is a
-        /// change to the game they did not ask for, and playing that card is the only thing the key
-        /// does: no other hole is touched.
-        public bool DrivingRangeCourse;
+        /// offered in the game's course lists. On by default, because that field and its still air are
+        /// what this mod's flights are measured against. It is offered rather than forced: playing the
+        /// card is the only thing the key does, no other hole is touched, and off puts the course lists
+        /// back to exactly what the game ships.
+        public bool DrivingRangeCourse = true;
         /// Debug.DrivingRangeOnHole: the harness's version of the same field, put onto whatever hole
         /// is loaded. Off by default, because it flattens a hole of another course, which is a
         /// measurement run's decision and not normal play.
@@ -311,9 +321,13 @@ namespace TechDiscModGui
             // mentions it must not take the hole's wind out of a flight.
             s.ForceDisableWind = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "ForceDisableWind"));
             // Off unless the config says it, like the other flight keys: a config that never
-            // mentions the driving range must not add a course card to anybody's menu, and must not
-            // flatten the hole a person is playing.
-            s.DrivingRangeCourse = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "DrivingRangeCourse"));
+            // mentions the box must leave a putt to the game's own putt swing, which is how the game
+            // ships and how every flight record in this repo was made.
+            s.PuttingUsesSelectedEngine = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "PuttingUsesSelectedEngine"));
+            // The driving range: the field is offered by default, like the plugin's own entry, so a
+            // config that never mentions it still offers the card; Debug.DrivingRangeOnHole stays off
+            // unless the file says it, because it flattens the hole a person is playing.
+            s.DrivingRangeCourse = cfgText == null || !IsFalse(IniFile.Read(cfgText, "TechDisc", "DrivingRangeCourse"));
             s.DrivingRangeOnHole = cfgText != null && IsTrue(IniFile.Read(cfgText, "Debug", "DrivingRangeOnHole"));
             s.DrivingRangeBaseLayout = cfgText == null
                                        ? ""
@@ -476,6 +490,7 @@ namespace TechDiscModGui
                 + (LoadsAtNextLaunch ? "" : ", and the mod is not loaded at all")
                 + (StaleSourceKey == null ? "" : $"  (the config still holds a TechDisc.Enabled = {StaleSourceKey} key that the plugin no longer reads; tools\\mod.cmd play-normal writes the file without it)"));
             Line("auto-release", s_AutoThrow());
+            Line("putting mode", s_Putting());
             Line("status panel", ShowStatusHud ? "shown in game" : "hidden (Debug.ShowStatusHud = false)");
             Line("disc flight", s_DiscFlight());
             Line("course", s_Course());
@@ -554,10 +569,13 @@ namespace TechDiscModGui
             var tech = FlightRule.Decide(option, ForceDisableWind, true, false, FlightDebugModeName(), AlwaysUseSelectedEngine);
             var swing = FlightRule.Decide(option, ForceDisableWind, false, false, FlightDebugModeName(), AlwaysUseSelectedEngine);
             var putt = FlightRule.Decide(option, ForceDisableWind, false, true, FlightDebugModeName(), AlwaysUseSelectedEngine);
+            var techPutt = FlightRule.Decide(option, ForceDisableWind, true, true, FlightDebugModeName(),
+                                            AlwaysUseSelectedEngine, PuttingUsesSelectedEngine);
             var t = new System.Text.StringBuilder();
             t.Append("which engine flies which disc: your Tech Disc throw - ").Append(FlightRule.Name(tech.Engine));
             t.Append("; a throw made with the in-game controls - ").Append(FlightRule.Name(swing.Engine));
             t.Append("; a putt - ").Append(FlightRule.Name(putt.Engine));
+            t.Append("; a Tech Disc throw made while the game is putting - ").Append(FlightRule.Name(techPutt.Engine));
             t.Append("; and from the moment the disc touches anything, whatever was flying it stops and the game's " +
                      "own engine, unmodified, flies the rest of the flight, except for a speed scalar, which is " +
                      "put on the release and has nothing to hand back");
@@ -571,6 +589,10 @@ namespace TechDiscModGui
             if (AlwaysUseSelectedEngine)
                 t.Append(". TechDisc.AlwaysUseSelectedEngine is on, so the selected engine flies every disc however " +
                          "it was thrown");
+            if (PuttingUsesSelectedEngine)
+                t.Append(". TechDisc.PuttingUsesSelectedEngine is on, so a Tech Disc throw made in the game's " +
+                         "putting mode keeps its own numbers and flies the selected engine, while a putt you " +
+                         "swing with the game's own controls is still the game's own throw");
             return t.ToString();
         }
 
@@ -614,6 +636,15 @@ namespace TechDiscModGui
         private string s_AutoThrow() => AutoThrow
             ? "the disc releases when a Tech Disc throw arrives (TechDisc.AutoThrow)"
             : "you release with the game's controls; only the numbers come from Tech Disc";
+
+        /// Which engine flies a Tech Disc thrown in the game's putting mode, in FlightRule's own
+        /// words - the same call the game makes at the release. Off is the game's own putting mode,
+        /// so the line says the game's putt; on, the throw is thrown as the throw it was reported.
+        private string s_Putting() => PuttingUsesSelectedEngine
+            ? "a Tech Disc thrown while the game is putting is thrown as the throw it was reported " +
+              "(" + FlightRule.PuttingKey + " = true)"
+            : "the game's own putting mode: a Tech Disc thrown while the game is putting throws a game " +
+              "putt on the game's engine (" + FlightRule.PuttingKey + " = false)";
 
         private static string Local(DateTime utc) =>
             utc == DateTime.MinValue ? "unknown" : utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
