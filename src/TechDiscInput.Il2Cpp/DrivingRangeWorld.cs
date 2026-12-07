@@ -4,9 +4,10 @@
 // it makes the CourseLayout and its calm CourseCondition out of nothing, adds them to the lists
 // the game's own course look-ups read, and - when a hole of that course is loaded, or when
 // `Debug.DrivingRangeOnHole` asks for the field on whatever hole is loaded - turns the scene into
-// the field: one plane at one height, the course's terrain off as ground and as paint, its trees
-// and ground detail cleared, the props on the vegetation, obstacle and water layers switched off,
-// and the three reads the game makes of the ground answered with that one plane.
+// the field: one plane at one height, the course's terrain off as ground, as foliage and as paint,
+// its target moved a thousand metres down the fairway, every object the scene holds judged against
+// `DrivingRange.Decide` with everything in the play area that draws a mesh or blocks a disc switched
+// off, and the three reads the game makes of the ground answered with that one plane.
 //
 // Why the course is made at runtime instead of shipped as an asset: a `.asset` here is a text file
 // in a project that no `.meta` belongs to, and this mod is installed into somebody else's game. A
@@ -54,6 +55,11 @@ namespace TechDiscInput
         /// own preference; anything else is matched loosely, so `Canon` names Canon Park's layout.
         internal static string WantedBase = "";
 
+        /// Log what the loaded scene holds, root by root, before the field clears it. This is how
+        /// the clearing rule is written against the scene rather than against a guess: what names,
+        /// what layers, what components and how far from the tee each thing standing there is.
+        internal static bool Probe;
+
         /// Whether the field is in the scene right now. The patches below answer the range only
         /// while this is true, and it is false the moment the scene changes: leaving a hole leaves
         /// the field with it.
@@ -83,10 +89,12 @@ namespace TechDiscInput
             var s = DrivingRange.StageText(Stage, _scene);
             if (!string.IsNullOrEmpty(_offerNote)) s += "; " + _offerNote;
             if (_applied)
-                s += "; field at y " + _fieldY.ToString("0.00") + ", " + _propsOff + " prop objects off, " +
-                     _trees + " terrain trees and " + _details + " detail patches off with the " +
-                     "terrain's foliage drawing, " +
-                     _movers + " tee/basket objects set to the field height" +
+                s += "; field at y " + _fieldY.ToString("0.00") + ", " + _clearedCount + " objects off in the " +
+                     "play area, " + _trees + " terrain trees and " + _details + " detail patches off with the " +
+                     "terrain's foliage drawing and its painting off, " +
+                     _movers + " tee and basket objects set to the field" +
+                     (_targetMoved > 0 ? " and the basket " + DrivingRange.TargetDistanceM.ToString("0") + " m out"
+                                       : " but the basket did not move") +
                      (string.IsNullOrEmpty(_namedBy) ? "" : ", recognised as this course from " + _namedBy);
             return s;
         }
@@ -108,10 +116,24 @@ namespace TechDiscInput
         private static float _terrainSizeY;
         private static int _groundTexIndex;
         private static int _alphamapLayers;
+        // What the field is painted with, said in the line that reports the field: a clone of the
+        // course's own ground material or a flat colour, which is the difference between a field that
+        // reads as ground and one that reads as a white sheet.
+        private static string _fieldMaterialNote = "";
+
+        /// The scene's ground-like materials, named in the log. The field's paint has to come from
+        /// something the course already ships, and which of them reads as a field is not knowable
+        /// from here - the first run borrowed `M_Teepad_Grass`, which turned out to be a wooden deck
+        /// texture - so the candidates are listed and the choice is said in words.
+        private static readonly List<string> _materialCandidates = new List<string>();
         private static string _airNote = "";
 
         private static GameObject _field;
         private static Terrain _terrain;
+
+        // The play area the clearing rule measures against: the line from the tee to where the
+        // target was put, thickened by `DrivingRange.ClearRadiusM`.
+        private static float _teeX, _teeZ, _targetX, _targetZ;
 
         // What the field replaced, kept so that leaving the range hole can put the hole back. A
         // course change reloads the scene and the hole comes back on its own, but a session can
@@ -121,18 +143,31 @@ namespace TechDiscInput
         private static UnityEngine.TerrainCollider _collider;
         private static bool _colliderWas;
         private static bool _foliageWas;
-        private static readonly List<Renderer> _hidden = new List<Renderer>();
-        private static readonly List<bool> _hiddenWas = new List<bool>();
-        private static readonly List<GameObject> _propsOffList = new List<GameObject>();
+        // Whether the `Terrain` component was drawing before the field took it out. The component is
+        // what paints the hillside - a terrain's surface is not a `Renderer` in the hierarchy, so
+        // hiding renderers never hid it and a plane laid over a terrain still showed the terrain.
+        private static bool _terrainWas = true;
+        private static readonly List<GameObject> _cleared = new List<GameObject>();
         private static CourseCondition _conditionWas;
         private static int _conditionSeed;
         private static string _readingsNote = "";
 
-        private static int _propsOff;
+        private static int _clearedCount;
         private static int _trees;
         private static int _details;
         private static int _movers;
-        private static int _layersMissing;
+        private static int _objectsRead;
+        private static int _targetMoved;
+
+        /// The target that was put out to `DrivingRange.TargetDistanceM`, and where it stood before.
+        /// The scene reloads on a course change and the basket comes back with it, but a session can
+        /// reach another hole without one, and a hole left with its basket a kilometre away is a hole
+        /// somebody else would play wrong.
+        private static UnityEngine.Transform _basketTransform;
+        private static Vector3 _basketWasPos;
+        // What stays on the field that still draws something, for the line that says the field is
+        // built: a swingset that survived the clearing shows up here by its own name.
+        private static readonly List<string> _keptDrawers = new List<string>();
 
         private static float _nextTry;
         // The field's own retry clock. It is separate from `_nextTry` because the two share a frame
@@ -158,6 +193,7 @@ namespace TechDiscInput
         private static string _notRangeToldFor = "";
         private static string _notBuiltToldFor = "";
         private static string _watchedScene = "";
+        private static string _probeScene = "";
         private static bool _readErrTold;
         private static bool _introErrTold;
 
@@ -537,6 +573,13 @@ namespace TechDiscInput
                                                 PlayerStateSentence());
             }
 
+            if (Probe && !_applied && sceneName != _probeScene && player != null &&
+                player.playerState == PlayerState.ReadyToThrow)
+            {
+                _probeScene = sceneName;
+                DumpWorld(sceneName);
+            }
+
             // The field stands while the scene it was built in is loaded, and what decided it is
             // not asked again. A running round answers some of those readings with the layout its
             // gameplay scene was authored with - the borrowed course, whatever the player picked -
@@ -804,12 +847,15 @@ namespace TechDiscInput
         /// is what a run reads to know the flight was thrown over a flat field.
         private static void Apply(CourseManager cm, string sceneName)
         {
-            _propsOff = _trees = _details = _movers = _layersMissing = 0;
-            _hidden.Clear();
-            _hiddenWas.Clear();
-            _propsOffList.Clear();
+            if (Probe) { _probeScene = sceneName; DumpWorld(sceneName); }
+
+            _clearedCount = _trees = _details = _movers = _objectsRead = _targetMoved = 0;
+            _cleared.Clear();
+            _keptDrawers.Clear();
+            _basketTransform = null;
             _collider = null;
             _foliageWas = true;
+            _terrainWas = true;
             _conditionWas = null;
             _conditionSeed = 0;
             _notRangeToldFor = "";
@@ -839,11 +885,20 @@ namespace TechDiscInput
             // the whole field reports, so a roll cannot depend on where the disc happened to land.
             _groundTexIndex = ReadGroundTexture(tee != null ? tee.position : Vector3.zero);
 
+            // Where the target goes, worked out before anything moves: the line from the tee to it is
+            // the play area the clearing rule measures against, so it has to be known before the
+            // sweep and not after the basket has gone.
+            Vector3 teePos = tee != null ? tee.position : Vector3.zero;
+            Vector3 basketPos = basket != null ? basket.position : teePos;
+            var far = DrivingRange.TargetPositionFor(teePos.x, teePos.z, basketPos.x, basketPos.z);
+            _teeX = teePos.x; _teeZ = teePos.z; _targetX = far[0]; _targetZ = far[1];
+
             BuildFieldPlane(tee, basket);
             SwitchTerrainOff();
             ClearVegetation();
-            SwitchPropsOff();
-            SetObjectsToField(tee, basket, teeY, basketY);
+            SetObjectsToField(tee, teeY);
+            _targetMoved = MoveTargetFar(basket, teePos, basketPos, basketY, teeY);
+            ClearPlayArea();
             // Said before the calm is put on, so the line that reports the calm also says whether
             // something in front of `GetWindAtPos` is answering the samples instead of it. A run
             // that names a headwind at the range is a run that wants air moving over a flat field,
@@ -864,14 +919,19 @@ namespace TechDiscInput
             TechDiscInputPlugin.Log.LogInfo("driving range: field built in scene " + sceneName +
                                             " at y " + _fieldY.ToString("0.00") + " over " +
                                             DrivingRange.FieldSpanM.ToString("0") + " m; terrain " +
-                                            (_terrain != null ? _terrain.name : "none") + " off as ground and " +
-                                            "paint; " + _trees + " terrain trees and " + _details + " detail " +
-                                            "patches off with the terrain's own foliage drawing; " +
-                                            _propsOff + " prop objects switched off" +
-                                            (_layersMissing > 0 ? " (" + _layersMissing + " of the named layers " +
-                                             "this build does not have)" : "") + "; " + _movers + " tee and basket " +
-                                            "objects set to the field height; ground texture index " +
-                                            _groundTexIndex + "; " + DrivingRange.ClearedSentence() + ". " +
+                                            (_terrain != null ? _terrain.name : "none") + " off as ground, as " +
+                                            "foliage and as paint; " + _trees + " terrain trees and " + _details +
+                                            " detail patches gone with it; " + _clearedCount + " objects switched " +
+                                            "off out of " + _objectsRead + " read, and " + _keptDrawers.Count +
+                                            " objects that still draw something stayed" +
+                                            (_keptDrawers.Count == 0 ? "" : ": " + string.Join("; ", _keptDrawers)) +
+                                            "; " + _movers + " tee and basket objects set to the field and the " +
+                                            "basket put " + DrivingRange.TargetDistanceM.ToString("0") + " m (" +
+                                            DrivingRange.MetresToFeet(DrivingRange.TargetDistanceM) + " ft) out" +
+                                            (_targetMoved > 0 ? "" : " - it did not move, so the hole still ends " +
+                                             "after a short throw") +
+                                            "; ground texture index " + _groundTexIndex + ", field material " +
+                                            _fieldMaterialNote + "; " + DrivingRange.ClearedSentence() + ". " +
                                             (_forced ? "This hole is the field because Debug.DrivingRangeOnHole " +
                                                        "is on, and the hole's round says it is playing " +
                                                        _readingsNote + "."
@@ -926,15 +986,12 @@ namespace TechDiscInput
 
             try
             {
-                for (int i = 0; i < _hidden.Count; i++)
-                {
-                    var r = _hidden[i];
-                    if (r != null) r.enabled = _hiddenWas[i];
-                }
+                if (terrain != null) terrain.enabled = _terrainWas;
             }
             catch (Exception e)
             {
-                TechDiscInputPlugin.Log.LogError("driving range: the terrain's paint could not be put back: " + e.Message);
+                TechDiscInputPlugin.Log.LogError("driving range: the terrain's painting could not be put back: " +
+                                                 e.Message);
             }
 
             try
@@ -946,17 +1003,33 @@ namespace TechDiscInput
                 TechDiscInputPlugin.Log.LogError("driving range: the terrain's foliage could not be put back: " + e.Message);
             }
 
+            try
+            {
+                if (_basketTransform != null)
+                {
+                    _basketTransform.position = _basketWasPos;
+                    TechDiscInputPlugin.Log.LogInfo("driving range: the basket is back where the borrowed hole " +
+                                                   "put it, at y " + _basketWasPos.y.ToString("0.00"));
+                }
+            }
+            catch (Exception e)
+            {
+                TechDiscInputPlugin.Log.LogError("driving range: the basket could not be put back where the " +
+                                                 "borrowed hole had it: " + e.Message);
+            }
+            _basketTransform = null;
+
             int handed = 0;
             try
             {
-                foreach (var go in _propsOffList)
+                foreach (var go in _cleared)
                 {
                     if (go != null && !go.activeSelf) { go.SetActive(true); handed++; }
                 }
             }
             catch (Exception e)
             {
-                TechDiscInputPlugin.Log.LogError("driving range: the props that were switched off could not be " +
+                TechDiscInputPlugin.Log.LogError("driving range: the objects that were switched off could not be " +
                                                  "put back: " + e.Message);
             }
 
@@ -981,24 +1054,123 @@ namespace TechDiscInput
                                                  e.Message);
             }
 
-            _hidden.Clear();
-            _hiddenWas.Clear();
-            _propsOffList.Clear();
+            _cleared.Clear();
+            _keptDrawers.Clear();
             _collider = null;
             _conditionWas = null;
 
             TechDiscInputPlugin.Log.LogInfo("driving range: the field was taken out and the hole handed back - " +
                                             "its terrain as ground and as paint again, " + handed +
-                                            " prop objects back on" +
+                                            " objects back on" +
                                             (weatherBack ? " and its own weather back on it" : ""));
         }
 
-        /// The plane the field is. `Terrain` is the layer the game's ground checks ask for, so a
-        /// disc landing here is a landing on ground and not a hit worth discarding from a record.
+        /// Every root object of every loaded scene, with what stands under it: its layer, whether
+        /// it is on, how many renderers and colliders its subtree carries, how big and how far from
+        /// the tee, and the component types it holds. The clearing rule below is written from this,
+        /// so a run that says a field still holds a swingset can be read against what the scene
+        /// actually named it.
+        private static void DumpWorld(string sceneName)
+        {
+            try
+            {
+                var cm = UnityEngine.Object.FindAnyObjectByType<CourseManager>();
+                var tee = CurrentHoleSettings(cm)?.ActiveTeepad?.transform;
+                Vector3 from = tee != null ? tee.position : Vector3.zero;
+                int roots = 0, renderers = 0, colliders = 0;
+                for (int s = 0; s < SceneManager.sceneCount; s++)
+                {
+                    var scene = SceneManager.GetSceneAt(s);
+                    if (!scene.IsValid() || !scene.isLoaded) continue;
+                    var arr = scene.GetRootGameObjects();
+                    if (arr == null) continue;
+                    for (int i = 0; i < arr.Length; i++)
+                    {
+                        var go = arr[i];
+                        if (go == null) continue;
+                        roots++;
+                        string line = Describe(go, from, ref renderers, ref colliders);
+                        TechDiscInputPlugin.Log.LogInfo("range world: scene " + scene.name + " [" + i + "] " + line);
+                    }
+                }
+                TechDiscInputPlugin.Log.LogInfo("range world: scene " + sceneName + " holds " + roots +
+                                              " root objects, " + renderers + " renderers and " + colliders +
+                                              " colliders under them");
+            }
+            catch (Exception e)
+            {
+                TechDiscInputPlugin.Log.LogError("range world: the loaded scene could not be read: " + e.Message);
+            }
+        }
+
+        /// One root object, on one line: name, layer, active, position, subtree counts, the size of
+        /// what it draws, its distance from the tee and its component types.
+        private static string Describe(GameObject go, Vector3 from, ref int renderers, ref int colliders)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append("'").Append(go.name).Append("' layer=");
+            try { sb.Append(LayerMask.LayerToName(go.layer)); } catch (Exception) { sb.Append("?"); }
+            sb.Append(go.activeSelf ? " on" : " off");
+            var p = go.transform.position;
+            sb.Append(" pos=").Append(p.x.ToString("0")).Append(",").Append(p.y.ToString("0"))
+              .Append(",").Append(p.z.ToString("0"))
+              .Append(" dist=").Append(Mathf.Round(Vector3.Distance(new Vector3(p.x, 0f, p.z),
+                                                                    new Vector3(from.x, 0f, from.z))));
+            int r = 0, c = 0;
+            var types = new List<string>();
+            var mats = new List<string>();
+            try
+            {
+                var ren = go.GetComponentsInChildren<Renderer>(true);
+                if (ren != null)
+                    for (int i = 0; i < ren.Length; i++)
+                    {
+                        r++;
+                        try { if (ren[i] != null && ren[i].material != null) AddOnce(mats, ren[i].material.name); }
+                        catch (Exception) { }
+                    }
+                var col = go.GetComponentsInChildren<Collider>(true);
+                if (col != null) c = col.Length;
+                var comps = go.GetComponentsInChildren<Component>(true);
+                if (comps != null)
+                    foreach (var cp in comps)
+                        if (cp != null) AddOnce(types, cp.GetType().Name);
+            }
+            catch (Exception e)
+            {
+                sb.Append(" unreadable(").Append(e.Message).Append(")");
+            }
+            renderers += r;
+            colliders += c;
+            sb.Append(" rend=").Append(r).Append(" coll=").Append(c);
+            sb.Append(" types=").Append(JoinSome(types, 12));
+            if (mats.Count > 0) sb.Append(" mats=").Append(JoinSome(mats, 5));
+            return sb.ToString();
+        }
+
+        private static void AddOnce(List<string> list, string s)
+        {
+            if (string.IsNullOrEmpty(s) || list.Contains(s)) return;
+            list.Add(s);
+        }
+
+        private static string JoinSome(List<string> a, int max)
+        {
+            if (a == null || a.Count == 0) return "none";
+            var s = "";
+            for (int i = 0; i < a.Count && i < max; i++) s += (i > 0 ? "," : "") + a[i];
+            return s + (a.Count > max ? "(+" + (a.Count - max) + ")" : "");
+        }
+
+        /// The plane the field is. `Terrain` is the layer the game's ground checks ask for:
+        /// `DiscBehaviour.GroundAction` and the disc's landing raycast both read it, and
+        /// `PlayerBehaviour`'s footing raycast asks for `Terrain` too (its mask is Terrain,
+        /// Obstacles, Default and Water), so a disc rests here and a person walks on it rather than
+        /// through it.
         private static void BuildFieldPlane(Transform tee, Transform basket)
         {
             var go = UnityEngine.GameObject.CreatePrimitive(UnityEngine.PrimitiveType.Plane);
-            go.name = "TechDisc Driving Range Field";
+            go.name = DrivingRange.FieldObjectName;
 
             Vector3 centre = tee != null ? tee.position : (basket != null ? basket.position : Vector3.zero);
             go.transform.position = new Vector3(centre.x, _fieldY, centre.z);
@@ -1012,31 +1184,239 @@ namespace TechDiscInput
                                                   "primitive's own layer and the game's ground checks will not " +
                                                   "read it as ground");
 
-            var r = go.GetComponent<Renderer>();
-            if (r != null)
-            {
-                var shader = UnityEngine.Shader.Find(DrivingRange.GroundShader) ??
-                             UnityEngine.Shader.Find(DrivingRange.GroundShaderFallback);
-                if (shader != null)
-                {
-                    var mat = new UnityEngine.Material(shader);
-                    mat.color = new UnityEngine.Color(DrivingRange.FieldR, DrivingRange.FieldG, DrivingRange.FieldB);
-                    r.material = mat;
-                }
-                // With neither shader in the build the primitive keeps its own material: a field
-                // that looks wrong is still a field at one height, and that is what is measured.
-            }
-
+            PaintField(go);
             _field = go;
         }
 
-        /// Take the course's terrain out as ground and as paint. The `Terrain` component stays
-        /// enabled on purpose: `DiscBehaviour` looks one up and reads its height, and a disc that
-        /// finds no terrain at all is a disc whose grounding code has nothing to ask - the patch
-        /// below is what answers it, and it answers with the plane.
+        /// The field's paint. A material the course already ships is what makes a surface look like
+        /// ground in this build - lighting, shader graph, the works - so the first material in the
+        /// scene whose name says grass, fairway or turf is cloned and tiled over the plane. Failing
+        /// that, URP Lit in fairway green; failing that, the primitive keeps the material Unity gave
+        /// it, which is still a field at one height and that is what is measured.
+        private static void PaintField(GameObject go)
+        {
+            var r = go.GetComponent<Renderer>();
+            if (r == null)
+            {
+                _fieldMaterialNote = "none - the plane has no renderer";
+                return;
+            }
+
+            var borrowed = FindFieldMaterial();
+            if (borrowed != null)
+            {
+                try
+                {
+                    var mat = UnityEngine.Object.Instantiate(borrowed);
+                    mat.name = "TechDisc Driving Range Ground";
+                    r.material = mat;
+                    Matte(mat);
+                    Tile(mat, DrivingRange.FieldTextureTilingFor(DrivingRange.FieldSpanM));
+                    _fieldMaterialNote = "a clone of the course's own '" + borrowed.name + "' tiled " +
+                                         DrivingRange.FieldTextureTilingFor(DrivingRange.FieldSpanM).ToString("0.#") +
+                                         " times over the plane, matte";
+                    return;
+                }
+                catch (Exception e)
+                {
+                    TechDiscInputPlugin.Log.LogError("driving range: the course's ground material '" +
+                                                     borrowed.name + "' could not be cloned onto the field: " +
+                                                     e.Message + "; the plane falls back to a flat colour");
+                }
+            }
+
+            var shader = UnityEngine.Shader.Find(DrivingRange.GroundShader) ??
+                         UnityEngine.Shader.Find(DrivingRange.GroundShaderFallback);
+            if (shader != null)
+            {
+                var mat = new UnityEngine.Material(shader);
+                mat.color = new UnityEngine.Color(DrivingRange.FieldR, DrivingRange.FieldG, DrivingRange.FieldB);
+                Matte(mat);
+                r.material = mat;
+                var stripes = FieldTexture();
+                if (stripes != null)
+                {
+                    foreach (var prop in new[] { "_BaseMap", "_MainTex", "_Tex", "_Albedo" })
+                    {
+                        try
+                        {
+                            if (!mat.HasProperty(prop)) continue;
+                            mat.SetTexture(prop, stripes);
+                            break;
+                        }
+                        catch (Exception) { }
+                    }
+                    Tile(mat, DrivingRange.FieldTextureTilingFor(DrivingRange.FieldSpanM));
+                    _fieldMaterialNote = "mown stripes of fairway green, one stripe every " +
+                                         DrivingRange.FieldStripeM.ToString("0") + " m, matte, on " +
+                                         DrivingRange.GroundShader;
+                }
+                else
+                {
+                    _fieldMaterialNote = "flat fairway green on " + DrivingRange.GroundShader;
+                }
+            }
+            else
+            {
+                _fieldMaterialNote = "the primitive's own material - neither " + DrivingRange.GroundShader +
+                                     " nor " + DrivingRange.GroundShaderFallback + " is in this build";
+            }
+
+            // What the course had to offer is said even when none of it was fit to paint a field,
+            // because the reason a range looks like a boardwalk is a material choice, and a material
+            // choice is only checkable once the candidates are in the log.
+            if (_materialCandidates.Count > 0)
+                _fieldMaterialNote += "; the course's ground-like materials were " +
+                                      string.Join(", ", _materialCandidates);
+        }
+
+        /// Take the shine off the field. `Universal Render Pipeline/Lit` ships at a smoothness that
+        /// mirrors the sky, and a 3 km mirror reads as a lake: measured, the cloud deck showed up as
+        /// pale lines drawn across the field and the horizon had no ground in it.
+        private static void Matte(UnityEngine.Material mat)
+        {
+            if (mat == null) return;
+            try { mat.SetFloat("_Smoothness", DrivingRange.FieldSmoothness); } catch (Exception) { }
+            try { mat.SetFloat("_Metallic", 0f); } catch (Exception) { }
+            try { mat.SetFloat("_SpecularHighlights", 0f); } catch (Exception) { }
+            try { mat.SetFloat("_GlossyEnvironmentReflection", 0f); } catch (Exception) { }
+        }
+
+        /// The field's paint, drawn here: one stripe per pixel row, so the plane reads as mown ground
+        /// and a drive has something to judge its roll against. Nothing in the shipped course scene is
+        /// fit for this - the only ground-named material is the tee pad's wooden deck - and a plane
+        /// with no texture at all reflects the sky instead of showing grass.
+        private static UnityEngine.Texture2D FieldTexture()
+        {
+            try
+            {
+                var tex = new UnityEngine.Texture2D(DrivingRange.FieldTexturePixels,
+                                                    DrivingRange.FieldTexturePixels,
+                                                    UnityEngine.TextureFormat.RGBA32, false);
+                tex.name = "TechDisc Driving Range Stripes";
+                tex.wrapMode = UnityEngine.TextureWrapMode.Repeat;
+                tex.filterMode = UnityEngine.FilterMode.Bilinear;
+                var light = new UnityEngine.Color(DrivingRange.FieldR, DrivingRange.FieldG,
+                                                  DrivingRange.FieldB, 1f);
+                var dark = new UnityEngine.Color(DrivingRange.FieldStripeR, DrivingRange.FieldStripeG,
+                                                 DrivingRange.FieldStripeB, 1f);
+                for (int y = 0; y < DrivingRange.FieldTexturePixels; y++)
+                    for (int x = 0; x < DrivingRange.FieldTexturePixels; x++)
+                        tex.SetPixel(x, y, (y % 2) == 0 ? light : dark);
+                tex.Apply();
+                return tex;
+            }
+            catch (Exception e)
+            {
+                TechDiscInputPlugin.Log.LogError("driving range: the field's stripe texture could not be " +
+                                                 "drawn: " + e.Message + "; the plane stays a flat colour");
+                return null;
+            }
+        }
+
+        /// Tile the borrowed texture over the plane. A material painted for a tee pad a few metres
+        /// across would be one blur stretched over 3 km, and a field that reads as one smudge is read
+        /// as a broken course rather than as a flat one.
+        private static void Tile(UnityEngine.Material mat, float tiling)
+        {
+            foreach (var prop in new[] { "_BaseMap", "_MainTex", "_Tex", "_Albedo" })
+            {
+                try
+                {
+                    if (!mat.HasProperty(prop)) continue;
+                    mat.SetTextureScale(prop, new Vector2(tiling, tiling));
+                    return;
+                }
+                catch (Exception) { }
+            }
+        }
+
+        /// The scene's own ground material, in the order `DrivingRange.FieldMaterialWords` prefers,
+        /// with anything `FieldMaterialRejects` names passed over. Read from the course scene's
+        /// renderers, because the ground a course paints is not a material this plugin can name in
+        /// advance: it is whatever the shipped prefabs are painted with, on objects of every layer.
+        private static UnityEngine.Material FindFieldMaterial()
+        {
+            UnityEngine.Material best = null;
+            int bestWord = int.MaxValue;
+            _materialCandidates.Clear();
+
+            try
+            {
+                for (int s = 0; s < SceneManager.sceneCount; s++)
+                {
+                    var scene = SceneManager.GetSceneAt(s);
+                    if (!scene.IsValid() || !scene.isLoaded) continue;
+                    if (!DrivingRange.SceneIsBuiltIn(scene.name)) continue;
+                    foreach (var root in scene.GetRootGameObjects())
+                    {
+                        if (root == null) continue;
+                        Renderer[] ren;
+                        try { ren = root.GetComponentsInChildren<Renderer>(true); }
+                        catch (Exception) { continue; }
+                        if (ren == null) continue;
+                        for (int i = 0; i < ren.Length; i++)
+                        {
+                            var m = SafeMaterial(ren[i]);
+                            if (m == null) continue;
+                            int word = MaterialWordRank(m.name);
+                            if (word < 0) continue;
+                            if (_materialCandidates.Count < 12 && !_materialCandidates.Contains("'" + m.name + "'"))
+                                _materialCandidates.Add("'" + m.name + "' rank " + word);
+                            if (word < bestWord) { bestWord = word; best = m; }
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                TechDiscInputPlugin.Log.LogError("driving range: the scene's materials could not be read for the " +
+                                                 "field's paint: " + e.Message + "; the plane falls back to a " +
+                                                 "flat colour");
+            }
+            return best;
+        }
+
+        /// Which of `FieldMaterialWords` a material name matches, as a rank: 0 is the most field-like.
+        /// -1 for a material that says nothing about ground, or that `FieldMaterialRejects` names -
+        /// `M_Teepad_Grass` says grass and is the wooden deck the tee pad is built from.
+        private static int MaterialWordRank(string materialName)
+        {
+            if (string.IsNullOrEmpty(materialName)) return -1;
+            var n = materialName.ToLowerInvariant();
+            for (int r = 0; r < DrivingRange.FieldMaterialRejects.Length; r++)
+                if (n.IndexOf(DrivingRange.FieldMaterialRejects[r], StringComparison.Ordinal) >= 0) return -1;
+            for (int w = 0; w < DrivingRange.FieldMaterialWords.Length; w++)
+                if (n.IndexOf(DrivingRange.FieldMaterialWords[w], StringComparison.Ordinal) >= 0) return w;
+            return -1;
+        }
+
+        private static UnityEngine.Material SafeMaterial(Renderer r)
+        {
+            if (r == null) return null;
+            try { return r.material; }
+            catch (Exception) { return null; }
+        }
+
+        /// Take the course's terrain out as ground, as foliage and as paint.
+        ///
+        /// The `Terrain` component itself is what is switched off, and that is the step an earlier
+        /// build of this course was missing: a terrain's surface is not a `Renderer` in the hierarchy
+        /// - it is drawn by the component - so hiding the renderers under the terrain object hid
+        /// nothing and the hillside kept painting itself through the plane laid over it. The
+        /// component is switched off rather than its object destroyed or deactivated, because
+        /// `DiscBehaviour` looks a `Terrain` up and reads its height: a disc that finds no terrain at
+        /// all is a disc whose grounding code has nothing to ask, and the patch below answers the ask
+        /// with the plane.
         private static void SwitchTerrainOff()
         {
-            if (_terrain == null) return;
+            if (_terrain == null)
+            {
+                TechDiscInputPlugin.Log.LogError("driving range: no Terrain in the loaded scene, so there is no " +
+                                                 "hillside to take out; the field's plane is the only ground a " +
+                                                 "disc can meet");
+                return;
+            }
 
             try
             {
@@ -1058,29 +1438,24 @@ namespace TechDiscInput
 
             try
             {
-                foreach (var r in _terrain.GetComponentsInChildren<Renderer>(true))
-                {
-                    if (r == null) continue;
-                    _hidden.Add(r);
-                    _hiddenWas.Add(r.enabled);
-                    if (r.enabled) r.enabled = false;
-                }
+                _terrainWas = _terrain.enabled;
+                _terrain.enabled = false;
             }
             catch (Exception e)
             {
-                TechDiscInputPlugin.Log.LogError("driving range: the terrain could not be hidden: " + e.Message);
+                TechDiscInputPlugin.Log.LogError("driving range: the terrain could not be switched off as paint: " +
+                                                 e.Message + "; the hillside may still show through the field");
             }
         }
 
-        /// Take the terrain's own vegetation out of the field. `TerrainData` hands out its tree
-        /// instances, tree prototypes and detail prototypes read-only in this build, so the
-        /// vegetation is switched off rather than rewritten: `drawTreesAndFoliage` stops the drawing
-        /// and the terrain collider stops carrying tree and detail hits once `SwitchTerrainOff` has
-        /// taken the collider out, which is the two ways a drive can meet a plant.
+        /// How much vegetation the terrain holds, said so a run knows what was standing. The foliage is
+        /// taken out with the terrain itself: `drawTreesAndFoliage` stops the drawing and, once
+        /// `SwitchTerrainOff` has taken the collider out, nothing carries a tree or detail hit.
+        /// `TerrainData` hands its tree instances and prototypes out read-only in this build, so they
+        /// are counted rather than rewritten.
         ///
-        /// The counts are what the terrain holds, said so a run knows how much was standing: Canon
-        /// Park hole 1's terrain carries 20750 tree instances, and a brush of one of them ends a
-        /// flight in `FlightRecorder` as a hit rather than as a landing.
+        /// The count matters: Canon Park hole 1's terrain carries 20750 tree instances, and a brush of
+        /// one of them ends a flight in `FlightRecorder` as a hit rather than as a landing.
         private static void ClearVegetation()
         {
             if (_terrain == null) return;
@@ -1103,85 +1478,194 @@ namespace TechDiscInput
             }
         }
 
-        /// Switch off the objects standing on the field: everything on a vegetation, obstacle or
-        /// water layer, anywhere in the loaded scenes. The basket and chains are not in that list -
-        /// the hole keeps its target - and the field's own `Terrain` layer is not either.
-        private static void SwitchPropsOff()
+        /// Switch out everything in the play area that draws a mesh or blocks a disc, and leave what
+        /// `DrivingRange.Decide` says is part of the game or background.
+        ///
+        /// This replaced a sweep by layer name, and the scene read is why: Canon Park's swingset,
+        /// river, rocks, curbs, park furniture and tree colliders are all on `Default` - the layer the
+        /// player and the disc are on - under 99 root objects with names a vegetation list could never
+        /// reach. Reading the tree and asking what each node *is* works on the next course too, which
+        /// a list of this course's names would not.
+        ///
+        /// Only the course scene is walked. A menu or HUD scene is full of `CanvasRenderer` objects
+        /// that are not scenery, and switching the interface off would leave a field nobody can read.
+        private static void ClearPlayArea()
         {
-            var layers = new List<int>();
-            foreach (var name in DrivingRange.LayersCleared)
-            {
-                int l = UnityEngine.LayerMask.NameToLayer(name);
-                if (l >= 0) layers.Add(l);
-                else _layersMissing++;
-            }
-            if (layers.Count == 0)
-            {
-                TechDiscInputPlugin.Log.LogError("driving range: none of the layers named for clearing exists in " +
-                                                 "this build, so props are left standing; a drive that meets one " +
-                                                 "is a flight that ended on scenery");
-                return;
-            }
-
             try
             {
                 for (int s = 0; s < SceneManager.sceneCount; s++)
                 {
                     var scene = SceneManager.GetSceneAt(s);
                     if (!scene.IsValid() || !scene.isLoaded) continue;
+                    if (!DrivingRange.SceneIsBuiltIn(scene.name)) continue;
                     foreach (var root in scene.GetRootGameObjects())
-                        SwitchPropsOffIn(root, layers);
+                        WalkNode(root);
                 }
             }
             catch (Exception e)
             {
-                TechDiscInputPlugin.Log.LogError("driving range: the scene's props could not be read: " + e.Message);
+                TechDiscInputPlugin.Log.LogError("driving range: the scene could not be read to clear the play " +
+                                                 "area: " + e.Message + "; objects may still stand in the field");
             }
+        }
+
+        /// One node: measure its subtree, ask the rule, and act. A node the rule clears goes with
+        /// everything under it; a node that keeps itself has its children judged one by one, which is
+        /// how `Course Manager` holds this course's plane and the borrowed hole's baskets while the
+        /// scenery beside them goes; a node that keeps its subtree is not descended into at all, which
+        /// is what leaves a player's body and a basket's chains in one piece.
+        private static void WalkNode(GameObject go)
+        {
+            if (go == null) return;
+            // An object the hole shipped switched off stays switched off: it is not the field's doing
+            // and nothing under it is in a disc's way.
+            if (!go.activeSelf) return;
+
+            var node = Measure(go);
+            var c = DrivingRange.Decide(in node);
+
+            if (c == DrivingRange.Clearance.Clear)
+            {
+                try
+                {
+                    go.SetActive(false);
+                    _cleared.Add(go);
+                    _clearedCount++;
+                }
+                catch (Exception e)
+                {
+                    TechDiscInputPlugin.Log.LogError("driving range: '" + node.Name + "' could not be switched off: " +
+                                                     e.Message);
+                }
+                return;
+            }
+
+            if (node.Drawers > 0 && !node.IsFieldObject && _keptDrawers.Count < 14)
+                _keptDrawers.Add("'" + node.Name + "' (" + node.Drawers + " drawers, " +
+                                 DrivingRange.ReasonFor(in node, c) + ")");
+
+            if (c == DrivingRange.Clearance.KeepSelf)
+            {
+                var t = go.transform;
+                for (int i = 0; i < t.childCount; i++) WalkNode(t.GetChild(i).gameObject);
+            }
+        }
+
+        /// What one node and everything under it is: how much it draws, how much it blocks, how close
+        /// the nearest of those comes to the play area, and whether anything in it is a part of the
+        /// game the rule keeps.
+        private static DrivingRange.WorldNode Measure(GameObject go)
+        {
+            var n = new DrivingRange.WorldNode();
+            n.Name = go.name ?? "";
+            n.IsFieldObject = n.Name == DrivingRange.FieldObjectName;
+            n.IsTargetName = !n.IsFieldObject && DrivingRange.IsTargetName(n.Name);
+            n.NearestM = float.MaxValue;
+            _objectsRead++;
 
             try
             {
-                foreach (var w in UnityEngine.Object.FindObjectsOfType<WaterHazard>())
+                var ren = go.GetComponentsInChildren<Renderer>(true);
+                if (ren != null)
+                    foreach (var r in ren)
+                    {
+                        if (r == null) continue;
+                        if (TypeName(r) == "CanvasRenderer") n.CanvasDrawers++;
+                        else n.Drawers++;
+                        n.NearestM = Math.Min(n.NearestM, NearestToPlayArea(SafeBounds(r)));
+                    }
+
+                var col = go.GetComponentsInChildren<Collider>(true);
+                if (col != null)
+                    foreach (var c in col)
+                    {
+                        if (c == null) continue;
+                        n.Colliders++;
+                        n.NearestM = Math.Min(n.NearestM, NearestToPlayArea(SafeBounds(c)));
+                    }
+
+                // What this node carries is asked separately from what hangs somewhere below it: a
+                // node that *is* an actor or a piece of round logic keeps itself for the reason in its
+                // name, and a node that only holds one has its children judged on their own. That is
+                // how a basket is kept whole and the fence beside it is not.
+                foreach (var cp in go.GetComponents<Component>())
                 {
-                    if (w == null || w.gameObject == null) continue;
-                    if (!w.gameObject.activeSelf) continue;
-                    w.gameObject.SetActive(false);
-                    _propsOff++;
-                    _propsOffList.Add(w.gameObject);
+                    if (cp == null) continue;
+                    var tn = TypeName(cp);
+                    if (tn == null) continue;
+                    if (!n.CarriesActor)
+                        for (int i = 0; i < DrivingRange.ActorComponents.Length; i++)
+                            if (DrivingRange.ActorComponents[i] == tn) { n.CarriesActor = true; n.ActorName = tn; break; }
+                    if (!n.CarriesLogic)
+                        for (int i = 0; i < DrivingRange.LogicComponents.Length; i++)
+                            if (DrivingRange.LogicComponents[i] == tn) { n.CarriesLogic = true; n.LogicName = tn; break; }
+                }
+
+                if (!n.CarriesActor && !n.CarriesLogic && !n.IsFieldObject && !n.IsTargetName)
+                {
+                    var below = go.GetComponentsInChildren<Component>(true);
+                    if (below != null)
+                        foreach (var cp in below)
+                        {
+                            if (cp == null || n.HoldsActorBelow) continue;
+                            var tn = TypeName(cp);
+                            if (tn == null) continue;
+                            for (int i = 0; i < DrivingRange.ActorComponents.Length; i++)
+                                if (DrivingRange.ActorComponents[i] == tn) { n.HoldsActorBelow = true; break; }
+                        }
                 }
             }
             catch (Exception e)
             {
-                TechDiscInputPlugin.Log.LogError("driving range: the hole's water hazards could not be read: " +
-                                                 e.Message);
+                // A node whose contents cannot be read is treated as being in the way: an object that
+                // might be scenery staying in the play area is the failure this course must not make.
+                TechDiscInputPlugin.Log.LogError("driving range: '" + n.Name + "' could not be read: " + e.Message);
+                n.NearestM = 0f;
             }
+
+            // Nothing measurable and nothing kept by a rule above: inside the area, so it goes.
+            if (float.IsInfinity(n.NearestM) || n.NearestM == float.MaxValue) n.NearestM = 0f;
+            return n;
         }
 
-        private static void SwitchPropsOffIn(GameObject go, List<int> layers)
+        /// How close a collider's or renderer's box comes to the tee-to-target line, in metres. The
+        /// half-extent comes off, so a rock whose centre is 600 m away but whose face reaches the
+        /// fairway is inside the play area and goes with it.
+        private static float NearestToPlayArea(UnityEngine.Bounds b)
         {
-            if (go == null) return;
-            if (layers.Contains(go.layer))
-            {
-                if (go.activeSelf)
-                {
-                    go.SetActive(false);
-                    _propsOff++;
-                    _propsOffList.Add(go);
-                }
-                return;     // its children go with it, and a tree's own children are not props
-            }
-            var t = go.transform;
-            for (int i = 0; i < t.childCount; i++)
-                SwitchPropsOffIn(t.GetChild(i).gameObject, layers);
+            float half = Math.Max(b.size.x, b.size.z) * 0.5f;
+            float d = DrivingRange.DistanceToSegmentM(b.center.x, b.center.z, _teeX, _teeZ, _targetX, _targetZ);
+            return d - half;
         }
 
-        /// Put the tee pad and the basket on the field. Each keeps the height it had above the
-        /// ground it stood on, so a basket that was 2 m above its fairway is 2 m above this one:
-        /// the target is the same target, and a throw that reaches it is comparable with the same
-        /// throw on the hole the scene came from.
-        private static void SetObjectsToField(Transform tee, Transform basket, float teeY, float basketY)
+        private static UnityEngine.Bounds SafeBounds(UnityEngine.Object o)
+        {
+            try
+            {
+                var r = o as Renderer;
+                if (r != null) return r.bounds;
+                var c = o as Collider;
+                if (c != null) return c.bounds;
+            }
+            catch (Exception) { }
+            return new UnityEngine.Bounds(Vector3.zero, Vector3.zero);
+        }
+
+        /// A component's or renderer's own type name, or nothing when the wrapper cannot answer. The
+        /// rule matches on names rather than on `is` checks because the shipped types are reached
+        /// through interop wrappers and a name is what the log can print as well.
+        private static string TypeName(object o)
+        {
+            if (o == null) return null;
+            try { return o.GetType().Name; }
+            catch (Exception) { return null; }
+        }
+
+        /// Put the tee pad on the field. It keeps the height it had above the ground under it, which is
+        /// the field's own height, so it sits on the plane the disc is thrown from.
+        private static void SetObjectsToField(Transform tee, float teeY)
         {
             _movers += MoveToField(tee, teeY);
-            _movers += MoveToField(basket, basketY);
         }
 
         private static int MoveToField(Transform t, float groundY)
@@ -1192,6 +1676,56 @@ namespace TechDiscInput
             t.position = new Vector3(t.position.x, t.position.y + delta, t.position.z);
             return 1;
         }
+
+        /// Move the target out to `DrivingRange.TargetDistanceM` along the line the hole already
+        /// throws at, and down to the field. That is what makes the hole a range: a drive carries about
+        /// 150 m, so a hole is a dozen throws and the round goes on, where a borrowed par-3 of 90 m
+        /// ends after two. The game reads the distance on the screen from the lie to the basket
+        /// (`PlayerBehaviour.GetLieDistanceToBasket`), so the number follows the basket here too.
+        ///
+        /// Only the basket's own transform is moved: the chains, the flag and the trigger are under it,
+        /// and moving a parent moves them once rather than twice.
+        private static int MoveTargetFar(Transform basket, Vector3 teePos, Vector3 basketPos,
+                                        float basketGroundY, float teeGroundY)
+        {
+            if (basket == null)
+            {
+                TechDiscInputPlugin.Log.LogError("driving range: this hole has no basket to put a thousand " +
+                                                 "metres out, so the field is flat but the hole still ends " +
+                                                 "where the borrowed hole ended");
+                return 0;
+            }
+
+            float[] p = DrivingRange.TargetPositionFor(teePos.x, teePos.z, basketPos.x, basketPos.z);
+            float groundY = DrivingRange.IsUsableHeight(basketGroundY) ? basketGroundY : teeGroundY;
+            float dy = DrivingRange.IsUsableHeight(groundY) ? _fieldY - groundY : 0f;
+
+            try
+            {
+                var now = basket.position;
+                _basketTransform = basket;
+                _basketWasPos = now;
+                basket.position = new Vector3(p[0], now.y + dy, p[1]);
+                TechDiscInputPlugin.Log.LogInfo("driving range: the basket is " +
+                                                DrivingRange.TargetDistanceM.ToString("0") + " m (" +
+                                                DrivingRange.MetresToFeet(DrivingRange.TargetDistanceM) + " ft) from " +
+                                                "the tee, at y " + basket.position.y.ToString("0.00") +
+                                                " over a field at y " + _fieldY.ToString("0.00") + ", so the hole " +
+                                                "reads " + DrivingRange.MetresToFeet(DrivingRange.TargetDistanceM) +
+                                                " ft and a drive down it is one throw of a dozen. " +
+                                                "PlayerBehaviour.GetLieDistanceToBasket reads the lie against this " +
+                                                "basket, so the distance on the screen is this distance.");
+                return 1;
+            }
+            catch (Exception e)
+            {
+                TechDiscInputPlugin.Log.LogError("driving range: the basket could not be put out to " +
+                                                 DrivingRange.TargetDistanceM.ToString("0") + " m: " + e.Message);
+                return 0;
+            }
+        }
+
+        
 
         /// The round's weather, replaced with the range's calm, in the three places the game keeps
         /// a condition. The card brings the calm with it when the range is the course played; this is

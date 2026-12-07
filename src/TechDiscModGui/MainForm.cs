@@ -838,9 +838,11 @@ namespace TechDiscModGui
                 "-14.4 m. analysis\\flight-comparison\\wind-minoka\\README.md is the " +
                 "measurement. " +
                 "The Driving Range is a course rather than a switch on your holes: one huge flat field " +
-                "of " + DrivingRange.FieldSpanM.ToString("0") + " m with nothing standing on it and no air " +
-                "moving in it (" + DrivingRange.ConditionName + " " + DrivingRange.ConditionWindSpeed.ToString("0.0") +
-                " m/s), which is the ground and the air every engine in this repo is fitted against - " +
+                "of " + DrivingRange.FieldSpanM.ToString("0") + " m with nothing standing in its play area and " +
+                "no air moving in it (" + DrivingRange.ConditionName + " " + DrivingRange.ConditionWindSpeed.ToString("0.0") +
+                " m/s), and its basket " + DrivingRange.MetresToFeet(DrivingRange.TargetDistanceM).ToString() +
+                " ft out so a hole is many throws rather than two, which is the ground and the air every " +
+                "engine in this repo is fitted against - " +
                 "Terrain.SampleHeight, TerrainData.GetInterpolatedHeight and SurfaceMapper.GetMainTexture " +
                 "all answer that one plane, so a landing does not depend on which of the game's three " +
                 "height reads happened to fire. The first box adds the card to the game's course lists " +
@@ -1366,8 +1368,10 @@ namespace TechDiscModGui
         /// write another, the way the engine labels are read.</summary>
         internal static string RangeCourseLabel() =>
             "Offer the Driving Range course - one flat field " + DrivingRange.FieldSpanM.ToString("0") +
-            " m, no wind (" + DrivingRange.ConditionName + " " +
-            DrivingRange.ConditionWindSpeed.ToString("0.0") + " m/s) (TechDisc.DrivingRangeCourse)";
+            " m, cleared of what stands in its way, basket " +
+            DrivingRange.MetresToFeet(DrivingRange.TargetDistanceM).ToString() + " ft out, no wind (" +
+            DrivingRange.ConditionName + " " + DrivingRange.ConditionWindSpeed.ToString("0.0") +
+            " m/s) (TechDisc.DrivingRangeCourse)";
 
         internal static string RangeOnHoleLabel() =>
             "Harness: make the loaded hole that field, whatever course it is (Debug.DrivingRangeOnHole)";

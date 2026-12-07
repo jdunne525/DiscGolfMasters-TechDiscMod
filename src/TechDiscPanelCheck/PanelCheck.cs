@@ -2607,12 +2607,15 @@ namespace TechDiscPanelCheck
                   DrivingRange.CourseIdValue == 90);
 
             // The field.
-            Check("the field is huge: 2 km across, past any drive the game can throw",
-                  DrivingRange.FieldSpanM == 2000f);
+            Check("the field is huge: 3 km across, past the basket it throws at",
+                  DrivingRange.FieldSpanM == 3000f);
             Check("a Plane primitive is 10 m at scale 1, so the field's scale is the span over 10",
                   DrivingRange.PlanePrimitiveM == 10f &&
-                  Near(DrivingRange.PlaneScaleFor(2000f), 200f, 1e-4) &&
+                  Near(DrivingRange.PlaneScaleFor(3000f), 300f, 1e-4) &&
                   Near(DrivingRange.PlaneScaleFor(10f), 1f, 1e-4));
+            Check("the field's own object has one name, so the clearing rule can keep the plane it made",
+                  DrivingRange.FieldObjectName == "TechDisc Driving Range Field" &&
+                  !DrivingRange.IsTargetName(DrivingRange.FieldObjectName));
             Check("a field with no span is no plane, and a negative span is none too",
                   DrivingRange.PlaneScaleFor(0f) == 0f && DrivingRange.PlaneScaleFor(-5f) == 0f);
             Check("the field is put on the layer the game's own ground checks ask for",
@@ -2656,16 +2659,127 @@ namespace TechDiscPanelCheck
                   Has(DrivingRange.WindSentence(), "Debug.WindOverride") &&
                   Has(DrivingRange.WindSentence(), "0.0 m/s"));
 
-            // Nothing in the way, and the target still there.
-            Check("vegetation, obstacles and water are the layers cleared",
-                  HasLayer("TerrainTrees") && HasLayer("Obstacles") && HasLayer("Water") && HasLayer("Foliage"));
-            Check("the ground is not cleared: that layer is the field itself",
-                  !HasLayer("Terrain"));
-            Check("the basket and chains are not cleared either, so the hole can still be finished",
-                  !HasLayer("Basket") && !HasLayer("Chains"));
+            // The target a thousand metres out, so a hole is a dozen throws and not two.
+            Check("the basket goes a thousand metres out, which is thousands of feet",
+                  DrivingRange.TargetDistanceM == 1000f &&
+                  DrivingRange.MetresToFeet(DrivingRange.TargetDistanceM) == 3281);
+            Check("it goes down the line the hole already throws at, not somewhere new",
+                  Near(DrivingRange.TargetPositionFor(0f, 0f, 0f, 90f)[0], 0f, 1e-3) &&
+                  Near(DrivingRange.TargetPositionFor(0f, 0f, 0f, 90f)[1], 1000f, 1e-2) &&
+                  Near(DrivingRange.TargetPositionFor(10f, 20f, 110f, 20f)[0], 1010f, 1e-2) &&
+                  Near(DrivingRange.TargetPositionFor(10f, 20f, 110f, 20f)[1], 20f, 1e-2));
+            Check("a basket on the tee gives no direction, and straight ahead is then north",
+                  Near(DrivingRange.TargetPositionFor(5f, 5f, 5f, 5f)[0], 5f, 1e-3) &&
+                  Near(DrivingRange.TargetPositionFor(5f, 5f, 5f, 5f)[1], 1005f, 1e-2));
+            Check("the card's own length says the distance the basket was put at",
+                  DrivingRange.CourseLengthM == 1000);
+
+            // Nothing in the way. The rule is what an object *is*, because Canon Park's swingset,
+            // river and rocks are on `Default` - the layer the player and the disc are on - and a
+            // layer list left them standing.
+            Check("the play area is the tee-to-target line thickened by half a kilometre",
+                  DrivingRange.ClearRadiusM == 500f);
+            Check("a point on the line is inside it, however far down the line",
+                  DrivingRange.InsidePlayArea(0f, 0f, 0f, 1000f, 0f, 0f) &&
+                  DrivingRange.InsidePlayArea(0f, 0f, 0f, 1000f, 0f, 500f) &&
+                  DrivingRange.InsidePlayArea(0f, 0f, 0f, 1000f, 0f, 1000f));
+            Check("wide of the line is inside up to the radius and outside past it",
+                  DrivingRange.InsidePlayArea(0f, 0f, 0f, 1000f, 400f, 500f) &&
+                  !DrivingRange.InsidePlayArea(0f, 0f, 0f, 1000f, 600f, 500f));
+            Check("the area ends at the ends of the line, not beyond them",
+                  DrivingRange.InsidePlayArea(0f, 0f, 0f, 1000f, 0f, -300f) &&
+                  !DrivingRange.InsidePlayArea(0f, 0f, 0f, 1000f, 0f, -700f) &&
+                  !DrivingRange.InsidePlayArea(0f, 0f, 0f, 1000f, 0f, 1700f));
+            Check("the distance to the line is the perpendicular distance beside it",
+                  Near(DrivingRange.DistanceToSegmentM(300f, 500f, 0f, 0f, 0f, 1000f), 300f, 1e-3) &&
+                  Near(DrivingRange.DistanceToSegmentM(300f, -400f, 0f, 0f, 0f, 1000f), 500f, 1e-3));
+            Check("a line of no length is a point, which is what a basket on the tee would make",
+                  Near(DrivingRange.DistanceToSegmentM(3f, 4f, 0f, 0f, 0f, 0f), 5f, 1e-3));
+
+            Check("a basket, a chain, a tee pad or a pin is the target by its name",
+                  DrivingRange.IsTargetName("Basket 1") && DrivingRange.IsTargetName("Chains") &&
+                  DrivingRange.IsTargetName("TeePad_Bronze") && DrivingRange.IsTargetName("Pin 2") &&
+                  DrivingRange.IsTargetName("Outer Chains") && DrivingRange.IsTargetName("tee_sign_gold"));
+            Check("and the word has to be the whole word, because the scene's names are compound: a pine " +
+                  "is not a pin, a spine is not a pin, and Canon Park's `BasketBall` is a basketball " +
+                  "court whose backboard and fence were kept by a substring match on `basket`",
+                  !DrivingRange.IsTargetName("Pine Tree") && !DrivingRange.IsTargetName("Spine Marker") &&
+                  !DrivingRange.IsTargetName("BasketBall") && !DrivingRange.IsTargetName("OuterChains") &&
+                  !DrivingRange.IsTargetName("BasketballHoop") && !DrivingRange.IsTargetName("") &&
+                  !DrivingRange.IsTargetName("Rocks/Cliffs"));
+
+            Check("the player, the disc, the basket and the tee pad are kept with everything hung off them",
+                  Keeps(Node(drawers: 37, colliders: 6, nearest: 0f, actor: "PlayerBehaviour"),
+                       DrivingRange.Clearance.KeepSubtree) &&
+                  Keeps(Node(drawers: 3, colliders: 1, nearest: 0f, actor: "BasketBehaviour"),
+                       DrivingRange.Clearance.KeepSubtree) &&
+                  Keeps(Node(drawers: 1, colliders: 1, nearest: 0f, actor: "TeePadBehaviour"),
+                       DrivingRange.Clearance.KeepSubtree));
+            Check("a group that only holds an actor somewhere below it keeps itself and has its children " +
+                  "judged - this is Canon Park's `Course Manager`, a thousand renderers of scenery with " +
+                  "the tee pads and baskets of every hole inside it, and keeping its subtree on the " +
+                  "strength of one `TeePadBehaviour` left a fence in the play area",
+                  Keeps(Node(drawers: 1015, colliders: 891, nearest: 0f, below: true),
+                       DrivingRange.Clearance.KeepSelf) &&
+                  Keeps(Node(drawers: 26, colliders: 24, nearest: 0f, below: true),
+                       DrivingRange.Clearance.KeepSelf));
+            Check("the game's own interface stays: canvas pixels are not scenery",
+                  Keeps(Node(canvas: 40, drawers: 0, nearest: 0f), DrivingRange.Clearance.KeepSubtree));
+            Check("an object that draws nothing and blocks nothing is left alone",
+                  Keeps(Node(nearest: 0f), DrivingRange.Clearance.KeepSubtree));
+            Check("the logic that runs a round stays as itself while its children are judged - that node " +
+                  "holds the field's plane and the borrowed hole's scenery together",
+                  Keeps(Node(drawers: 1015, colliders: 891, nearest: 0f, logic: "CourseManager"),
+                       DrivingRange.Clearance.KeepSelf));
+            Check("scenery in the play area goes, whatever layer it is on - the swingset, the rocks, " +
+                  "the river and the tree colliders are all of this shape",
+                  Keeps(Node(drawers: 26, colliders: 24, nearest: 12f), DrivingRange.Clearance.Clear) &&
+                  Keeps(Node(drawers: 478, colliders: 248, nearest: 0f), DrivingRange.Clearance.Clear) &&
+                  Keeps(Node(drawers: 3, colliders: 6, nearest: 40f), DrivingRange.Clearance.Clear) &&
+                  Keeps(Node(drawers: 0, colliders: 1584, nearest: 30f), DrivingRange.Clearance.Clear));
+            Check("what is past the play area is background and stays standing",
+                  Keeps(Node(drawers: 86, colliders: 86, nearest: 784f), DrivingRange.Clearance.KeepSubtree) &&
+                  Keeps(Node(drawers: 50, colliders: 50, nearest: 913f), DrivingRange.Clearance.KeepSubtree));
+            Check("an object that cannot be measured is treated as being in the way, not as background",
+                  Keeps(Node(drawers: 4, colliders: 0, nearest: 0f), DrivingRange.Clearance.Clear));
+            Check("the field's own plane keeps itself",
+                  Keeps(Node(drawers: 1, colliders: 1, nearest: 0f, field: true),
+                       DrivingRange.Clearance.KeepSubtree));
+            Check("the reasons a thing stayed are said in words the log prints",
+                  Has(DrivingRange.ReasonFor(Node(drawers: 86, nearest: 784f),
+                                             DrivingRange.Clearance.KeepSubtree), "background") &&
+                  Has(DrivingRange.ReasonFor(Node(canvas: 40, nearest: 0f),
+                                             DrivingRange.Clearance.KeepSubtree), "interface") &&
+                  Has(DrivingRange.ReasonFor(Node(drawers: 1015, colliders: 891, nearest: 0f,
+                                                  logic: "CourseManager"),
+                                             DrivingRange.Clearance.KeepSelf), "CourseManager") &&
+                  Has(DrivingRange.ReasonFor(Node(drawers: 1015, colliders: 891, nearest: 0f, below: true),
+                                             DrivingRange.Clearance.KeepSelf), "children") &&
+                  DrivingRange.ReasonFor(Node(drawers: 26, nearest: 12f), DrivingRange.Clearance.Clear) == null);
+            Check("the field's paint is looked for in a material that says ground, fairway first",
+                  Has(string.Join(",", DrivingRange.FieldMaterialWords), "grass") &&
+                  Has(string.Join(",", DrivingRange.FieldMaterialWords), "fairway") &&
+                  DrivingRange.FieldMaterialWords[0] == "fairway");
+            Check("and where the course has nothing to lend, the field is painted here: mown stripes " +
+                  "8 m across, tiled so one repeat of the texture covers 64 m of ground",
+                  DrivingRange.FieldTexturePixels == 8 &&
+                  DrivingRange.FieldStripeM == 8f &&
+                  Near(DrivingRange.FieldTextureTilingFor(3000f), 46.875f, 1e-3) &&
+                  Near(DrivingRange.FieldTextureTilingFor(64f), 1f, 1e-4) &&
+                  DrivingRange.FieldStripeR < DrivingRange.FieldR &&
+                  DrivingRange.FieldStripeG < DrivingRange.FieldG);
+            Check("and the field is matte, because a glossy plane mirrors the sky: measured, the cloud " +
+                  "deck read as pale lines drawn across the field and the horizon had no ground in it",
+                  DrivingRange.FieldSmoothness == 0f);
+            Check("and a deck is not a field: the tee pad's own material says grass and is wooden " +
+                  "planking, which is what striped the plane like a boardwalk",
+                  Has(string.Join(",", DrivingRange.FieldMaterialRejects), "tee") &&
+                  Has(string.Join(",", DrivingRange.FieldMaterialRejects), "wood") &&
+                  Has(string.Join(",", DrivingRange.FieldMaterialRejects), "pad"));
             Check("the cleared sentence says what stays, in the same words the log uses",
-                  Has(DrivingRange.ClearedSentence(), "the basket and chains stay") &&
-                  Has(DrivingRange.ClearedSentence(), "nothing on the field"));
+                  Has(DrivingRange.ClearedSentence(), "nothing in the way") &&
+                  Has(DrivingRange.ClearedSentence(), "the basket and its chains") &&
+                  Has(DrivingRange.ClearedSentence(), "whatever layer it is on"));
 
             // Which layout lends the scene, and which scenes this build can load at all.
             Check("three course scenes ship with this build, Canon Park first",
@@ -2716,9 +2830,10 @@ namespace TechDiscPanelCheck
             Check("and the harness switch says the loaded hole is the field, whatever course it is",
                   Has(DrivingRange.StartupText(false, true, ""), "DRIVING RANGE ON THIS HOLE") &&
                   Has(DrivingRange.StartupText(false, true, ""), "Debug.DrivingRangeOnHole"));
-            Check("the startup sentence carries the flat field and the calm together",
-                  Has(DrivingRange.StartupText(true, false, ""), "2000 m across") &&
-                  Has(DrivingRange.StartupText(true, false, ""), "Calm 0.0 m/s"));
+            Check("the startup sentence carries the flat field, the calm and the distance out together",
+                  Has(DrivingRange.StartupText(true, false, ""), "3000 m across") &&
+                  Has(DrivingRange.StartupText(true, false, ""), "Calm 0.0 m/s") &&
+                  Has(DrivingRange.StartupText(true, false, ""), "3281 ft"));
             Check("a base layout named in the config is said as the reason the scene is that one",
                   Has(DrivingRange.StartupText(true, false, "Maple"), "TechDisc.DrivingRangeBaseLayout") &&
                   Has(DrivingRange.StartupText(true, false, "Maple"), "Maple"));
@@ -2738,6 +2853,9 @@ namespace TechDiscPanelCheck
                   Has(DrivingRange.TerrainSentence(), "Terrain.SampleHeight") &&
                   Has(DrivingRange.TerrainSentence(), "TerrainData.GetInterpolatedHeight") &&
                   Has(DrivingRange.TerrainSentence(), "SurfaceMapper.GetMainTexture"));
+            Check("and it says the terrain is off as paint, which is the hillside under a plane",
+                  Has(DrivingRange.TerrainSentence(), "as paint") &&
+                  Has(DrivingRange.TerrainSentence(), "shows the terrain through it"));
             Check("the course's own description says flat field and no wind",
                   Has(DrivingRange.Description, "flat field") && Has(DrivingRange.Description, "no wind"));
         }
@@ -2834,11 +2952,32 @@ namespace TechDiscPanelCheck
                   Has(DrivingRange.StartupText(true, false, ""), "left alone with what it said in the log"));
         }
 
-        private static bool HasLayer(string name)
+        /// A `DrivingRange.WorldNode` shaped by hand: the rule reads these numbers and nothing else,
+        /// so the scene's whole tree is not needed to check what it answers.
+        private static DrivingRange.WorldNode Node(
+            int drawers = 0, int canvas = 0, int colliders = 0, float nearest = 0f,
+            string actor = null, string logic = null, bool below = false, bool field = false,
+            string name = null)
         {
-            foreach (var l in DrivingRange.LayersCleared)
-                if (l == name) return true;
-            return false;
+            var n = new DrivingRange.WorldNode();
+            n.Name = name ?? "thing";
+            n.Drawers = drawers;
+            n.CanvasDrawers = canvas;
+            n.Colliders = colliders;
+            n.NearestM = nearest;
+            n.CarriesActor = actor != null;
+            n.ActorName = actor;
+            n.CarriesLogic = logic != null;
+            n.LogicName = logic;
+            n.HoldsActorBelow = below && actor == null;
+            n.IsFieldObject = field;
+            n.IsTargetName = DrivingRange.IsTargetName(name);
+            return n;
+        }
+
+        private static bool Keeps(DrivingRange.WorldNode n, DrivingRange.Clearance want)
+        {
+            return DrivingRange.Decide(in n) == want;
         }
 
         // ---- harness --------------------------------------------------------------------

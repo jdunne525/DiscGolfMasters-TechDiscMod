@@ -48,12 +48,17 @@ anything moves: a `Physics.Raycast` down onto the `Terrain` layer under the tee 
 the basket, then the terrain's own pivot as the last resort (`DrivingRange.PickFieldHeight`). A
 raycast rather than `Terrain.SampleHeight` because `SampleHeight` is one of the three reads this
 course answers, and asking it after the patch is asking the patch its own answer. The course's
-terrain is then switched off as ground (`TerrainCollider.enabled = false`) and as paint (its
-renderers hidden) — the `Terrain` component itself stays enabled, because `DiscBehaviour` looks
-one up to decide grounding and a disc with no terrain at all has nothing to ask. In its place: a
-Unity `Plane` primitive on the `Terrain` layer, `DrivingRange.FieldSpanM = 2000` m across centred
-on the tee at that one height (scale 200, since the primitive is 10 m at scale 1), in fairway
-green.
+terrain is then switched off three ways: its collider off as ground, `drawTreesAndFoliage` off as
+foliage, and the **`Terrain` component itself off** as paint. That last one is the step an earlier
+build of this course was missing: a terrain's surface is not a `Renderer` in the hierarchy — it is
+drawn by the component — so hiding the renderers under the terrain object hid nothing and the
+hillside kept painting itself through the plane laid over it. The component is switched off rather
+than its object deactivated, because `DiscBehaviour` looks a `Terrain` up to decide grounding and a
+disc with no terrain at all has nothing to ask; the `SampleHeight` patch answers the ask with the
+plane. In its place: a Unity `Plane` primitive on the `Terrain` layer,
+`DrivingRange.FieldSpanM = 3000` m across centred on the tee at that one height (scale 300, since
+the primitive is 10 m at scale 1), named `DrivingRange.FieldObjectName` so the clearing rule below
+can recognise the plane it made.
 
 **The three reads of the ground all answer the plane.** The game asks about the ground three ways
 and all three have to agree with the plane the disc flies over, or a landing depends on which read
@@ -69,15 +74,54 @@ happened to fire:
 One surface is the point: a fairway that is rough where the disc lands would make a roll differ by
 where it landed, which is a physics difference no tune put in.
 
-**Nothing stands on the field.** `Terrain.drawTreesAndFoliage = false` (Canon Park hole 1's
+The plane's own paint is drawn here rather than borrowed. Measured, the only material in the
+shipped course scene whose name says ground is the tee pad's `M_Teepad_Grass`, and its texture is
+the wooden deck the tee is built from: painting the plane with it striped 3 km of boardwalk, and
+tiling it 300 times made 10 m squares that read as a checkerboard. `FieldMaterialWords` still
+looks for a course material — `fairway`, `field`, `lawn`, `meadow`, `turf`, `grass` — with
+`FieldMaterialRejects` passing over anything whose name says `tee`, `pad`, `wood`, `deck`, `rock`,
+`water` or the like, and the candidates it found are named in the build line so the choice can be
+read rather than guessed. With nothing fit to borrow, `DrivingRangeWorld.FieldTexture` draws an
+8 px texture of two greens, tiled so a stripe is `FieldStripeM = 8` m across — the mown lines a
+range is kept with, and something for a drive to judge its roll against. The plane is made matte
+(`FieldSmoothness = 0`, metallic and specular off): at URP Lit's own smoothness a 3 km plane mirrors
+the sky, and measured, the cloud deck showed as pale lines drawn across the field and the horizon
+had no ground in it.
+
+**Nothing stands in the play area.** `Terrain.drawTreesAndFoliage = false` (Canon Park hole 1's
 terrain carries 20750 tree instances; `TerrainData.treeInstances`, `treePrototypes` and
 `detailPrototypes` are read-only in this build, so the vegetation is switched off rather than
-rewritten — and the terrain collider that carried tree and detail hits is off anyway), and every
-object on `TerrainTrees`, `TerrainTree`, `Trees`, `Tree`, `Foliage`, `Grass`, `Obstacles`,
-`Obstacle`, `Water`, `WaterHazard`, `Hazard` is switched off, plus every `WaterHazard` component
-found. `Terrain` is deliberately not in that list — that is the ground. `Basket` and `Chains` are
-not either: the hole keeps its target, so it can still be finished, and a throw into the basket is
-still discarded by `FlightRecorder`, which is the honest reading of that row either way.
+rewritten — and the terrain collider that carried tree and detail hits is off anyway), and
+everything else that could stand in a disc's way is switched off by `DrivingRange.Decide`.
+
+A list of layer names is what an earlier build cleared by, and it is what left a swingset, a river
+and rocks standing on the field. Read root by root out of the loaded `Canon_Park` — the harness key
+`Debug.RangeWorldProbe` dumps one line per root object, its layer, its renderer and collider counts,
+its distance from the tee and its components — Canon Park's scenery is on `Default`, the layer the
+player and the disc are on, under roots named `BasketBall`, `Rocks/Cliffs`, `Water`, `Park Stuff`,
+`Curb`, `TreeColliders` and a thousand-odd renderers and colliders under `Course Manager`. Switching
+`Default` off would switch the thrower off with the scenery, and a list of those names would be a
+guess about the next course. So the rule answers what an object *is*, measured by
+`DrivingRangeWorld.Measure` — how much it draws, how much it blocks, how near the nearest of those
+comes to the tee-to-target line, and what components hang on it:
+
+| the node | kept | because |
+|---|---|---|
+| the field's own plane | its subtree | the field cannot clear itself |
+| its name says basket, chain, tee pad or pin | its subtree | the hole needs its target; whole words only, because `BasketBall` is Canon Park's basketball court and a substring match on `basket` kept its backboard and fence |
+| an `ActorComponents` component on the node — `PlayerBehaviour`, `DiscBehaviour`, `BasketBehaviour`, `ChainManager`, `TeePadBehaviour`, … | its subtree | the player's body, the disc, the basket's cage and chains, the tee pad |
+| only interface pixels below it | its subtree | the game's HUD is not scenery |
+| draws nothing and blocks nothing | itself | a node with nothing in it is not in anybody's way |
+| a `LogicComponents` component on the node — `CourseManager`, `HoleSettings`, `WeatherManager`, … | itself, children judged one by one | `Course Manager` holds this course's plane *and* the borrowed hole's tee pads, baskets and a fairway's worth of props, so keeping its subtree keeps the props |
+| an actor somewhere below it and nothing on it | itself, children judged one by one | same reason: `StarterObject` holds the player, and its other children are scenery |
+| its nearest point more than `ClearRadiusM = 500` m from the line | its subtree | that is background — the shipped skyline and the far ridge stay standing |
+| anything else inside the play area | switched off, with everything under it | a mesh or a collider in a disc's way |
+
+The line the distance is measured against is the tee to where the target has been put, worked out
+before anything moves, and it is thickened by `ClearRadiusM` so a drive and a hook and a roll are
+all inside it. `ClearPlayArea` walks the loaded course scene's roots — not the menu and HUD scenes,
+which is how the game's own canvases are left alone — and an object the hole shipped switched off is
+left switched off, because that is not the field's doing.
 
 **No wind is the hole's weather, not a fourth wind patch.** The range ships its own
 `CourseCondition` with `id driving_range_calm`, `conditionName Calm`, `windSpeed 0`, and that
@@ -92,8 +136,19 @@ most any sample answers here. `Debug.NoWind` and `Debug.WindOverride` are untouc
 that wants a headwind at a flat field names one and gets it, and the field's build line says which
 of the three is answering the samples.
 
+**The target is a thousand metres out.** A borrowed par-3's basket sits 90 m from its tee, which is
+two throws and an end — not a range. `MoveTargetFar` puts `hole.ActiveBasket` at
+`DrivingRange.TargetDistanceM = 1000` m from the tee, down the line the hole already throws at (a
+basket on its own tee gives no direction, and then it is straight ahead), and moves only that
+transform: the chains, the flag and the completion trigger are its children, so they go with it and
+the hole can still be finished. The game reads a hole's distance from the lie to the basket
+(`PlayerBehaviour.GetLieDistanceToBasket`), so the number on the screen moves with the basket rather
+than disagreeing with where it stands — measured, `3274 FT` on the tee and `2024 FT` four throws
+later, and each throw's lie at the field's own height. `CourseLengthM` says 1000 m to match. The
+basket's original position is kept and handed back with everything else when the field is taken out.
+
 **Nothing is out of bounds.** `OutOfBoundsManager.IsInOBAreaCheck` answers no OB area and
-`IsPointInsidePlayArea` answers inside while the field is up, because a 2 km field has no edge that
+`IsPointInsidePlayArea` answers inside while the field is up, because a 3 km field has no edge that
 matters and the borrowed scene's own OB lines would score a drive against a fairway that is not
 there any more.
 
@@ -170,16 +225,23 @@ be read as a row from a field a course declared. The flight line says
 `DrivingRange.cs` holds no Unity types, so the control panel and `src\TechDiscPanelCheck` compile
 it and read the same course the game builds:
 
-* `src\TechDiscPanelCheck` — 530 checks, 0 failures: the field's size, plane scale, layer name and
-  colour; `PickFieldHeight`, `IsUsableHeight`, `NormalizedHeightFor`; the calm condition and
-  `IsCalmCondition`; which layers are cleared and that `Terrain`, `Basket`, `Chains` are not; the
-  three built-in scenes and `ChooseBase`'s preference for `Canon_Park`; base-layout matching
+* `src\TechDiscPanelCheck` — 644 checks, 0 failures: the field's size, plane scale, layer name and
+  colour, and the paint drawn for it (`FieldTextureTilingFor`, the two stripe greens,
+  `FieldSmoothness`); `PickFieldHeight`, `IsUsableHeight`, `NormalizedHeightFor`; the calm condition
+  and `IsCalmCondition`; the play area (`DistanceToSegmentM`, `InsidePlayArea` at the ends and the
+  sides of the line), `TargetPositionFor` down the hole's own line and the target's distance in feet;
+  `IsTargetName` keeping `Pin 2`, `Chains` and `TeePad_Bronze` and refusing `Pine Tree`, `Spine
+  Marker` and `BasketBall`; `Decide` over hand-built `WorldNode`s — actor keeps its subtree, a group
+  holding an actor below keeps itself while its children are judged, interface pixels stay, a node
+  that draws and blocks nothing stays, background outside the radius stays, scenery inside it goes,
+  the field's own plane keeps itself — and `ReasonFor` in the words the log prints; the three
+  built-in scenes and `ChooseBase`'s preference for `Canon_Park`; base-layout matching
   (asset names, scene names, one- and two-letter names refused); `IsRangeLayout`; the readings a
   round gives - nothing is nothing, a hole that says the borrowed course everywhere is not the
   range, each single reading naming the range being enough, two naming it said as both, `Explain`
   readable in full, `IsRangeCourse`; the startup, panel, terrain, wind, cleared and stage
   sentences.
-* `src\TechDiscModGui --selftest` — 242 checks, 0 failures: the panel reads and writes
+* `src\TechDiscModGui --selftest` — 284 checks, 0 failures: the panel reads and writes
   `TechDisc.DrivingRangeCourse`, `Debug.DrivingRangeOnHole` (from `[Debug]`, not `[TechDisc]`) and
   `TechDisc.DrivingRangeBaseLayout`, and each checkbox's label names the key it writes.
 * `tests\TechDiscPhysics.Tests` — 70 passing; the new CSV columns are read by header, so the saved
@@ -202,6 +264,10 @@ so the offer runs, the base selection finds `canon_bronze` and its `Canon_Park` 
 patches bind, and no exception is logged.
 
 ## The field in a loaded hole, and a round thrown on it
+
+*(This section is the first build of the field, quoted as it measured. The clearing rule and the
+target distance it describes were then found not to hold in the shipped game - the round after it,
+"The field cleared by what an object is, measured again", is the one that says what stands now.)*
 
 The field has since been built in a loaded hole and thrown on, on an unlocked desktop. The card was
 not reached: this build's front end opens on the course-picker page (four course cards, one Daily
@@ -227,6 +293,45 @@ flight telemetry: row=RNG-04 mode=game … wind: off (calm), 2077 samples taken 
 and the row that line wrote carries `range 1` and `range_field_y 39.993`, which is what says the
 throw was flown on the field and not on the hole's own ground.
 
+## The field cleared by what an object is, measured again
+
+The report that opened this round of work was that the field was not a field: the hillside still
+showed through the plane, a swingset, a river and rocks still stood on it, and the basket was still
+197 ft away. All four were measured again on 2026-12-07 in `_sandbox\game-full`, driven onto Canon
+Park hole 1 by `_sandbox\dr-range3.sh` (launch, dismiss the modification dialogs, the CANON PARK
+card at `CourseLayoutRoot/CourseConditions(Clone) @(274,775)`, the tee page's PLAY), with
+`Debug.DrivingRangeOnHole = true`:
+
+```
+driving range: field built in scene Canon_Park at y 39.99 over 3000 m; terrain Terrain off as
+  ground, as foliage and as paint; 3062 terrain trees and 7 detail patches gone with it; 92 objects
+  switched off out of 122 read, and 7 objects that still draw something stayed: 'Course Manager'
+  (the round's own logic (CourseManager)); 'Hole1' (the round's own logic (HoleSettings));
+  'Tee 1 Gold' (a part of the hole you play (TeePadBehaviour)); 'Basket (2)' (the target or the tee
+  pad, by its name); 'StarterObject', 'PlayerContainer' (the group its baskets and tee pads sit in,
+  whose own children were judged one by one); 'Player(Clone)' (a part of the hole you play
+  (PlayerBehaviour)) … the basket put 1000 m (3281 ft) out; … field material mown stripes of fairway
+  green, one stripe every 8 m, matte, on Universal Render Pipeline/Lit
+driving range: the basket is 1000 m (3281 ft) from the tee, at y 40.00 over a field at y 39.99 …
+```
+
+The screen is one flat green field to the horizon with nothing on it, `NO WIND 0.0 mph`, and the HUD
+reads `3274 FT`. Four throws of the game's own physics then flew down it — 99.2 m, 95.3 m, 99.3 m,
+99.8 m, `penalized=False`, no `Exception` in the game's own `-logFile` — and after each one the game
+moved the player to its own lie at `y 40.0`, the field's own height, with the marker reading the
+basket: 2963 ft after the first, 2024 ft after the fourth. That is what says the field is ground the
+game stands on and the hole keeps going rather than ending after two throws.
+
+Three things this round learned, each written into the code rather than into a workaround:
+
+* A terrain is drawn by its component, not by renderers under it, so `Terrain.enabled = false` is
+  the switch that takes the hillside out. Hiding its renderers hid nothing.
+* `Default` is where a course keeps its scenery, so clearing is by what an object carries and what
+  it draws, and by how near it comes to the line being thrown down — never by layer name.
+* A borrowed ground material is not a safe assumption: the only ground-named material in the scene
+  was the tee pad's wooden deck, so the field's paint is drawn by the plugin and the materials that
+  were found are named in the log.
+
 Ten Captain throws followed, at 65, 70, 80, 90 and 100 mph with hyzer -15, 0 and +15, and what they
 measured is in
 [../analysis/tuned-physics/acceptance.md](../analysis/tuned-physics/acceptance.md):
@@ -250,19 +355,23 @@ and `_sandbox\throw-loop.sh` for the throws. Two things it learned:
 
 * The field is a `Plane` primitive on the `Terrain` layer. The player's footing reads that layer,
   so walking works; the tee pad's own mesh is left where it was, at the field's height.
-* Objects on a layer no shipped course uses are left standing, and the build line counts how many
-  of the named layers this build does not have. Measured on the round above: the cleared count was
-  1011, and a disc still met `Rock_Overgrown_I_LOD00`, `Concrete_fence_element_LOD0` and `Cube (67)`
-  - those sit on `Default`, the layer the player, the disc and the UI live on, so switching it off
-  would switch the thrower off with them. The recorder writes a row's contacts in the order they
-  happened, and the field is the first entry in every row of that round, so the props were met during
-  the roll and the first touch the telemetry row measures is its own. The clean flag is about a hard
-  speed drop and not about what was touched, so it is the `hit[...]` list that says what a disc met -
-  five of that round's seven clean rows met a prop somewhere in the roll.
+* The tee pad and its sign stay, at the field's height, because they are the tee pad the player
+  throws from - `TeePadBehaviour` is an actor the rule keeps. The fence the borrowed hole put beside
+  its tee goes, and so does everything else inside the play area that is not the player, the disc,
+  the basket or the tee.
+* What is outside `ClearRadiusM` stays standing on purpose: the shipped skyline, the far ridge and
+  the course's distant furniture are the background a range is looked at through. A disc that
+  somehow reaches one of them meets it, and the recorder's `hit[...]` list is what says so - the
+  clean flag is about a hard speed drop and not about what was touched.
+* `Decide` keeps a node that draws and blocks nothing, which leaves empty groups standing. They are
+  invisible and hold nothing a disc can meet; clearing them would mean clearing the parent of an
+  actor that has not been found yet.
 * `Terrain.drawTreesAndFoliage` has no getter in this build's metadata, so leaving the range hands
   back "foliage drawn" rather than the value the course had.
 * A round started before the field was built keeps the weather it started with until the field is
   applied; the field pushes its calm into `WeatherManager` when it is built, which is the write
   that actually stills the air.
-* The card borrows one hole: par, pin variants and the basket are that hole's, so the range is a
-  field with a target on it rather than a 18-hole course.
+* The card borrows one hole: par and pin variants are that hole's, and its basket is moved out to
+  `TargetDistanceM`, so the range is a field with one distant target on it rather than a 18-hole
+  course. Par stays 3 because a range is not scored, and `CourseLengthM` says the 1000 m the basket
+  was put at.

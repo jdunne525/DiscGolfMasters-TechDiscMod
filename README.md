@@ -406,8 +406,9 @@ wrong.
 
 ### The Driving Range: one huge flat field, no wind
 
-A course that is nothing but a field: **2000 m of ground at one height, nothing standing on it,
-no air moving in it**. It exists because every engine comparison in this repo is read against a
+A course that is nothing but a field: **3000 m of ground at one height, nothing standing in the way
+of a throw, no air moving in it**, with its basket **1000 m (3281 ft) out** so a hole is a dozen
+throws rather than two. It exists because every engine comparison in this repo is read against a
 flight with nothing in it but the disc and the air — on a real hole the fairway tilts, the wind
 gusts and swings, and a drive that clips a tree is thrown away as a hit rather than measured. Off
 by default, and nothing about it moves until a key says otherwise.
@@ -421,7 +422,11 @@ front end is the game's own and a mod can ask it for a card but not insist; it f
 hole, so `tools\mod.cmd play-normal` writes it off. `TechDisc.DrivingRangeBaseLayout` names which layout lends the range
 its scene and its hole — this build ships three course scenes and no new scene can be added to a
 shipped IL2CPP build, so the field is always put over a hole the game can load; empty prefers
-`Canon_Park`, and a name matching nothing is said in the log with the card not added.
+`Canon_Park`, and a name matching nothing is said in the log with the card not added. What the
+loaded scene actually holds — each root object's layer, its renderer and collider counts, its
+distance from the tee, its components — is `Debug.RangeWorldProbe`, off by default: the field clears
+a course down to an empty flat play area, and that clearing rule is written against what a course
+really contains rather than against a guess about its layers.
 
 Which course a round is playing is read from the game rather than assumed — the round's own layout,
 the layout or solo course the round was built from, the course screen that loaded the hole, and the
@@ -433,12 +438,19 @@ standing on is the field.
 
 What the field does to the game, and why each piece is there, is
 [plans/driving-range-course.md](plans/driving-range-course.md). The short version: the course's
-terrain is off as ground and as paint and a plane takes its place, the game's **three** reads of
-the ground (`Terrain.SampleHeight`, `TerrainData.GetInterpolatedHeight`,
-`SurfaceMapper.GetMainTexture` and its layer mix) all answer that one plane, so a landing does not
-depend on which read happened to fire; terrain trees, ground detail and every object on a
-vegetation, obstacle or water layer are off, while the basket and chains stay so the hole can still
-be finished; nothing is out of bounds; and the calm is the **course's own weather** — a
+terrain is off as ground, as foliage and as paint — its collider off, its foliage drawing off and
+the `Terrain` **component** that draws the hillside off, because a plane laid over a terrain still
+shows the terrain through it — and a plane takes its place, with the game's **three** reads of the
+ground (`Terrain.SampleHeight`, `TerrainData.GetInterpolatedHeight`, `SurfaceMapper.GetMainTexture`
+and its layer mix) all answering that one plane, so a landing does not depend on which read
+happened to fire. Everything within `DrivingRange.ClearRadiusM` of the tee-to-basket line that draws
+a mesh or blocks a disc is switched off **by what it is, not by its layer**: a course's swingset,
+river, rocks and park furniture are on `Default`, the same layer the player and the disc are on, so
+a layer list cannot clear them without clearing the thrower; what stays is the plane, the player,
+the disc, the basket and its chains, the tee pad and the game's own interface. The basket is put
+`DrivingRange.TargetDistanceM` — 1000 m, 3281 ft — out along the line the borrowed hole throws at,
+so a hole on the range is a dozen throws rather than two and the distance on the screen is the
+distance to that basket; nothing is out of bounds; and the calm is the **course's own weather** — a
 `CourseCondition` at `Calm 0.0 m/s`, put into the weather manager the aerodynamics sample every
 step — so `Debug.NoWind` and `Debug.WindOverride` stay the switches they are and a tune test that
 wants a headwind at a flat field still names one and gets it. Recorded flights say which ground

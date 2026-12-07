@@ -28,31 +28,44 @@
 //     about the ground and everything standing on it. `BuiltInCourseScenes` is that list in the
 //     order a range wants them: Canon Park first, because that is the scene this repo has
 //     measured loading in the offline solo game.
-//   * Perfectly flat means one height, not a flattened hillside. The height is the ground under
-//     the tee pad (`DrivingRangeWorld` reads it with a raycast, because `Terrain.SampleHeight`
-//     is the seam this course patches and a height read from it after the patch would be the
-//     patch's own answer). The course's own terrain is switched off as ground and as paint, and
-//     a plane of `FieldSpanM` metres across is put in its place at that height. The game's three
-//     reads of the ground - `Terrain.SampleHeight`, `TerrainData.GetInterpolatedHeight` and the
-//     surface texture `SurfaceMapper.GetMainTexture` - are answered with that one height and one
-//     texture, so a disc's grounding, its resting lie and its roll cannot disagree with the
-//     plane it is actually flying over. One texture is the point: a fairway that is rough where
-//     the disc lands would make a roll differ by where it landed, which is a physics difference
-//     nobody put in the tune.
+//   * Perfectly flat means one height, and one ground. The height is the ground under the tee pad
+//     (`DrivingRangeWorld` reads it with a raycast, because `Terrain.SampleHeight` is the seam this
+//     course patches and a height read from it after the patch would be the patch's own answer).
+//     The course's own terrain is switched off as ground and as paint - its collider, its foliage
+//     and the `Terrain` component that draws it, which is what leaves a hillside showing through a
+//     plane laid over it - and a plane of `FieldSpanM` metres is put in its place at that height.
+//     The game's three reads of the ground - `Terrain.SampleHeight`,
+//     `TerrainData.GetInterpolatedHeight` and the surface texture `SurfaceMapper.GetMainTexture` -
+//     are answered with that one height and one texture, so a disc's grounding, its resting lie and
+//     its roll cannot disagree with the plane it is actually flying over. One texture is the point:
+//     a fairway that is rough where the disc lands would make a roll differ by where it landed,
+//     which is a physics difference nobody put in the tune.
 //   * No wind is the course's own weather, not a patch. The range's `CourseCondition` says
 //     `windSpeed = 0`, so the game's aerodynamics are handed calm air by the hole itself and a
 //     telemetry row reads `wind_course: Calm 0.0 m/s`. `Debug.NoWind` and `Debug.WindOverride`
 //     stay exactly the switches they are: a tune test that wants a headwind still names one and
 //     gets it at the range, which is why the calm is not a fifth wind patch in front of
 //     `GetWindAtPos`.
-//   * Nothing is out of bounds, because a field has no edge that matters. `FieldSpanM` is 2 km
-//     across - a 70 mph drive carries about 150 m and rolls further, so a disc that leaves the
-//     course's own terrain lands on the field, not on nothing - and the out-of-bounds checks are
-//     answered "inside" so a throw is never penalized for the field's boundary.
-//   * Nothing stands on the field. Terrain trees and ground detail are cleared, and every object
-//     on a vegetation, obstacle or water layer is switched off. The basket and chains are NOT in
-//     that list: the hole still has to be completable, and the target is what a driving range
-//     throws at. A throw that hits the basket is still discarded as a data point by
+//   * Nothing is out of bounds, because a field has no edge that matters. `FieldSpanM` is 3 km
+//     across - the target is `TargetDistanceM` out and a drive carries past it - so a disc that
+//     leaves the course's own terrain lands on the field, not on nothing, and the out-of-bounds
+//     checks are answered "inside" so a throw is never penalized for the field's boundary.
+//   * The target is put `TargetDistanceM` out along the line the hole throws at, which is what makes
+//     it a range rather than a hole: a drive carries about 150 m, so a hole is a dozen throws, you
+//     throw, walk to the disc, throw again, and it does not end after two. The game reads a hole's
+//     distance from the lie to the basket (`PlayerBehaviour.GetLieDistanceToBasket`), so the number
+//     on the screen moves with the basket rather than disagreeing with where it stands.
+//   * Nothing stands in the play area. An earlier build of this course switched off the objects on a
+//     list of layer names, and that is what left a swingset, a river and rocks standing: read root by
+//     root out of Canon Park, its scenery sits on `Default` - the layer the player and the disc are
+//     on - under roots named `BasketBall`, `Rocks/Cliffs`, `Water`, `Park Stuff`, `Curb` and
+//     `TreeColliders`, so a layer list cannot reach it and a list of those names would be a guess
+//     about the next course. `Decide` answers instead by what an object is: a node carrying an actor
+//     the game plays with keeps everything hung off it, a node carrying the round's logic keeps
+//     itself while its children are judged one by one, a node that draws nothing and blocks nothing
+//     is left alone, and anything whose nearest point is outside `ClearRadiusM` of the line being
+//     thrown down is background. Everything else that draws a mesh or stands in a disc's way is
+//     switched off. A throw that hits the basket is still discarded as a data point by
 //     `FlightRecorder`, which is the honest reading of that row either way.
 //   * The course is offered, not forced. `TechDisc.DrivingRangeCourse` puts the card in the
 //     game's course lists and off is the game exactly as installed; `Debug.DrivingRangeOnHole`
@@ -103,21 +116,32 @@ namespace TechDiscInput
             "tested on: the game's own aerodynamics, the tuned engine, the simple tune or a " +
             "TechDisc path, flown over ground at one height and air that does not move.";
 
-        /// The hole the range plays is the borrowed scene's own - par and distance are that
-        /// hole's, so they are not numbers this file invents. These two are the course's display
-        /// numbers only, and they say what the field is rather than what a scorecard says.
+        /// The hole the range plays is the borrowed scene's own, apart from its distance: the target
+        /// is moved out to `TargetDistanceM`, so the card's length says that rather than the borrowed
+        /// hole's 2949 ft. Par stays a par-3's number because a range is not scored.
         internal const int CoursePar = 3;
-        internal const int CourseLengthM = 200;
+        internal const int CourseLengthM = 1000;
         internal const int Difficulty = 1;
         internal const float ScratchScore = 3f;
         internal const float PointsPerThrow = 9f;
 
         // ---- the field ----
 
-        /// Side of the flat square the field is, in metres. Chosen so that no throw the game
-        /// makes can reach its edge: the longest drive in this repo's rows is about 250 m of
-        /// carry plus a roll, and the field is 2 km across centred on the tee.
-        internal const float FieldSpanM = 2000f;
+        /// Side of the flat square the field is, in metres. It has to reach past the target: the
+        /// basket is `TargetDistanceM` from the tee, the field is centred on the tee, and a drive
+        /// that carries past the basket still has field under it.
+        internal const float FieldSpanM = 3000f;
+
+        /// How far the target is put from the tee, in metres. 1000 m is 3281 ft: a drive carries
+        /// about 150 m, so a hole on the range is a dozen throws and the round keeps going, which is
+        /// what a driving range is for and what a borrowed par-3 of 90 m is not.
+        internal const float TargetDistanceM = 1000f;
+
+        /// How wide the cleared area is, in metres either side of the line from the tee to the
+        /// target. A drive and its roll stay inside it, so everything that could stand in a disc's
+        /// way is switched off; what is outside it is far enough to be background - the shipped
+        /// skyline and the far ridge stay standing, and the sky is not part of the scene at all.
+        internal const float ClearRadiusM = 500f;
 
         /// Unity's Plane primitive is 10 m across at scale 1, which is what the world half
         /// multiplies to cover FieldSpanM.
@@ -134,19 +158,244 @@ namespace TechDiscInput
         internal const string GroundShader = "Universal Render Pipeline/Lit";
         internal const string GroundShaderFallback = "Standard";
 
+        /// What the field's own object is called. The clearing rule keeps an object by this name and
+        /// nothing else, so the plane the field is cannot be switched off by its own rule.
+        internal const string FieldObjectName = "TechDisc Driving Range Field";
+
+        /// The field's own paint, drawn here rather than borrowed: a course's ground materials turned
+        /// out to be either the tee pad's wooden deck or nothing at all, and the shipped course scene
+        /// offers no material whose name says fairway. The texture is one stripe per pixel row, tiled
+        /// so a stripe is `FieldStripeM` across - the mown lines a range is kept with - which gives a
+        /// drive something to judge its roll against. Measured: a plane with no texture at all mirrored
+        /// the sky so hard that the cloud deck read as lines drawn on the field.
+        internal const int FieldTexturePixels = 8;
+
+        /// How wide one mown stripe of the field is, in metres.
+        internal const float FieldStripeM = 8f;
+
+        /// How many times the stripe texture is tiled across a field of `spanM` metres: the texture
+        /// covers `FieldTexturePixels * FieldStripeM` metres of ground in one repeat.
+        internal static float FieldTextureTilingFor(float spanM)
+        {
+            return spanM / (FieldTexturePixels * FieldStripeM);
+        }
+
+        /// A field that reflects the sky reads as water, so the plane is made matte. Measured: at the
+        /// default smoothness of `Universal Render Pipeline/Lit` the horizon mirrored the clouds and
+        /// the field looked like a flooded lake rather than as mown ground.
+        internal const float FieldSmoothness = 0f;
+
         /// Fairway green, so the field reads as a field and not as a white sheet.
         internal const float FieldR = 0.24f;
         internal const float FieldG = 0.42f;
         internal const float FieldB = 0.21f;
 
-        /// The layers whose objects are switched off, so the field has nothing on it. `Terrain`
-        /// is deliberately absent - that is the ground. `Chains` and `Basket` are absent too:
-        /// the hole needs its target. Anything a shipped course uses that is not named here is
-        /// left standing, and the world half says which of these names the build does not have.
-        internal static readonly string[] LayersCleared =
+        /// The darker of the field's two mown stripes.
+        internal const float FieldStripeR = 0.18f;
+        internal const float FieldStripeG = 0.33f;
+        internal const float FieldStripeB = 0.16f;
+
+        /// The components whose object is something the game plays with. An object that carries one
+        /// keeps everything hung off it: the player's body and the disc it holds, the basket's cage
+        /// and chains and its trigger, the tee pad and its sign. These are the parts of a hole a
+        /// driving range still needs, and they are what a layer list cannot tell from - a chain and a
+        /// park bench are both just renderers.
+        internal static readonly string[] ActorComponents =
         {
-            "TerrainTrees", "TerrainTree", "Trees", "Tree", "Foliage", "Grass",
-            "Obstacles", "Obstacle", "Water", "WaterHazard", "Hazard",
+            "PlayerBehaviour", "DiscBehaviour", "DiscCollider", "DiscCollision",
+            "BasketBehaviour", "ChainManager", "Chain", "BasketFlag", "CompleteHoleTrigger",
+            "BasketMarkerArrow", "BasketIndicator", "ChainProximityTrigger", "TeePadBehaviour",
+        };
+
+        /// The words in an object's name that say it is the target or the tee, for the shipped
+        /// prefabs that hold a basket's chain or a tee sign as their own object rather than under the
+        /// component that points at them. Every word is matched as a whole word, because the scene's
+        /// own names are compound: Canon Park's basketball court is `BasketBall`, and a substring match
+        /// on `basket` kept its backboard and its fence standing in the play area.
+        internal static readonly string[] TargetNameWords =
+        {
+            "basket", "chain", "chains", "teepad", "tee_pad", "teesign", "tee_sign", "pin",
+        };
+
+        /// The components that run a round from a node. The node itself stays and its children are
+        /// judged one by one: `Course Manager` holds this course's own plane as well as the borrowed
+        /// hole's tee pads, baskets and scenery, so keeping its whole subtree would keep the scenery.
+        internal static readonly string[] LogicComponents =
+        {
+            "CourseManager", "HoleSettings", "HoleData", "RoundManager", "RoundProperties",
+            "WeatherManager", "SurfaceMapper", "OutOfBoundsManager", "PlayerInput",
+            "CourseIntroduction", "StarterObject",
+        };
+
+        /// What an object is, measured out of the scene by the world half, and all `Decide` needs. A
+        /// struct rather than a GameObject so the checks can hand the rule shapes a scene cannot give
+        /// a unit test.
+        internal struct WorldNode
+        {
+            // Each field is written where it is measured, in `DrivingRangeWorld.Measure`. The
+            // defaults are written out because the panel and the checks compile this file without
+            // the world half, and a field they never see assigned is a warning about a struct that
+            // is only ever filled in by the scene.
+            /// What the object is called, in the scene's own words.
+            internal string Name = "";
+            /// Renderers below it that draw a mesh or particles - as opposed to interface pixels.
+            internal int Drawers = 0;
+            /// Interface renderers below it, which belong to the game's own HUD.
+            internal int CanvasDrawers = 0;
+            /// Colliders below it, whether or not anything is drawn.
+            internal int Colliders = 0;
+            /// How close the nearest thing it draws or blocks comes to the play area, in metres.
+            internal float NearestM = 0f;
+            /// An `ActorComponents` component on this node itself, and its name for the log. The node
+            /// an actor is written on keeps its subtree: the player's body, the basket's cage and
+            /// chains, the tee pad's deck.
+            internal bool CarriesActor = false;
+            internal string ActorName = "";
+            /// An `ActorComponents` component somewhere below it, on a node this one only holds. The
+            /// group stays and its children are judged one by one: Canon Park's `Course Manager` holds
+            /// the tee pads and baskets of every hole and a thousand-odd renderers of scenery beside
+            /// them, and keeping its whole subtree on the strength of one `TeePadBehaviour` three
+            /// levels down is what left a fence and a fairway's worth of props in the play area.
+            internal bool HoldsActorBelow = false;
+            /// A `LogicComponents` component on this node itself.
+            internal bool CarriesLogic = false;
+            internal string LogicName = "";
+            /// Whether its name says basket, chain, tee pad or pin.
+            internal bool IsTargetName = false;
+            /// Whether this is the field's own plane.
+            internal bool IsFieldObject = false;
+
+            /// A struct whose fields carry initializers has to declare a constructor. It says
+            /// nothing: a node begins as a thing that draws nothing, blocks nothing and is kept by
+            /// nothing, and `DrivingRangeWorld.Measure` fills it in from the scene.
+            public WorldNode()
+            {
+            }
+        }
+
+        /// What `Decide` answered: switch the object off, leave it and judge its children, or leave
+        /// it and everything below it.
+        internal enum Clearance
+        {
+            /// Switched off; its children go with it.
+            Clear,
+            /// Left on, with its children judged one by one.
+            KeepSelf,
+            /// Left on, with everything below it left on too.
+            KeepSubtree,
+        }
+
+        /// The distance from a point to the line from `a` to `b`, in the horizontal plane. The play
+        /// area is that line thickened by `ClearRadiusM`, so a drive down the fairway and a drive that
+        /// hooks wide of it are both inside it, and a skyline off to the side is outside it.
+        internal static float DistanceToSegmentM(float px, float pz, float ax, float az, float bx, float bz)
+        {
+            float dx = bx - ax, dz = bz - az;
+            float len2 = dx * dx + dz * dz;
+            float t = len2 <= 0f ? 0f : ((px - ax) * dx + (pz - az) * dz) / len2;
+            if (t < 0f) t = 0f;
+            else if (t > 1f) t = 1f;
+            float ex = px - (ax + t * dx), ez = pz - (az + t * dz);
+            return (float)Math.Sqrt((double)(ex * ex + ez * ez));
+        }
+
+        /// Whether a horizontal point is inside the play area.
+        internal static bool InsidePlayArea(float teeX, float teeZ, float targetX, float targetZ,
+                                           float x, float z)
+        {
+            return DistanceToSegmentM(x, z, teeX, teeZ, targetX, targetZ) <= ClearRadiusM;
+        }
+
+        /// Where the target goes: `TargetDistanceM` from the tee along the line the hole already throws
+        /// at. A basket sitting on the tee gives no direction, and straight north is then the answer -
+        /// any direction is a fairway on a field with nothing on it.
+        internal static float[] TargetPositionFor(float teeX, float teeZ, float basketX, float basketZ)
+        {
+            float dx = basketX - teeX, dz = basketZ - teeZ;
+            float len = (float)Math.Sqrt((double)(dx * dx + dz * dz));
+            if (len < 1f) { dx = 0f; dz = 1f; len = 1f; }
+            return new float[] { teeX + dx / len * TargetDistanceM, teeZ + dz / len * TargetDistanceM };
+        }
+
+        /// Whether the name of an object says it is the target or the tee pad. A word only counts as a
+        /// whole word, so `Pin 2` is the basket's pin and `Pine Tree` is a tree, and `BasketBall` is a
+        /// basketball court rather than the basket the hole throws at.
+        internal static bool IsTargetName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            var n = name.ToLowerInvariant();
+            foreach (var w in TargetNameWords)
+            {
+                int at = n.IndexOf(w, StringComparison.Ordinal);
+                while (at >= 0)
+                {
+                    if (IsWholeWord(n, at, w)) return true;
+                    at = n.IndexOf(w, at + 1, StringComparison.Ordinal);
+                }
+            }
+            return false;
+        }
+
+        /// Whether the word at `at` is bounded by a non-letter or by the end of the name. Letters are
+        /// the only binders, so `TeePad_Bronze`, `Pin 2` and `Outer Chains` read as the target while
+        /// `BasketBall` and `Spine Marker` do not.
+        internal static bool IsWholeWord(string lower, int at, string word)
+        {
+            bool before = at == 0 || !char.IsLetter(lower[at - 1]);
+            int after = at + word.Length;
+            bool ends = after >= lower.Length || !char.IsLetter(lower[after]);
+            return before && ends;
+        }
+
+        /// Whether an object stays, in the order the reasons are worth asking. Nothing here is a layer
+        /// name: Canon Park's swingset, river and rocks are on `Default`, the layer the player and the
+        /// disc are on, so the layer says nothing about whether a thing is in a disc's way.
+        internal static Clearance Decide(in WorldNode n)
+        {
+            if (n.IsFieldObject) return Clearance.KeepSubtree;
+            if (n.IsTargetName) return Clearance.KeepSubtree;
+            if (n.CarriesActor) return Clearance.KeepSubtree;
+            if (n.Drawers == 0 && n.CanvasDrawers > 0) return Clearance.KeepSubtree;
+            if (n.Drawers == 0 && n.Colliders == 0) return Clearance.KeepSubtree;
+            if (n.CarriesLogic || n.HoldsActorBelow) return Clearance.KeepSelf;
+            if (n.NearestM > ClearRadiusM) return Clearance.KeepSubtree;
+            return Clearance.Clear;
+        }
+
+        /// Why an object stayed, in the words the log line reads. Nothing for an object that went.
+        internal static string ReasonFor(in WorldNode n, Clearance c)
+        {
+            if (c == Clearance.Clear) return null;
+            if (n.IsFieldObject) return "the field itself";
+            if (n.IsTargetName) return "the target or the tee pad, by its name";
+            if (n.CarriesActor) return "a part of the hole you play" +
+                                       (string.IsNullOrEmpty(n.ActorName) ? "" : " (" + n.ActorName + ")");
+            if (n.Drawers == 0 && n.CanvasDrawers > 0) return "the game's own interface";
+            if (n.Drawers == 0 && n.Colliders == 0) return "nothing it draws or blocks";
+            if (n.CarriesLogic) return "the round's own logic" +
+                                       (string.IsNullOrEmpty(n.LogicName) ? "" : " (" + n.LogicName + ")");
+            if (n.HoldsActorBelow) return "the group its baskets and tee pads sit in, whose own " +
+                                          "children were judged one by one";
+            return "background, " + (int)n.NearestM + " m outside the play area";
+        }
+
+        /// The materials the field takes its paint from, in the order they are looked for. A field
+        /// painted with a material the course already ships renders the way this build's ground
+        /// renders, and Canon Park's tee pad stands on a grass material that is on `Default`.
+        internal static readonly string[] FieldMaterialWords =
+        {
+            "fairway", "field", "lawn", "meadow", "turf", "grass", "ground", "terrain",
+        };
+
+        /// Words that say a material is not a field's ground, whatever else its name says. Measured:
+        /// the first material this search found was the tee pad's own `M_Teepad_Grass`, whose texture
+        /// is the wooden deck the tee is built from, and the 3 km plane came out striped like a
+        /// boardwalk. A name carrying one of these is not painted over a driving range.
+        internal static readonly string[] FieldMaterialRejects =
+        {
+            "tee", "pad", "wood", "plank", "deck", "board", "curb", "road", "path", "walk",
+            "sand", "rock", "stone", "cliff", "water", "river", "snow", "gravel", "concrete",
+            "asphalt", "sign", "fence",
         };
 
         /// The three course scenes this build can load, read out of the shipped
@@ -423,20 +672,30 @@ namespace TechDiscInput
         {
             return "a course of one flat field " + FieldSpanM.ToString("0") + " m across at one " +
                    "height, with nothing on it and no wind (" + ConditionName + " " +
-                   ConditionWindSpeed.ToString("0.0") + " m/s). The ground is a plane, the game's three " +
-                   "height reads are answered with that one height, one surface texture is under every " +
-                   "landing so a roll does not depend on where the disc landed, nothing is out of bounds, " +
-                   "and a brush of foliage cannot end a flight because there is no foliage";
+                   ConditionWindSpeed.ToString("0.0") + " m/s), and its basket " +
+                   TargetDistanceM.ToString("0") + " m (" + MetresToFeet(TargetDistanceM) + " ft) out so a " +
+                   "hole is many throws rather than two. The ground is a plane, the game's three height " +
+                   "reads are answered with that one height, one surface texture is under every landing " +
+                   "so a roll does not depend on where the disc landed, nothing is out of bounds, and a " +
+                   "brush of foliage cannot end a flight because there is nothing in the way";
+        }
+
+        /// Metres as the feet a scorecard reads, which is the unit this game's HUD shows.
+        internal static int MetresToFeet(float m)
+        {
+            return (int)Math.Round((double)m * 3.2808399);
         }
 
         /// The terrain half of it, in the words a record needs: what is flat, and what the game
         /// is being told about the ground.
         internal static string TerrainSentence()
         {
-            return "flat field: the course's terrain is off as ground and as paint, a " +
-                   FieldSpanM.ToString("0") + " m plane on the " + GroundLayerName + " layer is the ground, and " +
-                   "Terrain.SampleHeight, TerrainData.GetInterpolatedHeight and SurfaceMapper.GetMainTexture " +
-                   "all answer that one plane";
+            return "flat field: the course's terrain is off as ground, as foliage and as paint - its " +
+                   "collider off, its foliage drawing off and the `Terrain` component that draws the " +
+                   "hillside off, because a plane laid over a terrain still shows the terrain through it - " +
+                   "and a " + FieldSpanM.ToString("0") + " m plane on the " + GroundLayerName + " layer is the " +
+                   "ground, with Terrain.SampleHeight, TerrainData.GetInterpolatedHeight and " +
+                   "SurfaceMapper.GetMainTexture all answering that one plane";
         }
 
         /// The wind half of it. It is the course's own weather, so `Debug.NoWind` stays the
@@ -455,9 +714,12 @@ namespace TechDiscInput
         /// What is taken off the field, and what is deliberately left.
         internal static string ClearedSentence()
         {
-            return "nothing on the field: terrain trees and ground detail are cleared and objects on " +
-                   string.Join(", ", LayersCleared) + " are switched off; the basket and chains stay, so the " +
-                   "hole can still be finished, and the field's own boundary is never out of bounds";
+            return "nothing in the way: everything within " + ClearRadiusM.ToString("0") + " m of the " +
+                   TargetDistanceM.ToString("0") + " m line from tee to basket that draws a mesh or blocks a " +
+                   "disc is switched off, whatever layer it is on - terrain trees and ground detail, the " +
+                   "tree colliders, the water, the park furniture, the rocks - and what stays is the plane, " +
+                   "the tee pad, the basket and its chains, the player and the disc, the game's interface " +
+                   "and the background past that line. The field's own boundary is never out of bounds";
         }
 
         /// Say the range once at startup, the way `WindHarness.StartupText` says the wind: a
@@ -499,7 +761,9 @@ namespace TechDiscInput
             var s = offerCourse
                 ? "The Driving Range card is added to the game's course lists, and playing it plays a flat field " +
                   FieldSpanM.ToString("0") + " m across with no wind (" + ConditionName + " " +
-                  ConditionWindSpeed.ToString("0.0") + " m/s)."
+                  ConditionWindSpeed.ToString("0.0") + " m/s), cleared of everything within " +
+                  ClearRadiusM.ToString("0") + " m of the line it throws down and with its basket " +
+                  TargetDistanceM.ToString("0") + " m (" + MetresToFeet(TargetDistanceM) + " ft) out."
                 : "No Driving Range card is added; the game's course lists are the courses it ships with.";
             s += forceOnHole
                 ? " Debug.DrivingRangeOnHole is on, so the hole this session loads is made into that field " +

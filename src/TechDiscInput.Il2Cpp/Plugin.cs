@@ -246,6 +246,7 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> _drivingRangeCourse;
         internal static ConfigEntry<string> _drivingRangeBaseLayout;
         internal static ConfigEntry<bool> _drivingRangeOnHole;
+        internal static ConfigEntry<bool> _rangeWorldProbe;
 
         // The side step: Z and X move the player sideways off the line they are throwing
         // along, one press one step, gradually, and the player stays where the step landed.
@@ -563,6 +564,13 @@ namespace TechDiscInput
                 "course card is not the way to a tee: the offline solo front end is the game's own, and a " +
                 "mod can ask it for a card but not insist. It changes the ground under a hole of another " +
                 "course, so it is a harness switch and tools\\mod.cmd play-normal writes it off.");
+            _rangeWorldProbe = Config.Bind("Debug", "RangeWorldProbe", false,
+                "Harness only, and off by default: log what the loaded scene holds, one line per root " +
+                "object - its name, its layer, whether it is on, how many renderers and colliders stand " +
+                "under it, how far from the tee and which components it carries. The driving range clears " +
+                "the scene down to an empty flat field, and this is how that clearing rule is written " +
+                "against what a course actually contains rather than against a guess about its layers. It " +
+                "changes nothing in the scene; it only says what is there.");
 
             TechDiscLink.BaseUrl = _techBaseUrl;
             TechDiscLink.TokenFile = _techTokenFile;
@@ -614,6 +622,7 @@ namespace TechDiscInput
             DrivingRangeWorld.ForceOnHole = _drivingRangeOnHole != null && _drivingRangeOnHole.Value;
             DrivingRangeWorld.WantedBase = _drivingRangeBaseLayout == null ? ""
                                                                             : (_drivingRangeBaseLayout.Value ?? "");
+            DrivingRangeWorld.Probe = _rangeWorldProbe != null && _rangeWorldProbe.Value;
 
             // Make the config say one thing. A file that names an engine through one of the three
             // switches the app's selection replaced is honoured - such a file was written to fly

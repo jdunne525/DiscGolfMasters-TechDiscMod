@@ -958,8 +958,9 @@ namespace TechDiscModGui
             var onHole = MainForm.RangeOnHoleLabel();
             Check("the card box names TechDisc.DrivingRangeCourse",
                   card.Contains("TechDisc.DrivingRangeCourse") && card.Contains("Driving Range"));
-            Check("and it says what the course is: the flat field and the calm",
-                  card.Contains("flat field") && card.Contains("no wind") && card.Contains("2000 m"));
+            Check("and it says what the course is: the flat field, the cleared field, the distance out and the calm",
+                  card.Contains("flat field") && card.Contains("no wind") && card.Contains("3000 m") &&
+                  card.Contains("3281 ft") && card.Contains("cleared"));
             Check("the harness box names Debug.DrivingRangeOnHole, in the section it is written to",
                   onHole.Contains("Debug.DrivingRangeOnHole") && !onHole.Contains("TechDisc.DrivingRangeOnHole"));
             Check("and the two boxes say two different things",
