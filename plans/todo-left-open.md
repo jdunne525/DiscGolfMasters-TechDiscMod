@@ -226,3 +226,15 @@ panel is what the installer is for".
     it is the game's own `Debug.AttitudeProbeFile` trail as a residual of its own in stage 1, on the
     capture this round already wrote (`analysis\flight-comparison\data\dr-range-captain-r1-attitude.csv`);
     `_sandbox\spin-trail.py` (scratch) is the reading that found it. The round's lie holds either way.
+13. **The pose the game throws with and the attitude the path starts from disagree by a few
+    degrees, and the flight now keeps the game's.** Measured on Canon Park 1 with a recorded path
+    (`RNG-01.json`, a Captain at 58.3 mph): 5.8 deg between the disc axis the game left the disc on
+    and the face normal the path's first sample carries, and 14.2 deg on the stub's synthetic trail.
+    A simulated flight asks the path for the *change* in that normal and puts it on the game's axis,
+    so the disc flies the path's lean from the pose the game threw it in and the disagreement is kept
+    for the whole flight - the drive line and the handback line both say the number. Fitting it away
+    would need to know how the simulator's local disc axes line up with the game's, which is nobody's
+    published contract; what is known is that its disc's face is its local +z to 0.03 deg on all
+    sixty measured paths (`FlightPath.AssessDiscAxis`). The other half has not been tried: whether
+    the game's release pose should be moved onto the simulator's attitude instead, and what that
+    costs the hyzer the game reports.

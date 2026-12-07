@@ -42,14 +42,16 @@
 // flight that follow - none of which a disc whose pose comes from a still-air path can have.
 //
 // The disc's rotation is the other half of flying a path, and it is the half that says whether the
-// disc reads as a disc or as something tumbling. `DiscAttitude.cs` states it: the disc keeps the spin
-// the throw gave it, bled at the game's own rate, and the path's quaternion samples contribute only
-// the part of their turn that lies across the disc's axis, clamped. The reason is in that file, and it
-// is the same reason the ground contact used to go wrong - a body with no spin along its own axis has
-// no angular momentum, so the pitching moment the game pushes the frame it takes the disc back swings
-// the axis instead of precessing it, and a disc that was flying level rolls over on the fairway.
-// The handback leaves a spinning disc, gravity on and the two dampings at the game's own airborne
-// values, which is the state a normal throw's last frame leaves.
+// disc reads as a disc or as something wobbling. `DiscAttitude.cs` states it, and the rule in one
+// sentence: the disc keeps the spin the throw gave it - bled at the game's own rate, written along
+// its own axis and nothing else - and the path contributes its lean, which is read as a direction
+// the disc's face points at and put on the disc by writing its pose. Two things used to wobble a
+// disc that was flying its line exactly, both of them spelled out with their measured numbers in
+// that file's header: the turn between two attitude samples is the disc's spin and comes back
+// aliased, and a lean written into the same angular velocity as a spin makes the body turn about an
+// axis off its own, which drags the disc's axis around a cone at the spin rate. The handback leaves
+// a spinning disc, gravity on and the two dampings at the game's own airborne values, which is the
+// state a normal throw's last frame leaves.
 // The disc it flies is the one the game is throwing - its mold's four flight numbers are what
 // the request asks for, with the throw record's own numbers as the fallback when no disc can be
 // read - and its distance is the path's carry while the game scores the roll to the final lie.
@@ -221,14 +223,47 @@ namespace TechDiscInput
 
         // The disc's rotation. `_releaseSpinRad` is the spin about the disc's own axis the game put
         // on the body when it threw it, `_spinRad` the same spin bled at the game's own rate to
-        // where the flight has got to, and `_lastAngVel` the angular velocity last written - which
-        // is the state the game inherits the frame this component lets the disc go.
+        // where the flight has got to, and `_lastAngVel` the angular velocity the flight reports -
+        // that spin along the disc's axis plus the lean the path was flying - which is the state the
+        // game inherits the frame this component lets the disc go. The body itself is given the spin
+        // alone while it flies, because a lean written into the same vector is turned about that
+        // vector and drags the disc's axis with it; see `Step`.
         private double _releaseSpinRad;
         private double _spinRad;
         private D3 _lastAngVel;
-        /// Frames the angular velocity was written on. Zero means this component never touched the
+        /// Frames the disc's rotation was driven on. Zero means this component never touched the
         /// disc's rotation, so the handback leaves whatever the game's release left.
         private int _spinFrames;
+        /// <summary>The axis a pose turns: the same vector the game gave the disc at its release,
+        /// read out of the release pose. The lean is measured as a change from the path's own release
+        /// normal and put on the disc as a turn of this axis.</summary>
+        private D3 _releaseUp;
+        /// <summary>The direction the path's disc faces at the path's own release, in the game's
+        /// world, and the axis the disc's lean has been turned to so far. `_normalSet` is false for a
+        /// path that carries no quaternions, which is the case where the disc keeps the attitude the
+        /// game gave it.</summary>
+        private D3 _normal0;
+        private D3 _poseUp;
+        private bool _normalSet;
+        /// <summary>How far the game's release pose and the path's release attitude disagreed, in
+        /// degrees, and how far the disc's axis sat off the direction the path asked for while it
+        /// flew. The first is said at the release and the second at the handback, because together
+        /// they are the whole of a driven disc's attitude error: what the two engines disagreed about
+        /// at the throw, plus anything this component let the disc drift.</summary>
+        private double _releaseTiltDeg;
+        private double _normalLagDeg;
+        private double _normalLagSum;
+        private int _normalLagFrames;
+        /// <summary>The fastest one frame ever moved the disc's axis, and how far the body ever
+        /// sat off the axis the pose asked for. Both are the wobble measured directly: an axis swept
+        /// around a cone moves far in a frame and leaves the body behind it, and a disc flown on its
+        /// own axis does neither. The body's own number is taken only while the disc is still
+        /// flying - the step a disc touches something is turned by the contact solver, and that
+        /// turn is the handback, not the flight. Said in the handback line.</summary>
+        private double _axisStepDeg;
+        private double _bodyTrackDeg;
+        private double _bodyTrackSum;
+        private int _bodyTrackFrames;
         private Vector3 _release;
         private Quaternion _releaseRot;
         private double _clock;
@@ -555,16 +590,38 @@ namespace TechDiscInput
             c._last.WindNote = "";
             c._haveLast = true;
 
-            // The attitude the path's first sample starts from: the simulation's own release
-            // attitude, held so every later sample is measured as a change from it.
-            c._q0w = 1; c._q0x = 0; c._q0y = 0; c._q0z = 0;
-            if (c._flying.Qw != null)
+            // The two directions the lean is measured between: the direction the game pointed the
+            // disc as it left, and the direction the simulator's own disc faced at its release.
+            // Every frame after this asks for the change between the path's release normal and its
+            // normal now - the spin-free half of its attitude, which is all a disc's lean is - and
+            // turns the game's release axis by that much. Measured as a change rather than flown as
+            // an absolute attitude for two reasons: nobody has published how the simulator's local
+            // disc axes line up with the game's, and a difference between the two engines' release
+            // attitudes read as a disc snapping onto its side in the first frame when flown
+            // absolutely. The disagreement is logged, because it is the one attitude error this
+            // leaves in.
+            var releaseUp = c._releaseRot * UnityEngine.Vector3.up;
+            c._releaseUp = new D3(releaseUp.x, releaseUp.y, releaseUp.z).Normalized();
+            c._poseUp = c._releaseUp;
+            c._normalSet = c._flying.SampleNormalAt(0.0, out var n0x, out var n0y, out var n0z);
+            if (c._normalSet)
             {
-                c._flying.SampleAt(0.0, out _, out _, out _, out _, out _, out _,
-                                   out c._q0w, out c._q0x, out c._q0y, out c._q0z);
-                c._q0Set = true;
+                c._axes.Map(n0x, n0y, n0z, out var gx, out var gy, out var gz);
+                c._normal0 = new D3(gx, gy, gz).Normalized();
+                c._releaseTiltDeg = DiscAttitude.AngleDeg(c._releaseUp, c._normal0);
             }
-            else c._q0Set = false;
+            else
+            {
+                c._normal0 = c._releaseUp;
+                c._releaseTiltDeg = 0.0;
+            }
+            c._normalLagDeg = 0;
+            c._normalLagSum = 0;
+            c._normalLagFrames = 0;
+            c._axisStepDeg = 0;
+            c._bodyTrackDeg = 0;
+            c._bodyTrackSum = 0;
+            c._bodyTrackFrames = 0;
 
             // The only physics state this option changes: gravity, the two dampings, and the body's
             // ceiling for angular velocity. With the path driving the disc the game's gravity would
@@ -585,6 +642,9 @@ namespace TechDiscInput
                                  $"({c._flying.Summary()}; hyzer {c._throw.initialHyzerAngle:0.#} deg at the release; " +
                                  $"spin carried {DiscAttitude.SpinText(c._releaseSpinRad)} about the disc's own axis, " +
                                  $"with {DiscAttitude.SpinBleedRadPerSec * DiscAttitude.RpmPerRadPerSec:0.#} rpm bled per second as the game bleeds it; " +
+                                 $"the disc faces {c._flying.AxisNote}; " +
+                                 $"the pose the game gave the disc and the attitude the path starts from disagree " +
+                                 $"{c._releaseTiltDeg:0.#} deg, which is the one attitude this leaves to the throw; " +
                                  $"flown on a path asked for {c._askedDisc}: {FlightRequest.DiscNumbers(c._askedNumbers)}; " +
                                  (WindOn
                                      ? $"wind term on at strength {WindStrength():0.##}, applied above {WindDrift.PushHeightM:0.#} m off the ground only, so the wind the game samples moves it"
@@ -818,11 +878,12 @@ namespace TechDiscInput
         /// `PitchingMoment` as a torque every step, and a body carrying no angular momentum answers a
         /// torque by swinging its axis wherever the torque points - which is a disc rolling over and
         /// tumbling the instant the game gets it, the thing a simulated flight used to be read as.
-        /// The angular velocity this component last wrote carries the disc's spin along its own axis,
-        /// so the disc is handed back as a spinning disc and the same torque precesses it instead of
-        /// flipping it. The two dampings are said again at the same moment, at the values the game's
-        /// own step writes for a disc that is still moving, so the frame after the handback does not
-        /// depend on whether the aerodynamics patch ever fired on this build.</summary>
+        /// The angular velocity this flight reports carries the disc's spin along its own axis and
+        /// the lean the path was flying across it, so the disc is handed back as a spinning disc that
+        /// is tilted the way the path left it, and the same torque precesses it instead of flipping
+        /// it. The two dampings are said again at the same moment, at the values the game's own step
+        /// writes for a disc that is still moving, so the frame after the handback does not depend on
+        /// whether the aerodynamics patch ever fired on this build.</summary>
         private void Detach(string why)
         {
             if (!_driving) return;
@@ -862,6 +923,16 @@ namespace TechDiscInput
                                  $"; the disc is handed back spinning at {DiscAttitude.SpinText(_spinRad)} about its own axis " +
                                  $"({DiscAttitude.SpinFraction(_releaseSpinRad, _spinRad):0.##} of the release spin" +
                                  (_spinFrames == 0 ? ", and no frame of this flight wrote a rotation, so what the release left stands" : ")") +
+                                 (_normalLagFrames > 0
+                                     ? $"; its face normal held {_normalLagSum / _normalLagFrames:0.##} deg off the direction the path asked " +
+                                       $"on average and {_normalLagDeg:0.##} at its worst frame, against the " +
+                                       $"{_releaseTiltDeg:0.#} deg the release left between the two engines"
+                                     : "") +
+                                 (_axisStepDeg > 0
+                                     ? $"; its axis moved {_axisStepDeg:0.##} deg at its fastest frame and, while it " +
+                                       $"was still flying, its body sat {_bodyTrackSum / Math.Max(1, _bodyTrackFrames):0.##} " +
+                                       $"deg off that axis on average and {_bodyTrackDeg:0.##} at its widest"
+                                     : "") +
                                  (WindOn
                                      ? $"; wind term at strength {WindStrength():0.##}, drag half at {WindDragFraction():0.##}, on {_windSamples} frames" +
                                        (_windGatedFrames > 0
@@ -875,7 +946,7 @@ namespace TechDiscInput
             _throw = null;
             _flying = null;
             _flyThrowId = null;
-            _q0Set = false;
+            _normalSet = false;
         }
 
         private void Update()
@@ -919,77 +990,117 @@ namespace TechDiscInput
             _flying.SampleAt(sec,
                 out var px, out var py, out var pz,
                 out var vx, out var vy, out var vz,
-                out var qw, out var qx, out var qy, out var qz);
+                out _, out _, out _, out _);
 
             _axes.Map(px, py, pz, out var ox, out var oy, out var oz);
             var pos = _release + new Vector3((float)ox, (float)oy, (float)oz);
+            var poseUpWas = _poseUp;
 
-            // The attitude is the game's release pose turned by the simulation's own change of
-            // attitude. Starting from the game's pose is deliberate: nobody has published how the
-            // simulator's local disc axes line up with the game's, and a difference between them
-            // would otherwise show as a disc lying on its side. The change is a world-frame
-            // rotation, so it goes on the left.
-            Quaternion rot = _releaseRot;
-            var turned = false;
-            if (_flying.Qw != null && _q0Set)
+            // The direction the disc is facing this frame, and the direction the path says it
+            // faces, to within one frame's turn of the axis.
+            //
+            // A face normal, not an attitude. The turn between two of a path's attitude samples is
+            // the disc's spin - over 120 degrees of it between samples a drive's samples sit 19 ms apart,
+            // which is past half a circle and comes back reported the short way round - while the
+            // direction that attitude carries as the disc's face holds none of the spin and turns
+            // only as the disc leans. Measured over the sixty paths under
+            // analysis\flight-comparison\data: half a degree between samples at the fastest, and 7 to
+            // 83 degrees of turn across a flight, which is what a hyzer line and a fade look like.
+            //
+            // The turn is asked as the change since the path's own release normal, put on the axis
+            // the game left the disc on. Asked as the whole attitude instead, whatever the two
+            // engines disagreed about at the throw would swing the disc's axis at the first frame.
+            var want = _poseUp;
+            if (_normalSet && _flying.SampleNormalAt(sec, out var nx, out var ny, out var nz))
             {
-                // The whole turn since the release, applied to the pose the game left the disc
-                // in: a world-frame turn goes on the left of that pose.
-                if (FlightRotation.ToUnity(_axes, qw, qx, qy, qz, _q0w, _q0x, _q0y, _q0z,
-                                           out var ax, out var ay, out var az, out var deg))
+                _axes.Map(nx, ny, nz, out var gx, out var gy, out var gz);
+                var normal = new D3(gx, gy, gz).Normalized();
+                want = DiscAttitude.NormalTurn(_normal0, normal, out var leanAxis, out var leanDeg)
+                     ? DiscAttitude.RotateAbout(_releaseUp, leanAxis, leanDeg)
+                     : _releaseUp;
+
+                // A ceiling on how far one frame may move the axis, which is `MaxAttitudeRateRadPerSec`
+                // again and for the same reason: a coarse or broken path can say a disc's face jumped,
+                // and a disc that turns that fast reads as a disc thrown onto its side. Measured paths
+                // never reach it - 3 rad/s is 172 deg a second against the 26 deg a second the
+                // fastest lean in any measured path asks for.
+                if (DiscAttitude.NormalTurn(_poseUp, want, out var stepAxis, out var stepDeg))
                 {
-                    rot = Quaternion.AngleAxis((float)deg,
-                                               new Vector3((float)ax, (float)ay, (float)az)) * _releaseRot;
-                    turned = true;
+                    var maxDeg = DiscAttitude.MaxAttitudeRateRadPerSec * dt * 180.0 / Math.PI;
+                    _poseUp = DiscAttitude.RotateAbout(_poseUp, stepAxis,
+                                                       stepDeg < maxDeg ? stepDeg : maxDeg);
                 }
+                var lag = DiscAttitude.AngleDeg(_poseUp, want);
+                if (lag > _normalLagDeg) _normalLagDeg = lag;
+                if (dt > 1e-4) { _normalLagSum += lag; _normalLagFrames++; }
+                var moved = DiscAttitude.AngleDeg(poseUpWas, _poseUp);
+                if (moved > _axisStepDeg) _axisStepDeg = moved;
             }
 
-            // The disc's own axis as this frame writes it: the pose above is the release pose turned
-            // by the path's change of attitude, so the disc's face normal is that pose's +Y.
-            var discUpUnity = rot * UnityEngine.Vector3.up;
-            var UP = new D3(discUpUnity.x, discUpUnity.y, discUpUnity.z);
-
-            // The disc's rotation, which is the state the game inherits at the handback and the
-            // reason a driven disc reads as a disc in flight rather than as something tumbling.
+            // The disc's angular velocity: its spin along its own axis and nothing across it.
             //
-            // A disc spinning 18 times a second moves further than half a turn between frames, so
-            // any turn read between two of the path's attitude samples is aliased -
-            // FlightRotation.Delta reports 200 degrees about an axis as -160 degrees about it - and
-            // 180 degrees in a 20 ms frame is 157 rad/s. Written onto the body as its angular
-            // velocity, that is a tumble at twenty revolutions a second about an axis with no
-            // relation to the disc, and with nothing along the disc's own axis there is no angular
-            // momentum to hold the axis up: that is "no gyroscopic stability" from the camera, and
-            // it is what makes the game's own aerodynamics flip the disc the frame it takes the disc
-            // back. DiscAttitude splits a reported turn into the two things it means: the part along
-            // the disc's axis is its spin, and the spin comes from the throw instead (bled at the
-            // game's own rate); the part across it is the disc's lean, kept inside a ceiling.
+            // The across part is deliberately not written here, and that is the whole of the wobble
+            // this used to have. PhysX turns a body by the vector it is given, so a lean of 3 rad/s
+            // written beside a drive's 117 rad/s of spin makes the body turn about an axis tilted 1.5
+            // degrees off the disc's own, and the 134 degrees of a 20 ms step sweep the disc's axis around
+            // a cone of that half-angle - three degrees of axis every step, twenty steps a second,
+            // with the cone's direction swinging 144 degrees from one frame to the next because it is
+            // recomputed from whatever the last step just moved. Replaying RNG-01 at a 20 ms frame,
+            // with the two engines agreeing at the release, put the flying disc's axis 14.5 degrees off
+            // the simulator's own face normal on average and 50 degrees at its worst frame; with the
+            // couple of degrees the two engines actually disagree by at a release, 66 degrees on
+            // average and 159 at the worst. The path was never the problem: its line was flown exactly,
+            // and the wobble was nothing but the disc's axis being dragged off it.
             //
-            // The lean is asked off the disc's axis rather than off its full pose: the turn that
-            // would bring the disc's face normal to the face normal the path says it has this frame.
-            // Asked that way, a pose that has drifted is corrected instead of integrated - what is
-            // written here is what PhysX then turns the body by, so a rate measured from the samples
-            // would carry every error it ever measured into the pose for the rest of the flight - and
-            // the disc's spin phase is not asked for at all, because a disc is symmetric about its
-            // own axis and the only thing that phase moves is its stamp. A disc's lean is the
-            // direction of its face normal: hyzer and nose are both tilts of that normal, so the two
-            // degrees of freedom the path flies are the two this measures.
+            // What is written to the body is the spin alone, about the axis the disc's pose is being
+            // held on, so PhysX turns the body about its own axis and the axis holds - and the lean is
+            // left out of the body's angular velocity entirely, because a vector written here is
+            // turned about its own direction by the step that follows, which is the cone again and one
+            // step of it left showing between two corrections.
+            //
+            // The lean's rate is still kept in what the flight reports, because it is part of what the
+            // game is handed at the ground: the disc the game takes over is leaning the way the path
+            // says it is, and its `AngularDragForce` damps that part by 5% a step the way it damps any
+            // transverse spin. The lean itself goes on the disc as a pose, below, and a pose cannot
+            // tilt the axis anything spins about.
+            var lean = new D3(0, 0, 0);
             if (dt > 1e-4)
             {
-                var lean = new D3(0, 0, 0);
-                var bodyUp = _rb.rotation * UnityEngine.Vector3.up;
-                var tiltAxis = UnityEngine.Vector3.Cross(bodyUp, discUpUnity);
-                double tiltDeg = Math.Acos(Math.Clamp(UnityEngine.Vector3.Dot(
-                                     bodyUp.normalized, discUpUnity.normalized), -1.0, 1.0))
-                                 * 180.0 / Math.PI;
-                if (tiltDeg > 1e-3 && tiltAxis.sqrMagnitude > 1e-8f)
-                    DiscAttitude.AttitudeRate(new D3(tiltAxis.x, tiltAxis.y, tiltAxis.z),
-                                              tiltDeg, dt, UP, out lean);
+                if (DiscAttitude.NormalTurn(poseUpWas, _poseUp, out var turnAxis, out var turnDeg))
+                    DiscAttitude.AttitudeRate(turnAxis, turnDeg, dt, _poseUp, out lean);
 
                 _spinRad = DiscAttitude.SpinRadPerSec(_releaseSpinRad, _clock);
-                _lastAngVel = DiscAttitude.AngularVelocity(DiscAttitude.SpinVector(UP, _spinRad), lean);
-                _rb.angularVelocity = new Vector3((float)_lastAngVel.X, (float)_lastAngVel.Y,
-                                                  (float)_lastAngVel.Z);
+                _lastAngVel = DiscAttitude.AngularVelocity(DiscAttitude.SpinVector(_poseUp, _spinRad), lean);
+                var bodySpin = DiscAttitude.SpinVector(_poseUp, _spinRad);
+                _rb.angularVelocity = new Vector3((float)bodySpin.X, (float)bodySpin.Y,
+                                                  (float)bodySpin.Z);
                 _spinFrames++;
+            }
+
+            // The lean, put on the disc as its pose: the body's own rotation, which already carries
+            // the spin PhysX turned it by, tipped so that its axis lands on the direction the path
+            // asks for. Tipping the body's rotation rather than writing one built from the release
+            // pose is deliberate - the spin phase is left to the body, because a disc is symmetric
+            // about its own axis and the only thing that phase moves is its stamp, and because a pose
+            // written from here would have to agree with PhysX about which way a spin turns or the
+            // stamp would strobe between the two.
+            var pose = _rb.rotation;
+            var tilted = false;
+            var bodyUp = _rb.rotation * UnityEngine.Vector3.up;
+            if (!_disc.IsGrounded)
+            {
+                var bodyOffPose = DiscAttitude.AngleDeg(new D3(bodyUp.x, bodyUp.y, bodyUp.z), _poseUp);
+                if (bodyOffPose > _bodyTrackDeg) _bodyTrackDeg = bodyOffPose;
+                if (dt > 1e-4) { _bodyTrackSum += bodyOffPose; _bodyTrackFrames++; }
+            }
+            if (DiscAttitude.NormalTurn(new D3(bodyUp.x, bodyUp.y, bodyUp.z), _poseUp,
+                                        out var tiltAxis, out var tiltDeg))
+            {
+                pose = UnityEngine.Quaternion.AngleAxis(
+                           (float)tiltDeg,
+                           new Vector3((float)tiltAxis.X, (float)tiltAxis.Y, (float)tiltAxis.Z))
+                       * _rb.rotation;
+                tilted = true;
             }
 
             _axes.Map(vx, vy, vz, out var mvx, out var mvy, out var mvz);
@@ -1004,31 +1115,34 @@ namespace TechDiscInput
                 vel = vel + WindStep(pos, vel, dt);
             _rb.linearVelocity = vel;
 
-            // How the disc is put where the path says: by velocity when the aerodynamics patch
-            // fired, which is the plan's rule - a velocity-driven body still collides, so the
-            // chains, the basket, a tree and the ground solver all keep working, and with
-            // gravity and damping off the body integrates to the sampled position exactly.
+            // How the disc is put where the path says: its position by velocity when the
+            // aerodynamics patch fired, which is the plan's rule - a velocity-driven body still
+            // collides, so the chains, the basket, a tree and the ground solver all keep working,
+            // and with gravity and damping off the body integrates to the sampled position exactly.
             // When the patch did not fire - the FixedUpdate hazard this build is known for - the
-            // pose is set instead, so the disc visibly flies the path even while the game's own
+            // position is set instead, so the disc visibly flies the path even while the game's own
             // aerodynamics push it; what is lost then is the collision response along the flight,
             // and the handback line in the log says which of the two modes ran.
-            if (_aeroStepsSkipped == 0)
-            {
-                _rb.MovePosition(pos);
-                if (turned) _rb.MoveRotation(rot);
-            }
+            //
+            // The rotation is written either way, and that is not a mode: the lean a path flies is a
+            // direction the disc must point at, and a direction is put on a body by setting its pose.
+            // Nothing else can hold it, because whatever angular velocity is written is turned about
+            // its own vector by the next step, which is the cone the frame above keeps the disc out of.
+            if (_aeroStepsSkipped == 0) _rb.MovePosition(pos);
+            if (tilted) _rb.MoveRotation(pose);
 
             // What the game would have written had it flown the disc: its own throw record's
             // speed and spin. UpdateThrowData is not called while the disc is held up, so these
             // are written here, in the same units the game's own lines use (mph, RPM) and by the
-            // game's own formula. The spin is the disc's own now rather than the projection of the
-            // frame's aliased turn, which is what the harness's touch_rpm column and the disc's
-            // audio read.
+            // game's own formula - the spin along the disc's own axis, which is what the harness's
+            // touch_rpm column and the disc's audio read. Read against the axis this frame held the
+            // disc on rather than against the transform, because the transform is the interpolated
+            // render pose and lags the physics pose by up to a step.
             if (_throw != null)
             {
                 _throw.currentSpeed = (float)(vel.magnitude * 2.23694);
-                var local = _disc.transform.InverseTransformDirection(_rb.angularVelocity);
-                _throw.currentRPM = local.y * 30f / (float)Math.PI;
+                _throw.currentRPM = (float)DiscAttitude.RpmOf(
+                    new D3(_rb.angularVelocity.x, _rb.angularVelocity.y, _rb.angularVelocity.z), _poseUp);
             }
         }
 
@@ -1084,8 +1198,11 @@ namespace TechDiscInput
 
             var W = new D3(w.x, w.y, w.z);
             var V = new D3(vel.x, vel.y, vel.z);
-            var up = _disc == null ? Vector3.up : _disc.transform.up;
-            var UP = new D3(up.x, up.y, up.z);
+            // The disc's own axis as this flight holds it, rather than the transform's: the
+            // transform is the interpolated render pose, and the axis the wind is measured against
+            // is the one the disc is being held on.
+            var UP = _poseUp;
+            var up = new Vector3((float)UP.X, (float)UP.Y, (float)UP.Z);
             double mass = _massKg > 1e-6 ? _massKg : 0.175;
 
             D3 accel = new D3(0, 0, 0);
@@ -1133,9 +1250,6 @@ namespace TechDiscInput
             return WindDrift.FromWorld(_windBias, aim).Y;
         }
 
-
-        private double _q0w, _q0x, _q0y, _q0z;
-        private bool _q0Set;
 
         /// <summary>How far below the release the simulator may fly: the configured allowance,
         /// plus the hole's own drop from the player to the basket. The plane is a floor for the

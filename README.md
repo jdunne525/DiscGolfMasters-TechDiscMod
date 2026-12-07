@@ -207,19 +207,28 @@ the term that does not. [plans/wind-refit-on-a-path.md](plans/wind-refit-on-a-pa
 what to throw, the fitted two-branch drag curve it produces, where those numbers live, and the gate
 that says it landed.
 
-**A disc flying a path keeps the spin the throw gave it.** The path drives the disc's position and
-velocity, but a disc's rotation is not a position: it is the state the game inherits the frame it
-takes the disc back, and it is what holds the disc's axis up. A body written with no spin along its
-own axis carries no angular momentum, so the pitching moment `DiscFlightBehaviour.PitchingMoment`
-pushes every step swings that axis to wherever the moment points instead of precessing it - which is
-a disc tumbling through the air and rolling over as it lands. The turn the path's quaternion samples
-report between frames is not the disc's angular velocity either: a disc spinning 18 times a second
-moves further than half a turn between frames, so the reported turn is the aliased short way round,
-and 180 degrees in a 20 ms frame is 157 rad/s about an axis that changes frame to frame.
-`src/TechDiscInput.Il2Cpp/DiscAttitude.cs` is the rule: the spin comes from the throw - the game's
-own `launchRPM * 0.10472`, read off the body it just wrote - bled at the game's own rate, and the
-path contributes only the tilt of the disc's face normal, clamped. `tools\panel-test.cmd` checks the
-arithmetic, including that the spin handed back points within a few degrees of the disc's own axis.
+**A disc flying a path keeps the spin the throw gave it, and takes its lean from the direction the
+path's disc faces.** The path drives the disc's position and velocity, but a disc's rotation is not a
+position: it is the state the game inherits the frame it takes the disc back, and it is what holds the
+disc's axis up. A body written with no spin along its own axis carries no angular momentum, so the
+pitching moment `DiscFlightBehaviour.PitchingMoment` pushes every step swings that axis to wherever
+the moment points instead of precessing it - which is a disc tumbling through the air and rolling over
+as it lands. The turn the path's quaternion samples report between frames is neither the disc's
+angular velocity nor its orientation: a drive's samples sit 19 ms apart and its attitude turns over
+120 degrees between them, past half a turn, so the reported turn is the aliased short way round about
+an axis that moves with the spin phase - the pose comes out right and the disc's axis does not. And a
+lean written into the same angular velocity as a spin is not a lean: PhysX turns a body by the vector
+it is given, so 3 rad/s of lean beside a drive's 117 rad/s of spin turns the body about an axis tilted
+1.5 degrees off the disc's own and sweeps its axis around that cone nineteen times a second, which
+wobbles a disc that is flying its line perfectly. `src/TechDiscInput.Il2Cpp/DiscAttitude.cs` is the
+rule: the spin comes from the throw - the game's own `launchRPM * 0.10472`, read off the body it just
+wrote - bled at the game's own rate and written along the disc's own axis and nothing across it; the
+lean is the direction each of the path's attitudes carries as the disc's face, which holds none of the
+spin and turns only as the disc leans, asked as its change since the path's own release normal and put
+on the disc as its pose, rate-limited. Which way the simulator's disc faces is read off the path's
+turns rather than assumed, and the throw's log line says how it was read. `tools\panel-test.cmd`
+checks the arithmetic, including that a lean written beside a spin swings the disc's own axis while a
+spin alone does not, and that the spin handed back points within a few degrees of the disc's own axis.
 
 **The disc the path is computed for is the disc that flies.** A path is a flight for one disc, and
 the game plays it back onto the disc it is throwing, so the request asks for that disc's own

@@ -1022,9 +1022,10 @@ namespace TechDiscInput
                        "terrain; the game keeps the throw, the grounding, the lie and the scoring, and the disc is " +
                        "handed back at the first touch of the real ground or when the path runs out, still spinning " +
                        "about its own axis at the spin the throw released with - the disc's spin comes from the throw " +
-                       "and not from the path's quaternion samples, which alias against the spin they carry, and a body " +
-                       "with nothing along its own axis has no angular momentum for the game's pitching moment to lean " +
-                       "on, which is what tumbles a disc and what went wrong at the handback (DiscAttitude.cs) " +
+                       "and its lean from the direction the path's disc faces, because a turn read between two of the " +
+                       "path's attitude samples is the disc's spin come back aliased, and a lean written into the same " +
+                       "angular velocity as a spin makes the body turn about an axis off its own, which wobbles a disc " +
+                       "that is flying its line perfectly (DiscAttitude.cs) " +
                        "(TechDisc.SimulatedFlight)";
             }
 

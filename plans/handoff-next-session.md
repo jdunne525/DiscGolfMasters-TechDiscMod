@@ -2075,3 +2075,101 @@ is not the position the `UI pointer:` line prints for the same button — the `a
 Name the button, not its coordinates. And the EA build's `enter` that dismisses the modification
 dialog also presses whatever the menu has focused: this walk reached the course cards without any
 `F10` at all, so a missing `SideMenu_New/PlayButton` in a dump is not always a dialog.
+
+## Added 2026-12-07 (task `XelCNwwvogex`): a disc flying a path is leaned by the direction the path's disc faces, which is what stops the wobble
+
+The complaint was that on a Tech Disc simulated flight "the disc appears to wobble while it is
+flying", regardless of wind, that it looks like "alternating between the physics engines to figure
+out what orientation the disc should have", and that "the disc seems to travel the correct flight
+path, but the orientation of the disc is very wrong" - plausible-looking being enough rather than
+physically exact. The path was never the problem: both runs below flew it exactly, and the wobble
+was only the disc's axis being dragged off it.
+
+* **What the disc was being flown with.** The turn between two of a path's attitude samples, which
+  is not a lean. On a drive those samples sit 19 ms apart and the attitude turns over 120 deg between
+  them: past half a circle, so `FlightRotation.Delta` reports the spin the short way round about an
+  axis that moves with the spin phase. Reading that as the pose the disc should hold, or as a rate,
+  gives an axis that moves wildly while the disc's face barely moves at all.
+* **The second half, and the one that wobbles a disc flying a perfect line:** a transverse rate
+  written into the same angular velocity as a spin is not a transverse rate. PhysX turns a body by
+  the vector it is given, so 3 rad/s of lean beside a drive's 117 rad/s of spin turns the body about
+  an axis tilted 1.5 deg off the disc's own, and the 134 deg of one 20 ms step sweeps the disc's axis
+  around a cone of that half-angle - nineteen times a second, with the cone's direction recomputed
+  from whatever the last step just moved, so it swings 144 deg between frames. Replayed on
+  `analysis\flight-comparison\data\techdisc-flights-range\RNG-01.json` at a 20 ms frame with the
+  two engines agreeing on the release attitude, that put the flying disc's axis 14.5 deg off the
+  simulator's own face normal on average and 50 deg at its worst frame; with the couple of degrees
+  the two engines really do disagree by at a release, 66 deg on average and 159 at the worst.
+  `_sandbox\wobble-probe3.py` is that replay, on rotation matrices rather than quaternion products.
+* **What it is flown with now.** The direction an attitude carries as the disc's face
+  (`FlightPath.SampleNormalAt` over `FlightRotation.ApplyUnit`): a direction cannot be aliased,
+  holds none of the spin, and turns only as the disc leans - half a degree between samples at the
+  fastest of the sixty paths under `analysis\flight-comparison\data`, and 7 to 83 deg of turn across
+  a flight, which is what a hyzer line and a fade look like. The lean is the change from the path's
+  release normal to its normal now (`DiscAttitude.NormalTurn`, `RotateAbout`), put on the axis the
+  game left the disc on rather than flown as an absolute attitude - nobody has published how the
+  simulator's local disc axes line up with the game's, and an absolute attitude reads a disagreement
+  between the two engines as a disc snapping onto its side in the first frame. It is rate-limited to
+  `MaxAttitudeRateRadPerSec` (172 deg/s, against the 26 deg/s the fastest lean in any measured path
+  asks for) and put on the disc as its pose, which cannot tilt the axis the body spins about. The
+  body's angular velocity is the spin along that axis and nothing across it, so PhysX turns the body
+  about its own axis and the axis holds; the lean's rate is still worked out and still handed to the
+  game at the ground beside the spin, because the game takes over a leaning disc and its
+  `AngularDragForce` damps that part as it damps any transverse spin.
+* **Which way the simulator's disc faces is read off the path, not assumed.**
+  `FlightPath.AssessDiscAxis` carries each of the trail's first turns back through the inverse of the
+  attitude it was read from, into the disc's own frame, and averages them - averaging them as world
+  directions would not, because a disc's axis swings through the air as it leans. On all sixty
+  measured paths that axis is the simulator's local +z to within 0.03 deg, with the turns agreeing
+  to within 0.24 deg: the convention holds, and this reads it instead of trusting it. Three things
+  make it refuse and fall back to local +z, each said in `AxisNote` and quoted in the drive line in
+  the log: too few turns to average, samples that turn too little to be a spin (under 40 deg between
+  them - a putt at 300 rpm answers 34 deg, and a turn that small is about the lean rather than the
+  axis, which would lean the disc the wrong way for its whole flight), and turns that do not agree on
+  one axis.
+* **Removed:** `FlightRotation.ToUnity`, `FlightAxes.MapAxis`, `FlightAxes.UnityAngleDeg`. Nothing
+  crosses the frame's mirror as an axis and an angle any more - a face normal is a direction, and a
+  direction needs only `FlightAxes.Map`. `FlightRotation.Delta` stays, because it is what reads the
+  axis out of a trail, and it is now pinned by expectations built with an independent quaternion
+  product (`Qmul`, `QAxisAngle`, `TurnOf` in `src\TechDiscPanelCheck\PanelCheck.cs`): a direction
+  turned by the release attitude and then by the change since it must come out the direction the
+  later attitude itself carries, for every pair. That invariant is the one that would have caught a
+  wrong sign in the product's `k` term - flip it and the change is reported about an axis up to 175
+  deg off the axis the two attitudes really differ by while its size stays within 5 deg, which is a
+  disc's lean pointed at its roll. The committed arithmetic was right; it is right for the same
+  reason it is now checked.
+* **Checked:** 619 panel checks, 0 failed - 34 of them new: the frame map mirroring, a mapped
+  normal's turn landing on the mapped normal, a drive-shaped trail read as lean alone with none of
+  its spin on it, the three refusals, `Delta` against an independently built product and one
+  hand-worked 90 deg turn, `NormalTurn` from both ends, a spin about a normal leaving that normal
+  alone, opposite normals refusing, the mixed angular velocity swinging the disc's own axis while the
+  spin alone does not, the lean rate still being said and still inside the ceiling, and a measured
+  path's fastest lean inside that ceiling. The plugin builds with only the known CS0472 warning.
+* **Measured in the shipped build.** `_sandbox\run-wobble.sh SIM-flight WOB3` with
+  `_sandbox\stub-path.py` (the local stub, answering `POST /v2/flights` with a recorded path) serving
+  `RNG-01.json` - 197 samples over 3.66 s - on Canon Park 1: the drive line says `the disc faces its
+  turns agree on one axis within 0.2 deg, which sits 0 deg off the simulator's local +z` and `the
+  pose the game gave the disc and the attitude the path starts from disagree 5.8 deg, which is the one
+  attitude this leaves to the throw`; the handback line says `its face normal held 0 deg off the
+  direction the path asked on average and 0 at its worst frame ... its axis moved 0.81 deg at its
+  fastest frame and, while it was still flying, its body sat 0.27 deg off that axis on average and
+  0.81 at its widest`, and `handed back spinning at 1090 rpm about its own axis (0.97 of the release
+  spin)` after 317 steps with the game's aerodynamics skipped on every one of them. The game scored
+  it 91.6 m, unpenalized. The same rule on the stub's own synthetic trail, whose turns put its axis
+  12.3 deg off local +z and whose release disagrees 14.2 deg, gave 1.15 deg for both of those
+  numbers. The two figures the handback line carries are the wobble measured directly: an axis swept
+  around a cone moves far in one frame and leaves the body behind it, and a disc turned about its own
+  axis does neither. The body's own number is taken only while the disc is still flying - the step a
+  disc touches something is turned by the contact solver, and that turn is the handback, not the
+  flight (an earlier run read 47 deg from exactly that step).
+* **What this leaves:** the few degrees the two engines disagree about at the release are kept as the
+  game left them, so the disc flies the path's lean from the pose the game threw it in rather than
+  snapping onto the simulator's release attitude - which is why the drive line says the disagreement
+  out loud. A close-up of the disc in flight was not got from the harness: the game's camera leaves
+  the disc tens of pixels wide and off frame at Canon Park, so the numbers above are the evidence,
+  not a screenshot.
+* **Scratch, not in git:** `_sandbox\wobble-probe.py`, `wobble-probe2.py` and `wobble-probe3.py`
+  (the two attitude laws replayed on the recorded trails, and the cone in one frame's arithmetic),
+  `_sandbox\stub-path.py` (the stub serving a recorded flight path), `_sandbox\run-wobble.sh` (the
+  walk, the throw and a burst of shots across the flight), and the runs
+  under `_sandbox\wobble-run*.log`.

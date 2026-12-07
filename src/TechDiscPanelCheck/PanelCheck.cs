@@ -118,6 +118,7 @@ namespace TechDiscPanelCheck
             TheFlightFrameAndTheSpin();
             TheWindTerms();
             TheDiscSpinOnAPath();
+            TheDiscsFaceNormalOnAPath();
             TheEngineFollowsHowTheDiscWasThrown();
             TheFiveEngineOptions();
             TheKeyThatChangesTheEngine();
@@ -1569,31 +1570,38 @@ namespace TechDiscPanelCheck
             none.Map(10, 0, 0, out var nx, out var ny, out var nz);
             Check("an aim with no horizontal part still gives a frame", Near(nx, 0) && Near(ny, 0) && Near(nz, 10));
 
-            // The spin, which is the thing a mirrored frame would get wrong silently: a right
-            // hand backhand disc spins clockwise seen from above, which the API reports as a
-            // NEGATIVE turn about its +up, and which this build's own ThrowAngles rule
-            // (SpinDirection(false, false) = +1) and Unity's left-handed +Y together say is a
-            // POSITIVE turn about Unity's up. So the mapped turn has to come out positive.
+            // The map mirrors rather than turns - the simulation's frame is right-handed and Unity's
+            // left-handed - which is the fact every attitude reading has to agree with. It is why the
+            // lean is carried across as the two directions a change starts and ends at rather than as
+            // an axis and an angle: an angle negates on the way across a mirror and a direction does
+            // not, and a negation nobody needed is as wrong as one nobody applied.
+            north.Map(1, 0, 0, out var mx1, out var my1, out var mz1);
+            north.Map(0, 1, 0, out var mx2, out var my2, out var mz2);
+            north.Map(0, 0, 1, out var mx3, out var my3, out var mz3);
+            var mirrored = new D3(mx1, my1, mz1).Dot(new D3(mx2, my2, mz2).Cross(new D3(mx3, my3, mz3)));
+            Check("the frame map mirrors, so a turn's angle would need negating across it",
+                  Near(mirrored, -1, 1e-6));
+
+            // What the flight actually does instead, checked where it matters: a lean about the
+            // simulation's north is a lean about the aim, and the turn measured between the two
+            // mapped directions puts the mapped release normal exactly on the mapped normal of the
+            // next attitude - the law `SimulatedFlight.Step` flies, needing no sign of its own.
+            var lean = 12.0;
+            var nSim = TurnOf(new D3(0, 0, 1), new D3(1, 0, 0), lean);
+            north.Map(0, 0, 1, out var r0x, out var r0y, out var r0z);
+            north.Map(nSim.X, nSim.Y, nSim.Z, out var r1x, out var r1y, out var r1z);
+            var release = new D3(r0x, r0y, r0z);
+            var leaned = new D3(r1x, r1y, r1z);
+            var aim = new D3(mx1, my1, mz1);
+            Check("a lean about the throw's line turns about the aim",
+                  DiscAttitude.NormalTurn(release, leaned, out var leanAxis, out var leanDeg) &&
+                  Near(leanDeg, lean, 1e-9) &&
+                  Near(Math.Abs(leanAxis.Dot(aim)), 1, 1e-9));
+            Check("and turning the mapped release normal by that turn is the mapped normal itself",
+                  DiscAttitude.AngleDeg(DiscAttitude.RotateAbout(release, leanAxis, leanDeg),
+                                        leaned) < 1e-9);
+
             var spin = -30.0 * Math.PI / 180.0;
-            var q = new[] { Math.Cos(spin / 2), 0.0, 0.0, Math.Sin(spin / 2) };
-            var ok = FlightRotation.ToUnity(north, q[0], q[1], q[2], q[3], 1, 0, 0, 0,
-                                            out var sx, out var sy, out var sz, out var sdeg);
-            // The same turn said about the world's up, whichever way the axis came out.
-            var aboutUp = sy < 0 ? -sdeg : sdeg;
-            Check("a right-hand backhand spin is a turn about the world's up",
-                  ok && Near(sx, 0) && Near(sz, 0) && Near(Math.Abs(sy), 1, 1e-6));
-            Check("and the game's way round: positive about Unity's +Y, which is clockwise from above",
-                  ok && aboutUp > 0 && Near(aboutUp, 30, 1e-6));
-
-            // A lean about the throw's line keeps its own axis: the simulation's turn about its
-            // north is a turn about the aim in the game's world.
-            var lean = 12.0 * Math.PI / 180.0;
-            var lq = new[] { Math.Cos(lean / 2), Math.Sin(lean / 2), 0.0, 0.0 };
-            var ok2 = FlightRotation.ToUnity(north, lq[0], lq[1], lq[2], lq[3], 1, 0, 0, 0,
-                                             out var lx2, out var ly2, out var lz2, out var ldeg);
-            Check("a lean about the throw's line is a lean about the aim", ok2 && Near(lx2, 0) && Near(ly2, 0) && Near(lz2, 1));
-            Check("with the same size of lean, only the game's sign on it", Near(Math.Abs(ldeg), 12, 1e-6));
-
             Check("no change of attitude is no turn at all",
                   !FlightRotation.Delta(1, 0, 0, 0, 1, 0, 0, 0, out _, out _, out _, out _));
             Check("and a turn the same size the other way round is the same axis flipped",
@@ -2363,6 +2371,224 @@ namespace TechDiscPanelCheck
 
         private static bool HasNumber(Dictionary<string, object> o, string key, double want) =>
             MiniJson.TryDouble(o, key, out var v) && Near(v, want, 1e-6);
+
+        // ---- the direction a path's disc faces, which is what a lean is made of ---------------
+        //
+        // A disc flying a path is leaned by the path, and the lean has to be read from somewhere. It
+        // cannot be read from the turn between two of a path's attitude samples: on a drive those
+        // samples sit 19 ms apart and the disc turns 129 degrees between them, which is past half a
+        // circle, so the turn is the spin reported the short way round about an axis that moves with
+        // the spin phase. What it can be read from is the direction each attitude carries as the
+        // disc's face: a direction cannot be aliased, holds none of the spin, and turns only as the
+        // disc leans. These checks build a trail the way a drive's comes back - a spin about the
+        // disc's own axis with a lean riding on top of it - because that is the only way to tell the
+        // two halves apart with numbers rather than by watching a drive roll on the fairway.
+
+        /// <summary>An independent quaternion product, for building attitudes that the plugin's own
+        /// arithmetic then reads. A check that made its inputs with the code it is checking would
+        /// check nothing - which is how a wrong sign in `FlightRotation.Delta` would survive.</summary>
+        private static void Qmul(double aw, double ax, double ay, double az,
+                                 double bw, double bx, double by, double bz,
+                                 out double w, out double x, out double y, out double z)
+        {
+            w = aw * bw - ax * bx - ay * by - az * bz;
+            x = aw * bx + ax * bw + ay * bz - az * by;
+            y = aw * by - ax * bz + ay * bw + az * bx;
+            z = aw * bz + ax * by - ay * bx + az * bw;
+        }
+
+        /// <summary>A quaternion as an axis and an angle, written independently for the same
+        /// reason.</summary>
+        private static void QAxisAngle(double deg, double ax, double ay, double az,
+                                       out double w, out double x, out double y, out double z)
+        {
+            var l = Math.Sqrt(ax * ax + ay * ay + az * az);
+            if (l < 1e-12) { w = 1; x = 0; y = 0; z = 0; return; }
+            var half = deg * Math.PI / 180.0 / 2.0;
+            var s = Math.Sin(half) / l;
+            w = Math.Cos(half); x = ax * s; y = ay * s; z = az * s;
+        }
+
+        /// <summary>A vector turned about an axis, once more independently: the expectation every
+        /// normal below is measured against.</summary>
+        private static D3 TurnOf(D3 v, D3 axis, double deg)
+        {
+            var k = axis.Normalized();
+            var rad = deg * Math.PI / 180.0;
+            var c = Math.Cos(rad);
+            var s = Math.Sin(rad);
+            return v.Times(c).Plus(k.Cross(v).Times(s)).Plus(k.Times(k.Dot(v) * (1.0 - c)));
+        }
+
+        private static string Numbers(List<double> v) =>
+            "[" + string.Join(",", v.Select(d => d.ToString("0.000000", CultureInfo.InvariantCulture))) + "]";
+
+        /// <summary>A trail of attitudes: the disc spinning `spinDeg` between samples about its own
+        /// local +z and leaning `leanDeg` between samples about the simulation's north, which is the
+        /// shape of a drive's - a spin in the disc's frame with the throw's lean in the world's.</summary>
+        private static string TrailJson(int samples, double spinDeg, double leanDeg, double stepSec)
+        {
+            var w = new List<double>(); var x = new List<double>();
+            var y = new List<double>(); var z = new List<double>();
+            var t = new List<double>();
+            var p = new List<string>();
+            for (var i = 0; i < samples; i++)
+            {
+                QAxisAngle(spinDeg * i, 0, 0, 1, out var sw, out var sx, out var sy, out var sz);
+                QAxisAngle(leanDeg * i, 1, 0, 0, out var lw, out var lx, out var ly, out var lz);
+                Qmul(lw, lx, ly, lz, sw, sx, sy, sz, out var qw, out var qx, out var qy, out var qz);
+                t.Add(i * stepSec); w.Add(qw); x.Add(qx); y.Add(qy); z.Add(qz);
+                // Somewhere along a line, so the path is a flight rather than a disc hovering: the
+                // attitudes are what is under check here, and the reader wants positions with them.
+                p.Add("[" + (i * 3.0).ToString("0.000", CultureInfo.InvariantCulture) + ",0,0]");
+            }
+            return "{\"t\":" + Numbers(t) + ",\"p\":[" + string.Join(",", p) + "]," +
+                   "\"qw\":" + Numbers(w) + ",\"qx\":" + Numbers(x) +
+                   ",\"qy\":" + Numbers(y) + ",\"qz\":" + Numbers(z) + "}";
+        }
+
+        private static void TheDiscsFaceNormalOnAPath()
+        {
+            // A drive's spacing and a drive's spin, over ten samples: 129 degrees of spin between
+            // each pair, one degree of lean.
+            var json = TrailJson(10, 129.0, 1.0, 0.019);
+            var path = FlightPath.Parse(json, out var why);
+            Check("a drive's attitude trail reads as a path", path != null);
+            CheckLine("with no reason given", why ?? "", "");
+            Check("and its spin is the turn past half a circle that a frame cannot be given",
+                  FlightRotation.Delta(path.Qw[1], path.Qx[1], path.Qy[1], path.Qz[1],
+                                       path.Qw[0], path.Qx[0], path.Qy[0], path.Qz[0],
+                                       out _, out _, out _, out var oneDeg) &&
+                  Near(Math.Abs(oneDeg), 129, 0.5));
+
+            // The axis, read off the trail rather than assumed: the direction the turns agree on is
+            // the disc's own, and on a trail this shape it is the simulator's local up.
+            Check("the disc's face is read off the trail as its own axis",
+                  path != null && Near(path.AxisX, 0, 0.02) && Near(path.AxisY, 0, 0.02) &&
+                  Near(path.AxisZ, 1, 0.02));
+            Check("and the trail agrees on that axis to a degree",
+                  path.AxisSpreadDeg < 1.0 && path.AxisOffLocalUpDeg < 1.0 &&
+                  path.AxisNote.Contains("agree"));
+
+            // The face normal, sample by sample, against the lean and nothing else: the expectation
+            // is the release normal turned by the lean the trail has reached.
+            var worst = 0.0;
+            for (var i = 0; i < path.Count; i++)
+            {
+                path.SampleNormalAt(path.T[i], out var nx, out var ny, out var nz);
+                var want = TurnOf(new D3(0, 0, 1), new D3(1, 0, 0), 1.0 * i);
+                worst = Math.Max(worst, DiscAttitude.AngleDeg(new D3(nx, ny, nz), want));
+            }
+            Check("the face normal is the lean alone, with none of the spin in it",
+                  worst < 0.5);
+            Check("so it turns about a degree between samples where the attitude turns 129",
+                  path.SampleNormalAt(0.0, out var ax0, out var ay0, out var az0) &&
+                  path.SampleNormalAt(0.019, out var bx0, out var by0, out var bz0) &&
+                  DiscAttitude.AngleDeg(new D3(ax0, ay0, az0), new D3(bx0, by0, bz0)) < 2.0);
+            Check("and it is a direction rather than a pose, so it is unit length",
+                  Near(ax0 * ax0 + ay0 * ay0 + az0 * az0, 1, 1e-9));
+
+            // A trail with too little spin to read an axis off, which is a putt's or a slow throw's:
+            // the axis is the simulator's local up, said as a refusal rather than a guess.
+            var slow = FlightPath.Parse(TrailJson(8, 20.0, 1.0, 0.019), out _);
+            Check("a trail that turns 20 degrees between samples is not read for an axis",
+                  slow != null && Near(slow.AxisX, 0) && Near(slow.AxisY, 0) && Near(slow.AxisZ, 1) &&
+                  slow.AxisNote.Contains("too little"));
+
+            var none = FlightPath.Parse("{\"t\":[0,1],\"p\":[[0,0,0],[10,0,0]]}", out _);
+            Check("a path with no attitudes asks for no lean",
+                  none != null && !none.SampleNormalAt(0.5, out _, out _, out _));
+
+            // The change of attitude, held to what it has to be: a direction carried by the release
+            // attitude and then turned by the change since it comes out the direction the later
+            // attitude carries. This is the invariant that pins the four terms of Delta's product -
+            // flip one sign and the change is reported about an axis up to 175 degrees off the axis
+            // the two attitudes really differ by, while its size stays inside 5 degrees.
+            foreach (var p in new[] { new[] { 0.0, 20.0, 40.0 }, new[] { 45.0, 90.0, 120.0 },
+                                      new[] { 30.0, 150.0, 260.0 } })
+            {
+                QAxisAngle(p[0], 0, 0, 1, out var rw, out var rx, out var ry, out var rz);
+                QAxisAngle(p[1], 1, 0, 0, out var tw, out var tx, out var ty, out var tz);
+                Qmul(tw, tx, ty, tz, rw, rx, ry, rz, out var qw, out var qx, out var qy, out var qz);
+                var worstPair = 0.0;
+                foreach (var v in new[] { new D3(1, 0, 0), new D3(0, 1, 0), new D3(0.4, -0.2, 0.9) })
+                {
+                    FlightRotation.ApplyUnit(rw, rx, ry, rz, v.X, v.Y, v.Z, out var c1, out var c2, out var c3);
+                    FlightRotation.ApplyUnit(qw, qx, qy, qz, v.X, v.Y, v.Z, out var d1, out var d2, out var d3);
+                    double o1, o2, o3;
+                    if (FlightRotation.Delta(qw, qx, qy, qz, rw, rx, ry, rz,
+                                             out var ka, out var kb, out var kc, out var kdeg))
+                    {
+                        QAxisAngle(kdeg, ka, kb, kc, out var kw, out var kx, out var ky, out var kz);
+                        FlightRotation.ApplyUnit(kw, kx, ky, kz, c1, c2, c3, out o1, out o2, out o3);
+                    }
+                    else { o1 = c1; o2 = c2; o3 = c3; }
+                    worstPair = Math.Max(worstPair, DiscAttitude.AngleDeg(new D3(o1, o2, o3),
+                                                                          new D3(d1, d2, d3)));
+                }
+                Check($"the change of attitude carries a direction the way the attitude itself does " +
+                      $"(release {p[0]:0} deg, turn {p[1]:0} deg)", worstPair < 1e-9);
+            }
+
+            // The same invariant as one hand-worked pair, so a failure says the arithmetic rather
+            // than a loop: 90 degrees about the simulator's up, then 90 about its north, is a
+            // 120 degree turn about (1,1,1), and the change between the two is the 90 about north.
+            Check("the change between two tilted attitudes is the turn between them",
+                  FlightRotation.Delta(0.5, 0.5, 0.5, 0.5, Math.Cos(Math.PI / 4), 0,
+                                       Math.Sin(Math.PI / 4), 0,
+                                       out var hx, out var hy, out var hz, out var hdeg) &&
+                  Near(hx, 1, 1e-6) && Near(hy, 0, 1e-6) && Near(hz, 0, 1e-6) && Near(hdeg, 90, 1e-6));
+
+            // The lean as a turn of a direction: the shortest turn between two normals, which is
+            // what a disc's hyzer and nose are, and nothing of the spin in it.
+            var level = new D3(0, 0, 1);
+            var hyzered = TurnOf(level, new D3(0, 0, 1), -35.0);
+            var nosed = TurnOf(hyzered, new D3(1, 0, 0), 8.0);
+            Check("a turn between two face normals is the shortest one, about an axis across both",
+                  DiscAttitude.NormalTurn(level, nosed, out var la, out var ldeg) &&
+                  Near(ldeg, DiscAttitude.AngleDeg(level, nosed), 1e-9) &&
+                  Near(la.Dot(level), 0, 1e-9) && Near(la.Dot(nosed), 0, 1e-9));
+            Check("and turning one normal by it lands it exactly on the other",
+                  DiscAttitude.AngleDeg(DiscAttitude.RotateAbout(level, la, ldeg), nosed) < 1e-9);
+            Check("a disc spun about its own axis leans nowhere, so its normal asks for no turn",
+                  !DiscAttitude.NormalTurn(level, DiscAttitude.RotateAbout(level, level, 129.0),
+                                           out _, out _));
+            Check("and a normal turned by its own axis is that normal still",
+                  DiscAttitude.AngleDeg(DiscAttitude.RotateAbout(nosed, nosed, 129.0), nosed) < 1e-9);
+            Check("a normal opposite another has no shortest turn to guess",
+                  !DiscAttitude.NormalTurn(level, new D3(0, 0, -1), out _, out _));
+
+            // The wobble, in one frame's arithmetic. PhysX turns a body by the angular velocity it
+            // is given, so a lean written beside a spin is turned about an axis tilted lean-over-spin
+            // off the disc's own, and the 134 degrees of a 20 ms step take the disc's axis around that cone.
+            // The ceiling on the lean is 3 rad/s against a drive's 117 rad/s of spin.
+            var drive = DiscAttitude.ReleaseSpinRadPerSec(1118, false, false);
+            var mixed = DiscAttitude.AngularVelocity(DiscAttitude.SpinVector(level, drive),
+                                                     new D3(DiscAttitude.MaxAttitudeRateRadPerSec, 0, 0));
+            var swept = DiscAttitude.RotateAbout(level, mixed, mixed.Length * 0.02 * 180.0 / Math.PI);
+            Check("a lean written beside the spin swings the disc's own axis, which is the wobble",
+                  DiscAttitude.AngleDeg(swept, level) > 1.5 && DiscAttitude.AngleDeg(swept, level) < 5.0);
+            Check("so it is the axis the disc is held on that a step is turned about, not the sum",
+                  DiscAttitude.AngleDeg(
+                      DiscAttitude.RotateAbout(level, DiscAttitude.SpinVector(level, drive),
+                                               drive * 0.02 * 180.0 / Math.PI), level) < 1e-9);
+            Check("and a lean rate is still said, for what the game is handed at the ground",
+                  DiscAttitude.NormalTurn(level, nosed, out var handAxis, out var handDeg) &&
+                  DiscAttitude.AttitudeRate(handAxis, handDeg, 0.02, nosed, out var handRate) &&
+                  handRate.Length <= DiscAttitude.MaxAttitudeRateRadPerSec + 1e-9 &&
+                  Near(handRate.Dot(nosed), 0, 1e-9));
+
+            // What the measured paths ask for, so the ceiling above is known to be generous: the
+            // fastest turn between two samples of any of the sixty paths under
+            // analysis\flight-comparison\data, read as a lean, is half a degree over a 19 ms sample -
+            // 26 degrees a second, against the 172 degrees a second a frame is allowed to move the
+            // disc's axis. A path that asked for more than the ceiling would be a broken path, and
+            // the flight says so in its handback line.
+            Check("a measured path's fastest lean is inside the ceiling a frame is allowed",
+                  0.5 * Math.PI / 180.0 / 0.019 < DiscAttitude.MaxAttitudeRateRadPerSec);
+            Check("and the ceiling is seven times what any measured path asked for",
+                  3.0 / (0.5 / 0.019 * Math.PI / 180.0) > 6.0);
+        }
 
         // ---- the driving range: one huge flat field, no wind ---------------------------
         //

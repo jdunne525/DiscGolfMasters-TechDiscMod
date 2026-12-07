@@ -213,10 +213,15 @@ namespace TechDiscInput
 
     /// <summary>
     /// Where the simulation's frame lands in the game's world: the simulation flies along its
-    /// own north, so the mod points that north at the aim the player is holding. Three unit
-    /// vectors, and the two mappings that use them - a position/velocity, and a rotation
-    /// (which crosses the same map with its angle negated, because the simulation's frame is
-    /// right-handed and Unity's is left-handed).
+    /// own north, so the mod points that north at the aim the player is holding. One mapping, for
+    /// a position, a velocity or a direction - and the map is a reflection, because the simulation's
+    /// frame is right-handed and Unity's is left-handed.
+    ///
+    /// That reflection is why a disc's lean is carried across as the two directions its attitude
+    /// change starts and ends at rather than as an axis and an angle: an axis and an angle crossing
+    /// a mirror needs the angle negated, and a direction needs nothing. Turn between two mapped
+    /// directions is measured in the game's world, where the turn and its axis are already the
+    /// game's own - which src\TechDiscPanelCheck holds to, along with the reflection itself.
     /// </summary>
     internal readonly struct FlightAxes
     {
@@ -248,44 +253,39 @@ namespace TechDiscInput
             Cx = 0; Cy = 1; Cz = 0;
         }
 
-        /// <summary>A simulation position relative to the release point, in the game's world.</summary>
+        /// <summary>A simulation position relative to the release point, in the game's world. The
+        /// same map carries a velocity and a direction, which is what a disc's face normal is.</summary>
         internal void Map(double x, double y, double z, out double ox, out double oy, out double oz)
         {
             ox = x * Ax + y * Bx + z * Cx;
             oy = x * Ay + y * By + z * Cy;
             oz = x * Az + y * Bz + z * Cz;
         }
-
-        /// <summary>A simulation rotation axis, in the game's world. The angle is negated by
-        /// the caller, not here: the axis is a vector and maps straight across.</summary>
-        internal void MapAxis(double x, double y, double z, out double ox, out double oy, out double oz) =>
-            Map(x, y, z, out ox, out oy, out oz);
-
-        /// <summary>The angle a Unity rotation takes for a simulation rotation of `deg`:
-        /// negated, because a right-handed frame's positive turn about an axis is that axis's
-        /// negative turn in Unity's left-handed world. Measured against the game's own spin
-        /// rule in the file's header comment.</summary>
-        internal static double UnityAngleDeg(double simDeg) => -simDeg;
     }
 
     /// <summary>
-    /// A change of attitude, which is all the mod asks the simulation for: the disc keeps the
-    /// pose the game gave it at the release and takes the simulation's turns from there. The
-    /// change is read out of two quaternions as an axis and an angle in the simulation's own
-    /// frame, and then crossed into Unity's - the axis through the same map a position uses,
-    /// the angle negated, which is what a right-handed frame to a left-handed one does.
+    /// The changes of attitude a played-back path carries. `Delta` reads the turn between two of the
+    /// path's quaternion samples, as an axis and an angle in the simulation's own frame; the disc's
+    /// face direction is what the flight flies (`FlightPath.SampleNormalAt`), and `Delta` is what
+    /// reads the disc's own axis out of a whole trail of them (`FlightPath.AssessDiscAxis`).
     ///
-    /// It is stated as an axis and an angle rather than as a quaternion product for the same
-    /// reason the frame map is written out rather than folded into a matrix: the two frames
-    /// differ by a reflection, and a reflection is easy to get wrong silently in a product and
-    /// hard to get wrong silently in an axis and an angle that a check can name.
+    /// It is stated as an axis and an angle rather than as a quaternion product for the same reason
+    /// the frame map is written out rather than folded into a matrix: the two frames differ by a
+    /// reflection, and a reflection is easy to get wrong silently in a product and hard to get wrong
+    /// silently in an axis and an angle that a check can name.
     /// </summary>
     internal static class FlightRotation
     {
         /// <summary>
-        /// The rotation that carries the attitude `w0,x0,y0,z0` to `w,x,y,z`: q * conj(q0),
-        /// which is a turn in the world frame and so belongs on the left of the disc's pose.
-        /// False when the attitude did not change, or when either quaternion is unusable.
+        /// The rotation that carries the attitude `w0,x0,y0,z0` to `w,x,y,z`: q * conj(q0), a turn
+        /// in the simulation's world frame rather than in the disc's own. False when the attitude did
+        /// not change, or when either quaternion is unusable.
+        ///
+        /// This is not what a disc is flown with. Between two of a drive's samples it is the disc's
+        /// spin, past half a turn and reported the short way round about an axis that moves with the
+        /// spin phase; the half that is flown is the direction those attitudes carry, below. What
+        /// this is for is reading the disc's axis out of a whole trail, where the axes the turns
+        /// report are the spin axis as each sample holds it.
         /// </summary>
         internal static bool Delta(double w, double x, double y, double z,
                                    double w0, double x0, double y0, double z0,
@@ -293,7 +293,16 @@ namespace TechDiscInput
         {
             axisX = 0; axisY = 0; axisZ = 0; deg = 0;
 
-            // q * conj(q0)
+            // q * conj(q0), Hamilton's four terms with the second quaternion conjugated and each
+            // sign written out, because the signs are where this goes wrong: the product's parts are
+            // w1*w2 - x1*x2 - y1*y2 - z1*z2, w1*x2 + x1*w2 + y1*z2 - z1*y2,
+            // w1*y2 - x1*z2 + y1*w2 + z1*x2 and w1*z2 + x1*y2 - y1*x2 + z1*w2 with
+            // (w2,x2,y2,z2) = (w0,-x0,-y0,-z0). What settles whether they are right is an invariant
+            // src\TechDiscPanelCheck holds this to: a direction turned by q0 and then by this change
+            // comes out the same as the direction q itself carries, for every pair of attitudes.
+            // Flip one of these signs and the change is reported about an axis up to 175 degrees off
+            // the axis the two attitudes really differ by, while its size stays within 5 degrees -
+            // which is a disc's lean reported as its roll.
             var dw = w * w0 + x * x0 + y * y0 + z * z0;
             var dx = -w * x0 + x * w0 - y * z0 + z * y0;
             var dy = -w * y0 + y * w0 - z * x0 + x * z0;
@@ -316,21 +325,31 @@ namespace TechDiscInput
             return true;
         }
 
-        /// <summary>That same turn as Unity wants it: the axis along the simulation's north,
-        /// west and up mapped onto the throw's frame, the angle negated. False when there is
-        /// no turn to apply.</summary>
-        internal static bool ToUnity(in FlightAxes axes, double w, double x, double y, double z,
-                                     double w0, double x0, double y0, double z0,
-                                     out double unityX, out double unityY, out double unityZ, out double unityDeg)
+        /// <summary>
+        /// A direction carried by an attitude: the vector `vx,vy,vz` turned by the unit quaternion
+        /// `w,x,y,z`, in the same frame the quaternion turns in.
+        ///
+        /// This is how a disc's face normal is read out of a path, and it is read this way rather
+        /// than as a turn between two samples because a direction cannot be aliased. The turn
+        /// between two of a path's attitude samples is the disc's spin, and a disc spinning 18 times
+        /// a second between samples tens of milliseconds apart has turned past half a circle, so
+        /// `Delta` reports it the short way round - the pose comes out right and the axis does not,
+        /// because the short way is about a different axis than the long one. The face normal of the
+        /// attitude is whatever the attitude is, one sample at a time, and it turns only as fast as
+        /// the disc's lean does: half a degree between samples at the fastest on every path
+        /// measured, against the over 120 degrees the attitude itself turns.
+        ///
+        /// Written as the matrix of a quaternion rather than as `q * v * conj(q)` because the
+        /// product is where a sign goes wrong silently, and because the six terms that make the
+        /// matrix are the same six `Delta` is made of.
+        /// </summary>
+        internal static void ApplyUnit(double w, double x, double y, double z,
+                                      double vx, double vy, double vz,
+                                      out double ox, out double oy, out double oz)
         {
-            if (!Delta(w, x, y, z, w0, x0, y0, z0, out var ax, out var ay, out var az, out var deg))
-            {
-                unityX = 0; unityY = 0; unityZ = 0; unityDeg = 0;
-                return false;
-            }
-            axes.MapAxis(ax, ay, az, out unityX, out unityY, out unityZ);
-            unityDeg = FlightAxes.UnityAngleDeg(deg);
-            return true;
+            ox = (1 - 2 * (y * y + z * z)) * vx + 2 * (x * y - z * w) * vy + 2 * (x * z + y * w) * vz;
+            oy = 2 * (x * y + z * w) * vx + (1 - 2 * (x * x + z * z)) * vy + 2 * (y * z - x * w) * vz;
+            oz = 2 * (x * z - y * w) * vx + 2 * (y * z + x * w) * vy + (1 - 2 * (x * x + y * y)) * vz;
         }
     }
 
@@ -352,6 +371,28 @@ namespace TechDiscInput
         internal double EndSec;
         /// The lowest z in the path, metres below the release (negative) or 0.
         internal double LowestZ;
+
+        /// <summary>The disc's face normal in the simulator's own local frame, a unit vector: the
+        /// direction its attitude quaternions carry as the thrower's up. `SampleNormalAt` turns this
+        /// by a sample's quaternion and gets the direction the disc is facing in the world.
+        ///
+        /// It is read off the path rather than assumed to be the simulator's local +z, because the
+        /// sentence that says which way a simulator's disc faces is nobody's published contract and
+        /// a disc flown on the wrong normal leans the wrong way for its whole flight. What it is
+        /// read from is the path's own turns: between two samples the disc's quaternion moves almost
+        /// entirely by the disc's spin, and a spin is a turn about the disc's own axis, so the axis
+        /// the first turns agree on is the axis the disc faces. Measured over the sixty paths
+        /// under `analysis\flight-comparison\data`, that axis is the simulator's local +z to within
+        /// 0.03 degrees on every one of them - the convention holds, and this reads it instead of
+        /// trusting it.</summary>
+        internal double AxisX, AxisY, AxisZ;
+        /// <summary>How far the turns read from agree with each other, in degrees. Large means they
+        /// are not all about one axis, which is a path with too little spin to read an axis off.</summary>
+        internal double AxisSpreadDeg;
+        /// <summary>How far the axis read from sits off the simulator's local +z, in degrees.
+        /// `AxisNote` says which axis is flown and what the trail answered.</summary>
+        internal double AxisOffLocalUpDeg;
+        internal string AxisNote = "";
 
         /// <summary>
         /// Read one flight response. Shapes are accepted rather than assumed, because the
@@ -445,7 +486,158 @@ namespace TechDiscInput
                 }
                 if (anyBad) { path.Qw = null; path.Qx = null; path.Qy = null; path.Qz = null; }
             }
+            path.AssessDiscAxis();
             return path;
+        }
+
+        /// <summary>
+        /// Read the disc's face normal out of the attitude trail: the axis its turns agree on, read
+        /// in the disc's own frame rather than in the air it flies through. Called from `Parse`, so
+        /// every path that carries quaternions has an axis and says how it was read.
+        ///
+        /// Each turn between two samples is the disc's spin followed by the lean it picked up in
+        /// that step, so the turn's axis is the spin axis as that sample's attitude holds it - and
+        /// carrying it back by the inverse of the sample's own attitude puts every one of them in the
+        /// disc's frame, where they land on the same direction. Averaging the axes as world
+        /// directions would not: the disc's axis swings through the air as it leans, and the average
+        /// of those is a direction no sample ever faced. This is what a disc's face is in the
+        /// simulator's local frame, which is the direction `SampleNormalAt` carries forward.
+        ///
+        /// Three things make this refuse and fall back to the simulator's local +z, which is what
+        /// the sixty measured paths answer anyway: too few turns to average, turns whose size says
+        /// none of it is a spin, and turns that do not agree on one axis. A path with little spin is
+        /// the second case - with a putt's 300 rpm a sample moves 35 degrees rather than a drive's
+        /// 129, and what a turn that small is about is the disc's lean rather than its axis.
+        /// </summary>
+        private void AssessDiscAxis()
+        {
+            AxisX = 0; AxisY = 0; AxisZ = 1;
+            AxisSpreadDeg = 0; AxisOffLocalUpDeg = 0;
+            if (Qw == null)
+            {
+                AxisNote = "no quaternions, so the disc keeps the attitude the game gave it";
+                return;
+            }
+
+            const int pairs = 12;
+            var sumX = 0.0; var sumY = 0.0; var sumZ = 0.0;
+            var sumDeg = 0.0;
+            var read = 0;
+            for (var i = 0; i + 1 < Count && read < pairs; i++)
+            {
+                if (!FlightRotation.Delta(Qw[i + 1], Qx[i + 1], Qy[i + 1], Qz[i + 1],
+                                          Qw[i], Qx[i], Qy[i], Qz[i],
+                                          out var ax, out var ay, out var az, out var deg))
+                    continue;               // two samples at one pose: nothing to read from that
+                var len = Math.Sqrt(ax * ax + ay * ay + az * az);
+                if (len < 1e-9 || !double.IsFinite(len)) continue;
+                ax /= len; ay /= len; az /= len;
+                // The axis as the air sees it, put into the disc's own frame by the inverse of the
+                // attitude it was read from. Every sample then reports the same direction, however
+                // far the disc has leaned since.
+                FlightRotation.ApplyUnit(Qw[i], -Qx[i], -Qy[i], -Qz[i], ax, ay, az,
+                                         out ax, out ay, out az);
+                // An aliased turn is reported the short way round, which flips the axis with the
+                // angle, so each axis is put on the same side as the ones already gathered.
+                if (read > 0 && ax * sumX + ay * sumY + az * sumZ < 0)
+                { ax = -ax; ay = -ay; az = -az; }
+                sumX += ax; sumY += ay; sumZ += az;
+                sumDeg += Math.Abs(deg);
+                read++;
+            }
+            if (read < 3)
+            {
+                AxisNote = $"{read} of the trail's turns carry an axis, which is too few to read one " +
+                           "off, so the disc's face is taken as the simulator's local +z";
+                return;
+            }
+            var meanDeg = sumDeg / read;
+            if (meanDeg < 40.0)
+            {
+                // Too little turn between samples for any of it to be the disc's spin. A drive's
+                // samples answer some 120 degrees; a putt at 300 rpm answers 34, and what a turn that
+                // small is about is the disc's lean rather than its axis, which would be read as the
+                // face normal and lean the disc the wrong way for its whole flight.
+                AxisNote = $"the trail's samples turn {meanDeg:0.#} deg on average, which is too little " +
+                           "to be a spin, so the disc's face is taken as the simulator's local +z";
+                return;
+            }
+
+            var n = Math.Sqrt(sumX * sumX + sumY * sumY + sumZ * sumZ);
+            if (n < 1e-9 || !double.IsFinite(n))
+            {
+                AxisNote = "the trail's turns cancel rather than point, so the disc's face is taken " +
+                           "as the simulator's local +z";
+                return;
+            }
+            var mx = sumX / n; var my = sumY / n; var mz = sumZ / n;
+            var spread = 0.0;
+            foreach (var (vx, vy, vz) in TurnsOfAxis())
+            {
+                var c = Math.Clamp(vx * mx + vy * my + vz * mz, -1.0, 1.0);
+                var d = Math.Acos(c) * 180.0 / Math.PI;
+                if (d > 90.0) d = 180.0 - d;      // the axis is a line, not an arrow
+                if (d > spread) spread = d;
+            }
+            AxisSpreadDeg = spread;
+            if (spread > 25.0)
+            {
+                AxisNote = $"the trail's first {read} turns spread {spread:0.#} deg rather than " +
+                           "agreeing on one axis, so the disc's face is taken as the simulator's " +
+                           "local +z";
+                return;
+            }
+
+            // The disc's top face, not its underside: a spin the other way reports its axis the
+            // other way, and which end of that line the disc faces is settled by the simulator's
+            // local frame, where the disc's face is +z.
+            if (mz < 0) { mx = -mx; my = -my; mz = -mz; }
+            AxisX = mx; AxisY = my; AxisZ = mz;
+            AxisOffLocalUpDeg = Math.Acos(Math.Clamp(AxisZ, -1.0, 1.0)) * 180.0 / Math.PI;
+            AxisNote = AxisOffLocalUpDeg <= 15.0
+                ? $"its turns agree on one axis within {spread:0.#} deg, which sits " +
+                  $"{AxisOffLocalUpDeg:0.#} deg off the simulator's local +z"
+                : $"its turns agree on one axis within {spread:0.#} deg but that axis sits " +
+                  $"{AxisOffLocalUpDeg:0.#} deg off the simulator's local +z, so it is flown as read";
+        }
+
+        /// <summary>The turn axes `AssessDiscAxis` gathered, each in the disc's own frame, re-read
+        /// for the spread.</summary>
+        private System.Collections.Generic.IEnumerable<(double, double, double)> TurnsOfAxis()
+        {
+            for (var i = 0; i + 1 < Count && i < 12; i++)
+                if (FlightRotation.Delta(Qw[i + 1], Qx[i + 1], Qy[i + 1], Qz[i + 1],
+                                         Qw[i], Qx[i], Qy[i], Qz[i],
+                                         out var ax, out var ay, out var az, out _))
+                {
+                    var l = Math.Sqrt(ax * ax + ay * ay + az * az);
+                    if (l < 1e-9 || !double.IsFinite(l)) continue;
+                    FlightRotation.ApplyUnit(Qw[i], -Qx[i], -Qy[i], -Qz[i],
+                                             ax / l, ay / l, az / l, out ax, out ay, out az);
+                    yield return (ax, ay, az);
+                }
+        }
+
+        /// <summary>
+        /// The direction the disc faces at one playback second, in the simulator's own frame: its
+        /// face normal carried by the path's interpolated attitude. False when the path carries no
+        /// quaternions, which is the case where the disc keeps the attitude the game gave it.
+        ///
+        /// A direction rather than a rotation, and that is the point: this is the half of the
+        /// simulator's attitude that a disc's lean is made of, and it carries none of the disc's
+        /// spin, so it turns slowly enough to be flown. See `FlightRotation.ApplyUnit`.
+        /// </summary>
+        internal bool SampleNormalAt(double sec, out double x, out double y, out double z)
+        {
+            x = 0; y = 0; z = 0;
+            if (Qw == null) return false;
+            SampleAt(sec, out _, out _, out _, out _, out _, out _,
+                     out var qw, out var qx, out var qy, out var qz);
+            FlightRotation.ApplyUnit(qw, qx, qy, qz, AxisX, AxisY, AxisZ, out x, out y, out z);
+            var n = Math.Sqrt(x * x + y * y + z * z);
+            if (n < 1e-9 || !double.IsFinite(n)) { x = 0; y = 0; z = 1; return false; }
+            x /= n; y /= n; z /= n;
+            return true;
         }
 
         /// <summary>
