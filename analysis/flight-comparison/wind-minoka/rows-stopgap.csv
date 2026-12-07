@@ -1,0 +1,23 @@
+# The 0.5 stopgap's own rows - what the play default actually does, thrown rather than inferred.
+#
+# The same tee, the same release line, five winds, two sim throws each, with the config of
+# cfg/W-stopgap.cfg: TechDisc.WindStrength = 0.5, TechDisc.WindDragShape = Shipped, both fractions
+# at 1. Section 2 of plans\wind-refit-on-a-path.md quotes figures for this default that were
+# halved by arithmetic from the strength-1 rows of ../data/wind-minoka.csv, and the feedback in
+# `DragDeltaAccel` - a disc slowed less stays faster and keeps a bigger airspeed difference - is
+# exactly why an inference there cannot be trusted. These rows replace it with measurements.
+#
+# No `game` rows: the game side of these five winds is already in ../data/wind-minoka.csv, thrown
+# at this tee on this release line, and the game's own step is unchanged by this plan.
+
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind
+1,As-calm-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+2,As-calm-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+3,As-h5-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-5/0/0
+4,As-h5-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-5/0/0
+5,As-h10-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-10/0/0
+6,As-h10-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-10/0/0
+7,As-t5-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,5/0/0
+8,As-t5-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,5/0/0
+9,As-x5-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/5/0
+10,As-x5-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/5/0

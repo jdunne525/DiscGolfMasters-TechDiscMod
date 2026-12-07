@@ -117,6 +117,7 @@ namespace TechDiscPanelCheck
             TheFlightPathReadsBack();
             TheFlightFrameAndTheSpin();
             TheWindTerms();
+            TheWindShapeAndTheFittedCurve();
             TheDiscSpinOnAPath();
             TheDiscsFaceNormalOnAPath();
             TheEngineFollowsHowTheDiscWasThrown();
@@ -2228,6 +2229,247 @@ namespace TechDiscPanelCheck
 
         private static bool Back(D3 a, D3 b) =>
             Near(a.X, b.X, 1e-6) && Near(a.Y, b.Y, 1e-6) && Near(a.Z, b.Z, 1e-6);
+
+        // The drag shape and the fitted curve behind it, checked without a game. The refit of
+        // plans\wind-refit-on-a-path.md fits the game's *deltas* - what a wind costs a throw in carry
+        // and drift - rather than the game's accelerations, and the only thing that makes a fitted
+        // curve defensible is that its anchors, its interpolation, its clamp and the separation of its
+        // two branches are all measurable here. A curve nobody can check is a number nobody can defend.
+        //
+        // The numbers each check quotes are the rows of
+        // analysis\flight-comparison\wind-minoka\README.md: at strength 1 a 5 m/s headwind took 40.8 m
+        // of carry off a path-driven disc where the game's throw lost 14.1 m, the same wind with the
+        // drag half at 0.35 took 14.4 m, and at 10 m/s the whole term took 64.4 m, 0.35 took 35.6 m
+        // and the game lost 40.5 m. A tailwind gained 27.7 m where the game's disc gained 1.7 m.
+        private static void TheWindShapeAndTheFittedCurve()
+        {
+            var flying = new D3(0, 0, 26);
+            var flatDisc = new D3(0, 1, 0);
+            double area = WindDrift.DiscArea(0.21);
+
+            // The shape switch itself.
+            Check("the shape a config names nothing is the shipped acceleration, not the curve",
+                  WindResponse.DefaultShape == WindDragShape.Shipped &&
+                  !WindResponse.TryParse("", out var none) && none == WindDragShape.Shipped);
+            Check("because the refit's gate is not met, the play default stays the reference term",
+                  !WindResponse.GateMet && WindResponse.DefaultShape == WindDragShape.Shipped &&
+                  Near(WindDrift.DefaultStrength, 0.5, 1e-12));
+            Check("shipped and fitted are the two shapes, and each word reads back as itself",
+                  WindResponse.TryParse("Shipped", out var s1) && s1 == WindDragShape.Shipped &&
+                  WindResponse.TryParse("Fitted", out var f1) && f1 == WindDragShape.Fitted &&
+                  WindResponse.Key(WindDragShape.Shipped) == "Shipped" &&
+                  WindResponse.Key(WindDragShape.Fitted) == "Fitted" &&
+                  WindResponse.TryParse(WindResponse.Key(WindDragShape.Fitted), out var f2) &&
+                  f2 == WindDragShape.Fitted);
+            Check("a shape word is read on its letters, and a shape that is not a word is refused",
+                  WindResponse.TryParse(" fitted ", out var loose) && loose == WindDragShape.Fitted &&
+                  WindResponse.TryParse("FITTED", out var upper) && upper == WindDragShape.Fitted &&
+                  WindResponse.TryParse(" Shipped ", out var looseShipped) && looseShipped == WindDragShape.Shipped &&
+                  !WindResponse.TryParse("0.35", out _) && !WindResponse.TryParse("measured", out _) &&
+                  !WindResponse.TryParse("fitted_curve", out _));
+            Check("and a refused shape leaves the default rather than guessing at one",
+                  !WindResponse.TryParse("damped", out var refused) && refused == WindResponse.DefaultShape);
+            Check("the key the game binds is named in the file the curve lives in",
+                  WindResponse.ConfigKey == "WindDragShape" &&
+                  WindResponse.Key(WindResponse.DefaultShape) == "Shipped");
+
+            // The anchors: the shape of the curve, before its values.
+            Check("the two branches are anchored at the same wind speeds, and at calm",
+                  WindResponse.AlongAnchorMps.Length == WindResponse.HeadAnchorFraction.Length &&
+                  WindResponse.AlongAnchorMps.Length == WindResponse.TailAnchorFraction.Length &&
+                  Near(WindResponse.AlongAnchorMps[0], 0.0, 1e-12) &&
+                  WindResponse.AlongAnchorMps.Length >= 3);
+            bool rising = true, inRange = true, monotone = true;
+            for (int i = 1; i < WindResponse.AlongAnchorMps.Length; i++)
+            {
+                if (WindResponse.AlongAnchorMps[i] <= WindResponse.AlongAnchorMps[i - 1]) rising = false;
+                if (WindResponse.HeadAnchorFraction[i] < WindResponse.HeadAnchorFraction[i - 1]) monotone = false;
+                if (WindResponse.TailAnchorFraction[i] < WindResponse.TailAnchorFraction[i - 1]) monotone = false;
+            }
+            for (int i = 0; i < WindResponse.HeadAnchorFraction.Length; i++)
+                if (WindResponse.HeadAnchorFraction[i] < 0.0 || WindResponse.HeadAnchorFraction[i] > 1.0 ||
+                    WindResponse.TailAnchorFraction[i] < 0.0 || WindResponse.TailAnchorFraction[i] > 1.0)
+                    inRange = false;
+            Check("the anchors ascend in wind speed, and every fraction is a fraction",
+                  rising && inRange);
+            Check("each branch only ever asks for more of the delta as the wind grows",
+                  monotone);
+            Check("the one measured anchor is stated as the number and the wind it was measured at",
+                  Near(WindResponse.MeasuredHeadAnchorFraction, 0.35, 1e-12) &&
+                  Near(WindResponse.MeasuredHeadAnchorMps, 5.0, 1e-12) &&
+                  Near(WindResponse.HeadAnchorFraction[2], WindResponse.MeasuredHeadAnchorFraction, 1e-12));
+
+            // Calm, the interpolation, and the clamp.
+            Check("calm answers 0 on both branches, because no airspeed difference means no response",
+                  Near(WindResponse.DragDirectionFraction(0.0), 0.0, 1e-12) &&
+                  Near(WindResponse.DragDirectionFraction(-0.0), 0.0, 1e-12) &&
+                  Near(WindResponse.DragDirectionFraction(-1e-12), 0.0, 0.02) &&
+                  Near(WindResponse.DragDirectionFraction(1e-12), 0.0, 0.02));
+            Check("at an anchor speed the curve answers that anchor",
+                  Near(WindResponse.DragDirectionFraction(-5.0), 0.35, 1e-9) &&
+                  Near(WindResponse.DragDirectionFraction(-10.0), 0.46, 1e-9) &&
+                  Near(WindResponse.DragDirectionFraction(5.0), 0.06, 1e-9) &&
+                  Near(WindResponse.DragDirectionFraction(10.0), 0.10, 1e-9));
+            Check("between two anchors it interpolates, and the midpoint is the mean of the two",
+                  Near(WindResponse.DragDirectionFraction(-3.75),
+                      (WindResponse.HeadAnchorFraction[1] + WindResponse.HeadAnchorFraction[2]) / 2.0, 1e-9) &&
+                  Near(WindResponse.DragDirectionFraction(8.75),
+                      (WindResponse.TailAnchorFraction[3] + WindResponse.TailAnchorFraction[4]) / 2.0, 1e-9));
+            Check("beyond the last anchor it holds there rather than inventing a number",
+                  Near(WindResponse.DragDirectionFraction(-10.0), WindResponse.HeadAnchorFraction[4], 1e-9) &&
+                  Near(WindResponse.DragDirectionFraction(-14.0), WindResponse.HeadAnchorFraction[4], 1e-9) &&
+                  Near(WindResponse.DragDirectionFraction(40.0), WindResponse.TailAnchorFraction[4], 1e-9) &&
+                  WindResponse.DragDirectionFraction(-100.0) <= 1.0 &&
+                  WindResponse.DragDirectionFraction(100.0) <= 1.0);
+            Check("a wind nobody measured is still a fraction, never a negative and never more than 1",
+                  WindResponse.DragDirectionFraction(double.NaN) == 0.0 &&
+                  WindResponse.DragDirectionFraction(-0.4) > 0.0 &&
+                  WindResponse.DragDirectionFraction(0.4) > 0.0);
+
+            // The two branches, which are two because the half of the game's response that is missing
+            // is different on each side of the along-line air: a headwind's is the lift and climb the
+            // same airspeed buys, a tailwind's is the lift loss and the early drop.
+            Check("a headwind and a tailwind of the same speed are answered differently, by design",
+                  WindResponse.DragDirectionFraction(-5.0) > WindResponse.DragDirectionFraction(5.0) &&
+                  WindResponse.DragDirectionFraction(-2.5) > WindResponse.DragDirectionFraction(2.5) &&
+                  WindResponse.DragDirectionFraction(-10.0) > WindResponse.DragDirectionFraction(10.0));
+            bool neverCrossed = true;
+            for (double x = 0.25; x <= 14.0; x += 0.25)
+            {
+                double head = WindResponse.DragDirectionFraction(-x);
+                double tail = WindResponse.DragDirectionFraction(x);
+                if (head <= tail || head > 1.0 || tail > 1.0 || head < 0.0 || tail < 0.0) neverCrossed = false;
+            }
+            Check("and over a sweep of winds the branches never cross into each other", neverCrossed);
+            Check("the head branch is read on the air braking the disc, the tail on the air driving it",
+                  Near(WindResponse.DragDirectionFraction(-WindResponse.MeasuredHeadAnchorMps),
+                      WindResponse.MeasuredHeadAnchorFraction, 1e-9) &&
+                  WindResponse.DragDirectionFraction(WindResponse.MeasuredHeadAnchorMps) <
+                  WindResponse.MeasuredHeadAnchorFraction);
+            Check("the head fraction grows with the wind, which is the residual a constant left",
+                  WindResponse.DragDirectionFraction(-10.0) > WindResponse.DragDirectionFraction(-5.0) &&
+                  WindResponse.DragDirectionFraction(-10.0) < 1.0);
+
+            // The curve on the shipped term: Shipped is what the five-argument call meant before the
+            // curve existed, and Fitted multiplies exactly that by the branch's fraction.
+            Check("the shipped shape is the flat 1, identical to the call that predates the curve",
+                  WindDrift.DragDeltaAccel(new D3(0, 0, -5), flying, 0.053, area, 0.175, out var shipped) &&
+                  WindDrift.DragDeltaAccel(new D3(0, 0, -5), flying, 0.053, area, 0.175,
+                      WindDragShape.Shipped, out var shippedAgain) &&
+                  Near(shipped.Length, shippedAgain.Length, 1e-12));
+            Check("the fitted shape leaves the measured 0.35 of the delta at a 5 m/s headwind",
+                  WindDrift.DragDeltaAccel(new D3(0, 0, -5), flying, 0.053, area, 0.175,
+                      WindDragShape.Fitted, out var fittedHead) &&
+                  Near(fittedHead.Length, shipped.Length * 0.35, 1e-6) &&
+                  fittedHead.Dot(flying) < 0);
+            Check("and 0.06 of it at a 5 m/s tailwind, where the game gained 1.7 m and the term gained 27.7 m",
+                  WindDrift.DragDeltaAccel(new D3(0, 0, 5), flying, 0.053, area, 0.175, out var tailWhole) &&
+                  WindDrift.DragDeltaAccel(new D3(0, 0, 5), flying, 0.053, area, 0.175,
+                      WindDragShape.Fitted, out var fittedTail) &&
+                  Near(fittedTail.Length, tailWhole.Length * 0.06, 1e-6) &&
+                  fittedTail.Dot(flying) > 0);
+            Check("so the fitted shape damps a tailwind far harder than a headwind of the same speed",
+                  WindDrift.DragDeltaAccel(new D3(0, 0, 5), flying, 0.053, area, 0.175, out var tailWholeAgain) &&
+                  WindDrift.DragDeltaAccel(new D3(0, 0, -5), flying, 0.053, area, 0.175, out var headWhole) &&
+                  WindDrift.DragDeltaAccel(new D3(0, 0, 5), flying, 0.053, area, 0.175,
+                      WindDragShape.Fitted, out var tailFitted) &&
+                  WindDrift.DragDeltaAccel(new D3(0, 0, -5), flying, 0.053, area, 0.175,
+                      WindDragShape.Fitted, out var headFitted) &&
+                  tailFitted.Length / tailWholeAgain.Length < headFitted.Length / headWhole.Length &&
+                  headFitted.Length / headWhole.Length > 0.3 && headFitted.Length / headWhole.Length < 0.5 &&
+                  tailFitted.Length / tailWholeAgain.Length < 0.1);
+            Check("a wind straight across the line of flight changes no drag in either shape",
+                  !WindDrift.DragDeltaAccel(new D3(5, 0, 0), flying, 0.053, area, 0.175,
+                      WindDragShape.Shipped, out _) &&
+                  !WindDrift.DragDeltaAccel(new D3(5, 0, 0), flying, 0.053, area, 0.175,
+                      WindDragShape.Fitted, out _));
+
+            // The composition the flight runs on: two terms, two fractions, one strength, one gate.
+            // The axes are the ones the checks above use - the disc flies along +Z, its face normal
+            // is +Y, so the across the wind README's rows call `right` is X. The oblique wind is the
+            // refit's own cell: 3.5 m/s of head air along the line and 3.5 m/s across it, which is
+            // the row that says whether the two halves are fitted apart or one knob wearing two hats.
+            var obliqueWind = new D3(3.5, 0, -3.5);
+            bool ranOblique = WindDrift.StepAccel(obliqueWind, flying, flatDisc, 5.0, 0.053, area, 0.175,
+                                                  1.0, 1.0, 1.0, WindDragShape.Shipped, out var oblique);
+            bool ranPush = WindDrift.StepAccel(obliqueWind, flying, flatDisc, 5.0, 0.053, area, 0.175,
+                                               1.0, 0.0, 1.0, WindDragShape.Shipped, out var pushOnly);
+            bool ranDrag = WindDrift.StepAccel(obliqueWind, flying, flatDisc, 5.0, 0.053, area, 0.175,
+                                               1.0, 1.0, 0.0, WindDragShape.Shipped, out var dragOnly);
+            Check("an oblique wind runs, and its two terms add component by component",
+                  ranOblique && ranPush && ranDrag && !oblique.IsZero &&
+                  Near(oblique.X, pushOnly.X + dragOnly.X, 1e-9) &&
+                  Near(oblique.Y, pushOnly.Y + dragOnly.Y, 1e-9) &&
+                  Near(oblique.Z, pushOnly.Z + dragOnly.Z, 1e-9));
+            Check("the drag half lies along the line of flight alone, and head air along it brakes the disc",
+                  Near(dragOnly.X, 0.0, 1e-9) && Near(dragOnly.Y, 0.0, 1e-9) && dragOnly.Z < 0.0);
+            Check("the push half lies along the wind, so an oblique wind pushes across and along at once",
+                  pushOnly.X > 0.0 && pushOnly.Z < 0.0 && Near(pushOnly.Y, 0.0, 1e-9));
+            Check("the push fraction scales the push and leaves the drag whole",
+                  WindDrift.StepAccel(obliqueWind, flying, flatDisc, 5.0, 0.053, area, 0.175,
+                      1.0, 1.0, 0.5, WindDragShape.Shipped, out var halfPush) &&
+                  Near(halfPush.X, pushOnly.X / 2.0, 1e-9) &&
+                  Near(halfPush.Z, pushOnly.Z / 2.0 + dragOnly.Z, 1e-9));
+            Check("a drag fraction of nothing leaves the crosswind push whole, which is what an oblique row is read against",
+                  WindDrift.StepAccel(obliqueWind, flying, flatDisc, 5.0, 0.053, area, 0.175,
+                      1.0, 0.0, 1.0, WindDragShape.Shipped, out var dragOff) &&
+                  Near(dragOff.X, pushOnly.X, 1e-9) && Near(dragOff.Y, pushOnly.Y, 1e-9) &&
+                  Near(dragOff.Z, pushOnly.Z, 1e-9));
+            Check("the strength scales both halves together, and 0 applies nothing at all",
+                  WindDrift.StepAccel(obliqueWind, flying, flatDisc, 5.0, 0.053, area, 0.175,
+                      0.5, 1.0, 1.0, WindDragShape.Shipped, out var halfStrength) &&
+                  Near(halfStrength.X, oblique.X / 2.0, 1e-9) &&
+                  Near(halfStrength.Z, oblique.Z / 2.0, 1e-9) &&
+                  !WindDrift.StepAccel(new D3(0, 0, -5), flying, flatDisc, 5.0, 0.053, area, 0.175,
+                      0.0, 1.0, 1.0, WindDragShape.Fitted, out _));
+            Check("the gate holds over the two terms together, so a disc near the ground catches nothing",
+                  !WindDrift.StepAccel(new D3(5, 0, -5), flying, flatDisc, 0.9, 0.053, area, 0.175,
+                      2.0, 1.0, 1.0, WindDragShape.Shipped, out _) &&
+                  WindDrift.StepAccel(new D3(5, 0, -5), flying, flatDisc, 1.001, 0.053, area, 0.175,
+                      1.0, 1.0, 1.0, WindDragShape.Shipped, out _));
+            Check("a wind across the disc still pushes when there is no drag curve to read",
+                  WindDrift.StepAccel(new D3(5, 0, 0), flying, flatDisc, 5.0, 0.0, area, 0.175,
+                      1.0, 1.0, 1.0, WindDragShape.Shipped, out var noCurves) &&
+                  Near(noCurves.X, 0.01 * 5 / 0.175, 1e-6) && Near(noCurves.Z, 0.0, 1e-9));
+            Check("and a headwind with no drag curve applies nothing, because the shipped push reads no sin there",
+                  !WindDrift.StepAccel(new D3(0, 0, -5), flying, flatDisc, 5.0, 0.0, area, 0.175,
+                      1.0, 1.0, 1.0, WindDragShape.Shipped, out _));
+            Check("the fitted shape reaches the step, reading its fraction on that frame's along-line air",
+                  WindDrift.StepAccel(obliqueWind, flying, flatDisc, 5.0, 0.053, area, 0.175,
+                      1.0, 1.0, 0.0, WindDragShape.Fitted, out var dragFitted) &&
+                  Near(dragFitted.Z, dragOnly.Z * WindResponse.DragDirectionFraction(-3.5), 1e-6) &&
+                  Near(dragFitted.X, 0.0, 1e-9) &&
+                  WindDrift.StepAccel(obliqueWind, flying, flatDisc, 5.0, 0.053, area, 0.175,
+                      1.0, 0.0, 1.0, WindDragShape.Fitted, out var pushFitted) &&
+                  Near(pushFitted.X, pushOnly.X, 1e-9) && Near(pushFitted.Z, pushOnly.Z, 1e-9));
+            Check("on the tail side of an oblique wind it reads the tail branch instead",
+                  WindDrift.StepAccel(new D3(3.5, 0, 3.5), flying, flatDisc, 5.0, 0.053, area, 0.175,
+                      1.0, 1.0, 0.0, WindDragShape.Shipped, out var tailDragShipped) &&
+                  WindDrift.StepAccel(new D3(3.5, 0, 3.5), flying, flatDisc, 5.0, 0.053, area, 0.175,
+                      1.0, 1.0, 0.0, WindDragShape.Fitted, out var tailDragFitted) &&
+                  tailDragShipped.Z > 0.0 && tailDragFitted.Z > 0.0 &&
+                  Near(tailDragFitted.Z, tailDragShipped.Z * WindResponse.DragDirectionFraction(3.5), 1e-6) &&
+                  tailDragFitted.Z < tailDragShipped.Z &&
+                  tailDragFitted.Z < -dragOnly.Z * 0.2);
+            Check("the wind the run named is a wind the step reads as a head on the line of flight",
+                  WindDrift.StepAccel(WindDrift.ToWorld(new D3(-5, 0, 0), flying).World, flying, flatDisc,
+                      5.0, 0.053, area, 0.175, 1.0, 1.0, 1.0, WindDragShape.Shipped, out var headStep) &&
+                  Near(headStep.Y, 0.0, 1e-9) && headStep.Dot(flying) < 0);
+
+            // What the log says about the shape, so a run can see from its own lines which curve it
+            // flew and whether that curve was measured yet.
+            Check("the startup line says which shape ran, in words that name it",
+                  WindResponse.Text(WindDragShape.Shipped).Contains("shipped shape") &&
+                  WindResponse.Text(WindDragShape.Fitted).Contains("fitted shape") &&
+                  WindResponse.Text(WindDragShape.Shipped) != WindResponse.Text(WindDragShape.Fitted));
+            Check("and it says the anchors are provisional while the gate is unmet, naming the one that",
+                  WindResponse.Text(WindDragShape.Fitted).Contains("provisional") &&
+                  WindResponse.Provenance().Contains("0.35") &&
+                  WindResponse.Provenance().Contains("gate"));
+            Check("the anchor line lists every anchor speed, so a run sees the curve it is flying",
+                  Count(WindResponse.AnchorLine(), "m/s: head") == WindResponse.AlongAnchorMps.Length &&
+                  WindResponse.AnchorLine().Contains("head 0.35") && WindResponse.AnchorLine().Contains("tail 0.06"));
+        }
 
         // ---- the disc's spin on a played-back path --------------------------------------
         //

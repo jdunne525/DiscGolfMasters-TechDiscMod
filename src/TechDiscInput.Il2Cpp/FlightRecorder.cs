@@ -89,8 +89,10 @@ namespace TechDiscInput
             "mph", "rpm", "hyzer_deg", "nose_deg", "oat_torque", "elev_deg", "aim_azimuth_deg", "aim_offset_deg",
             "start_x", "start_y", "start_z",
             "wind_off", "wind_course", "wind_override", "wind_samples_asked", "wind_samples_calm",
-            "wind_samples_named", "wind_strength", "wind_drag_fraction",
+            "wind_samples_named", "wind_strength", "wind_drag_fraction", "wind_push_fraction",
+            "wind_drag_shape",
             "wind_bias_along", "wind_bias_right", "wind_bias_up", "wind_bias_samples",
+            "wind_gated_frames",
             "apex_y", "apex_above_release", "apex_above_ground", "apex_time",
             "release_ms", "min_ms", "samples",
             "touch_time", "touch_x", "touch_y", "touch_z", "touch_carry", "touch_right",
@@ -379,12 +381,23 @@ namespace TechDiscInput
             // wind_strength is 0 had no wind term at all, which is what makes an off run provably
             // the still-air path, and a `game` row's wind is the game's aerodynamics, which show
             // in the flight itself rather than in a bias.
+            //
+            // wind_push_fraction and wind_drag_shape join wind_strength and wind_drag_fraction
+            // because the refit of plans\wind-refit-on-a-path.md fits the two halves apart and fits
+            // a shape: a row that cannot say which shape ran cannot be used to fit it, and an
+            // oblique row's bias cannot be attributed to one half without knowing what the other was
+            // given. wind_gated_frames is the count SimulatedFlight already logs - the frames the
+            // metre-high gate applied nothing on - because the fit wants to know how much of a flight
+            // was below the metre, and a log line is not a column.
             Add(sb, simRow && haveSim ? sim.WindStrength : "");
             Add(sb, simRow && haveSim ? sim.WindDragFraction : "");
+            Add(sb, simRow && haveSim ? sim.WindPushFraction : "");
+            Add(sb, simRow && haveSim ? sim.WindDragShapeKey : "");
             Add(sb, simRow && haveSim ? sim.WindBiasAlongMps : "");
             Add(sb, simRow && haveSim ? sim.WindBiasRightMps : "");
             Add(sb, simRow && haveSim ? sim.WindBiasUpMps : "");
             Add(sb, simRow && haveSim ? sim.WindSamples : "");
+            Add(sb, simRow && haveSim ? sim.WindGatedFrames : "");
             Add(sb, _apexY);
             Add(sb, _apexY - _releaseY);
             Add(sb, _apexAboveGround);

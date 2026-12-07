@@ -1,0 +1,32 @@
+# Tee A crosswind cells - the push term, both sides, at two speeds.
+#
+# The same tee and release line. `WindPushForce` is the whole of an across-line effect on a path
+# (the drag delta reads no airspeed change from air moving straight across), and this is the half
+# that already matched: a 5 m/s crosswind drifted the game's disc 13.1 m and the path's disc 11.7 m
+# at strength 1. The gate is drift within 3 m and carry untouched to 2 m. The two signs are thrown
+# because a fitted push is a signed thing on a hole whose aim is +136 deg: -across is +X in the
+# telemetry and +across is -X, and a curve that drifts one way and not the other is a bug, not a fit.
+#
+# The calm pair of this file, thrown with the wind term on.
+#
+# Every row's delta is read against these rows, so the calm pair sits in each file rather than in
+# one shared file: a wind's carry loss should be computable from the file it came from, at the same
+# tee, on the same release line, in the same session. `clean=1` only, and a row the harness drops
+# is dropped (`--max-retries 0`), not re-aimed.
+
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind
+1,Ac-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+2,Ac-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+3,Ac-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+4,Axr5-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/5/0
+5,Axr5-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/5/0
+6,Axr5-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/5/0
+7,Axl5-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/-5/0
+8,Axl5-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/-5/0
+9,Axl5-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/-5/0
+10,Axr10-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/10/0
+11,Axr10-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/10/0
+12,Axr10-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/10/0
+13,Axl10-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/-10/0
+14,Axl10-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/-10/0
+15,Axl10-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/-10/0

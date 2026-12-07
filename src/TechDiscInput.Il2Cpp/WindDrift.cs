@@ -32,7 +32,7 @@
 // that is 11 m/s of climb nobody flew; the path has no attitude feedback to settle it back. Drag
 // has no such problem, because it only ever takes speed away.
 //
-// Two rules this file holds that the shipped step does not, and both of them are about how hard a
+// Three rules this file holds that the shipped step does not, and all three are about how hard a
 // wind should move a disc the game's aerodynamics are not flying:
 //
 //   * `FeelsWind` gates *both* terms below 1 m above the ground, where the shipped step gates only
@@ -48,6 +48,18 @@
 //     disc where the game's own disc lost 14.1 m
 //     (analysis\flight-comparison\wind-minoka\README.md), so half is what a wind is worth on a path
 //     and `TechDisc.WindStrength` is the knob a run turns when it wants the shipped acceleration.
+//     Half is a stopgap, not a fit: one number doing a curve's work, wrong in three directions at
+//     once - about 1.4 times too much headwind at 5 m/s, about 8 times too much tailwind, and half
+//     as much crosswind as a push term that measured right at strength 1.
+//   * The drag half has a *shape*, `WindDragShape`, and `WindResponse.cs` holds the fitted one. The
+//     shipped acceleration is therefore a shape rather than the answer: `Shipped` is a flat 1,
+//     exactly what every committed wind row was measured at, and `Fitted` is
+//     `WindResponse.DragDirectionFraction` read on the along-line air - the only way a headwind and a
+//     tailwind can be damped by different amounts at once, and the only way one direction can land
+//     near the game's flight at two wind speeds. `WindDragFraction` stays a multiplier of whichever
+//     shape is chosen, so a run can still ask for the shipped acceleration whole or for nothing
+//     along-line, and the fitted damping is a committed curve rather than something a play config
+//     quietly moves.
 //
 // Everything here is doubles rather than Vector3 so that src\TechDiscPanelCheck compiles it and
 // tools\panel-test.cmd checks the arithmetic with no game (see the wind section there). The
@@ -121,7 +133,16 @@ namespace TechDiscInput
         /// strength 1 cost that disc 40.8 m of carry where the game's own disc lost 14.1 m, so the
         /// shipped acceleration on a path-driven disc is about three times what the same wind does to
         /// a disc the game flew. Half is the setting for play: a light wind moves the disc plainly
-        /// without taking the flight away from the path.</summary>
+        /// without taking the flight away from the path.
+        ///
+        /// Half is a stopgap and it stays one while <see cref="WindResponse.GateMet"/> is false. Half
+        /// of an over-strong term is still the wrong term in the wrong directions: at 0.5 a 5 m/s
+        /// headwind costs about 20 m of carry where the game's disc lost 14.1 m, a tailwind gives back
+        /// about 14 m where the game's disc gained 1.7 m, and the crosswind - the one term that measured
+        /// right at strength 1, 11.7 m of drift against the game's 13.1 m - drifts about 6 m. The refit
+        /// of plans\wind-refit-on-a-path.md replaces the half with <see cref="WindDragShape.Fitted"/>
+        /// at strength 1, and the strength goes back to 1 only when that gate is met at both tees on
+        /// both discs.</summary>
         public const double DefaultStrength = 0.5;
 
         /// <summary>The most `TechDisc.WindStrength` may be asked for, unchanged from the switch's
@@ -242,16 +263,35 @@ namespace TechDiscInput
         }
 
         /// <summary>
-        /// The drag the wind's airspeed adds, as an acceleration. The shipped `DragForce` is
+        /// The drag the wind's airspeed adds, as an acceleration, through the **shipped shape** - a
+        /// flat 1 of the difference. This is the reference acceleration, and the shape every committed
+        /// row of analysis\flight-comparison\wind-minoka was measured at, which is why the
+        /// five-argument call means exactly what it meant before the fitted curve existed.
+        /// </summary>
+        internal static bool DragDeltaAccel(in D3 wind, in D3 velocity, double dragCoefficient,
+                                            double areaM2, double massKg, out D3 accel) =>
+            DragDeltaAccel(wind, velocity, dragCoefficient, areaM2, massKg, WindDragShape.Shipped, out accel);
+
+        /// <summary>
+        /// The drag the wind's airspeed adds, as an acceleration, through the given
+        /// <paramref name="shape"/>. The shipped `DragForce` is
         /// `0.59 * airspeed^2 * area * GetCd(aoa)` pushed along `-vHat`; the same disc in calm
         /// air has `0.59 * |v|^2 * area * GetCd(aoa)`, so the difference the wind alone accounts
         /// for is this, and it is along or against the line of flight: a headwind (air moving at
         /// the thrower) makes it negative, a tailwind positive.
         ///
         /// The airspeed is the game's own: `|v| - wind dot vHat`.
+        ///
+        /// The shape multiplies that difference, because the difference is the whole of what the
+        /// game's aerodynamics do with the changed airspeed - drag *and* lift *and* moment - while a
+        /// disc whose pose the path writes every frame gets only the drag part of it. `Shipped` leaves
+        /// it whole; `Fitted` leaves <see cref="WindResponse.DragDirectionFraction"/> of it, read on
+        /// `wind dot vHat` at the frame being stepped, which is what lets a headwind and a tailwind be
+        /// damped by different amounts at the same time.
         /// </summary>
         internal static bool DragDeltaAccel(in D3 wind, in D3 velocity, double dragCoefficient,
-                                            double areaM2, double massKg, out D3 accel)
+                                            double areaM2, double massKg, WindDragShape shape,
+                                            out D3 accel)
         {
             accel = new D3(0, 0, 0);
             if (wind.IsZero || massKg <= 1e-6 || areaM2 <= 1e-9) return false;
@@ -261,10 +301,48 @@ namespace TechDiscInput
             double speed = velocity.Length;
             double airspeed = speed - wind.Dot(v);
             double d = AirConstant * (airspeed * airspeed - speed * speed) * areaM2 * dragCoefficient / massKg;
+            if (shape == WindDragShape.Fitted)
+                d *= WindResponse.DragDirectionFraction(wind.Dot(v));
             if (Math.Abs(d) < 1e-9) return false;
             // The shipped drag pushes along -vHat at magnitude d, so a positive d (a headwind,
             // airspeed above the ground speed) is a deceleration along the line of flight.
             accel = Limit(v.Times(-d));
+            return !accel.IsZero;
+        }
+
+        /// <summary>
+        /// The whole wind step: the shipped push and the shape-chosen drag delta, each scaled by its
+        /// own fraction, both scaled by the strength, with the height gate and the acceleration cap
+        /// over the two terms together. This is the composition `SimulatedFlight` runs on, stated here
+        /// as numbers so src\TechDiscPanelCheck can check it with no game: which knob moves which
+        /// half, that a fraction of 0 turns one half off without touching the other, that a strength
+        /// of 0 applies nothing, and that a disc under the metre catches no wind at all.
+        /// </summary>
+        internal static bool StepAccel(in D3 wind, in D3 velocity, in D3 discUp, double groundDistanceM,
+                                       double dragCoefficient, double areaM2, double massKg,
+                                       double strength, double dragFraction, double pushFraction,
+                                       WindDragShape shape, out D3 accel)
+        {
+            accel = new D3(0, 0, 0);
+            if (wind.IsZero || strength <= 0.0) return false;
+            // One gate for both terms, before either is read: see FeelsWind.
+            if (!FeelsWind(groundDistanceM)) return false;
+
+            D3 push;
+            if (pushFraction > 0.0 && PushAccel(wind, velocity, discUp, groundDistanceM, massKg, out push))
+                accel = accel.Plus(push.Times(pushFraction));
+
+            D3 drag;
+            if (dragFraction > 0.0 && dragCoefficient > 0.0 &&
+                DragDeltaAccel(wind, velocity, dragCoefficient, areaM2, massKg, shape, out drag))
+                accel = accel.Plus(drag.Times(dragFraction));
+
+            if (accel.IsZero) return false;
+            // No cap on the sum: each term is capped inside itself at `MaxAccelMps2`, and the
+            // strength multiplies them the way the switch says to, so a run asking for 2 gets twice
+            // the shipped step's acceleration exactly as it does today. What bounds the disc is the
+            // bias cap the caller integrates into, because that is the distance off the path.
+            accel = accel.Times(strength);
             return !accel.IsZero;
         }
 

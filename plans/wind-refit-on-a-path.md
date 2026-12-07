@@ -226,3 +226,34 @@ with a reference measurement at two speeds already committed.
 **Blocked, once:** the last session's menu walk died with `LockApp.exe` running — every injected key
 went to the lock screen and the game process went away. Any of the above needs an unlocked desktop
 with the game's window foreground.
+
+## What is implemented, and what is still thrown-less
+
+The mechanism in "What the refit fits" is in, and nothing of the measurement is:
+
+* `src\TechDiscInput.Il2Cpp\WindResponse.cs` (new) — `WindDragShape`, the two anchor branches, and
+  `DragDirectionFraction`. Its `GateMet` is `false` and `DefaultShape` is `Shipped`, stated in the
+  file anchor by anchor with which anchors are measurements and which are inferred.
+* `WindDrift.cs` — `DragDeltaAccel` gains the shape (the five-argument call still means the flat 1),
+  and `StepAccel` composes the two terms from the three switches so the composition is checkable.
+  The header now says the shipped acceleration is a shape rather than the answer.
+* `SimulatedFlight.cs` — `TechDisc.WindPushFraction` and `TechDisc.WindDragShape` read beside the
+  two existing knobs, and the startup line, the flight line and the handback line all say the shape
+  that ran. One deliberate change: a frame that applies nothing — the gate, a calm sample, a wind
+  read that threw — returns the bias already accumulated instead of zero, because that bias is
+  momentum the disc has and dropping it for a frame flickers the disc's velocity at the metre.
+* `Plugin.cs` — both keys bound, with the tees and the residuals in their descriptions, and
+  `WindStrength`'s description saying plainly that `0.5` is a stopgap and what gate retires it.
+* `FlightRecorder.cs` — `wind_push_fraction`, `wind_drag_shape` and `wind_gated_frames`.
+* `PanelCheck.cs` and its csproj — the curve's checks: anchors, interpolation, clamp, calm answering
+  0, the branches never crossing, and `StepAccel`'s three knobs each moving its own half.
+* `src\TechDiscModGui\MainForm.cs`, `tools\normal-play.cfg`, `tools\mod.ps1`, `README.md` — the
+  wording, including the two keys and the `Shipped` default.
+* `analysis\flight-comparison\wind-refit\` — `README.md` (the fit, its residuals, the gate),
+  `run-refit.sh`, tee B's cfgs and row files; `wind-minoka\run-wind.sh` gained the `head`, `tail`,
+  `cross`, `oblique` and `stopgap` variants with their cfgs and row files, and its README points here.
+
+Not thrown: no cell at either tee, so no anchor re-fitted, `WindDragShape` still defaults to
+`Shipped`, `WindStrength` still defaults to `0.5`, and `plans\todo-left-open.md` item 9 says the
+path's along-line wind is a damped drag with `TunedBaseGameEngine` as the coupled answer. The gate is
+a measurement; committing a curve is not a way to meet it.

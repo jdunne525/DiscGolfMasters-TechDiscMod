@@ -1,0 +1,36 @@
+# Tee B crosswind cells - the Driving Range, the Captain, the push term both ways.
+#
+# One huge flat field with nothing standing on it and no OB line, so no row is discarded by a trunk
+# and the roll after the handback is level: `plans\driving-range-course.md`,
+# `src\TechDiscInput.Il2Cpp\DrivingRange.cs`. The Captain (DistanceDriver 13/5/-2/2, 175 g) at
+# 70 mph, 1423 rpm, hyzer 0, nose 0, launch 8 deg - the release of
+# ../acceptance-dr-1.csv, whose ten clean rows say the route throws on this course in calm air.
+#
+# The course's own condition is Calm, so a named wind here comes from Debug.WindOverride through the
+# same patched `WeatherManager.GetWindAtPos`, and rows-b-head.csv's calm pair proves it: the gate of
+# plans\wind-refit-on-a-path.md is that `wind_samples_named == wind_samples_asked` on the named rows
+# of a tee's first session, which is the proof this tee has never been thrown in named air before.
+#
+# The calm pair of this file, thrown with the wind term on.
+#
+# Every row's delta is read against these rows, so the calm pair sits in each file rather than in
+# one shared file: a wind's carry loss should be computable from the file it came from, at the same
+# tee, on the same release line, in the same session. `clean=1` only, and a row the harness drops
+# is dropped (`--max-retries 0`), not re-aimed.
+
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind
+1,Bc-s1,sim,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/0/0
+2,Bc-s2,sim,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/0/0
+3,Bc-g,game,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/0/0
+4,Bxr5-s1,sim,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/5/0
+5,Bxr5-s2,sim,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/5/0
+6,Bxr5-g,game,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/5/0
+7,Bxl5-s1,sim,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/-5/0
+8,Bxl5-s2,sim,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/-5/0
+9,Bxl5-g,game,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/-5/0
+10,Bxr10-s1,sim,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/10/0
+11,Bxr10-s2,sim,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/10/0
+12,Bxr10-g,game,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/10/0
+13,Bxl10-s1,sim,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/-10/0
+14,Bxl10-s2,sim,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/-10/0
+15,Bxl10-g,game,70.000,1422.890,0.000,0.000,8.000,0.000,13/5/-2/2,0/-10/0

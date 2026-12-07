@@ -181,14 +181,33 @@ panel is what the installer is for".
    a headwind now costs a path-driven disc roughly half of that 40.8 m and a tailwind returns about
    half of the 27.7 m, neither of them re-thrown. Half is a stopgap, not a fit: the headwind's own
    fitted value is 0.35, a tailwind needs far less than half, and the crosswind push already matches
-   at strength 1, so one multiplier halves the term that transfers well. The refit is planned in
-   [wind-refit-on-a-path.md](wind-refit-on-a-path.md) - the cells to throw at Minoka and on the
-   Driving Range, the two-branch drag curve they fit, where that curve lives, and the gate. Re-
-   measuring both directions at the default, on the same tee and with the game's own disc beside
-   them, is the row this item still owes, and so is a flight on the shipped build since the disc's
-   rotation changed: the spin the path carries (`DiscAttitude.cs`) is measured by
-   `tools\panel-test.cmd` and not yet by a trail file, because the machine was locked (`LockApp`)
-   before the menu walk reached a hole.
+   at strength 1, so one multiplier halves the term that transfers well. The refit of [wind-refit-on-a-path.md](wind-refit-on-a-path.md) is
+   implemented and unmeasured, which is what this item now is. Implemented: the drag half has a shape
+   - `TechDisc.WindDragShape = Shipped` (a flat 1, what every committed row was thrown at) or `Fitted`
+   (`src\TechDiscInput.Il2Cpp\WindResponse.cs`, two branches over the along-line air, 0 at calm, a head
+   branch above a tail branch); `TechDisc.WindPushFraction` puts a knob on the crosswind half so an
+   oblique row can be attributed to one half; `WindDrift.StepAccel` composes the two terms from the
+   three switches; and the row says which shape flew (`wind_drag_shape`) and how many of its frames were
+   under the metre and applied nothing (`wind_gated_frames`). The curve is checked by
+   `tools\panel-test.cmd` for its anchors, its interpolation, its clamp and its two branches never
+   crossing. Unmeasured: the curve has one anchor that is a measurement (0.35 at a 5 m/s headwind) and
+   the rest is inferred from the strength-1 rows above, and its gate - the fitted shape agreeing with the
+   game's flight at Minoka Springs YELLOW 1 **and** the Driving Range, on both the Explorer and the
+   Captain - has no thrown row scored against it. So `WindResponse.GateMet` is false, `Shipped` is the
+   default shape and `0.5` stays the play default. The route is
+   [../analysis/flight-comparison/wind-refit/README.md](../analysis/flight-comparison/wind-refit/README.md)
+   with `run-refit.sh a-head`, `a-tail`, `a-cross`, `a-oblique`, `b-head`, `b-tail`, `b-cross`,
+   `b-oblique`; `a-stopgap` throws the 0.5 default's own head-5, head-10, tail-5 and cross-5 rows - the
+   figures above that are still halved arithmetic rather than thrown, and the four throws to start with.
+   Both tees need an unlocked desktop with the game's window foreground, and tee B has never been thrown
+   in named air at all: its first session has to prove `wind_samples_named == wind_samples_asked` on the
+   course whose own condition is Calm before any curve is read from it. Until the gate is met the
+   along-line wind on a path is a damped drag and not a coupled flight, and a wind flight that wants the
+   game's *flight* should be flown by `TechDisc.FlightEngine = TunedBaseGameEngine`, where the game's
+   aerodynamics own the attitude. Still owed beside that, and unrelated to the curve: a flight on the
+   shipped build since the disc's rotation changed - the spin the path carries (`DiscAttitude.cs`) is
+   measured by `tools\panel-test.cmd` and not yet by a trail file, because the machine was locked
+   (`LockApp`) before the menu walk reached a hole.
 
 10. **One transfer number per mold does not hold two grounds.** On the Driving Range's flat field the
     DistanceDriver's first touch sits -4.32/-1.75 m from the model's flight of the same throw

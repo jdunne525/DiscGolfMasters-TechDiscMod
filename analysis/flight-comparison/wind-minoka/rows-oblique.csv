@@ -1,0 +1,25 @@
+# Tee A oblique cells - the row that says whether the two halves are fitted apart.
+#
+# Along -3.5 with across +3.5, and along +3.5 with across +3.5, at the same tee and release line.
+# Each of these winds has a drag half and a push half at once, so it is the row that shows a
+# `WindDragFraction` disagreeing with a `WindPushFraction`: TechDisc.WindPushFraction stays at 1 in
+# this session, and a drift that misses while the carry lands says the push is the half that is
+# wrong, which no headwind row can say. The gate is drift and carry each within 4 m.
+#
+# The calm pair of this file, thrown with the wind term on.
+#
+# Every row's delta is read against these rows, so the calm pair sits in each file rather than in
+# one shared file: a wind's carry loss should be computable from the file it came from, at the same
+# tee, on the same release line, in the same session. `clean=1` only, and a row the harness drops
+# is dropped (`--max-retries 0`), not re-aimed.
+
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind
+1,Ac-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+2,Ac-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+3,Ac-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+4,Aoh-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-3.5/3.5/0
+5,Aoh-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-3.5/3.5/0
+6,Aoh-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-3.5/3.5/0
+7,Aot-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,3.5/3.5/0
+8,Aot-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,3.5/3.5/0
+9,Aot-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,3.5/3.5/0

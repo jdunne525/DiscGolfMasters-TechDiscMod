@@ -1,0 +1,33 @@
+# Tee A headwind cells - the wind braking the disc, at four speeds.
+#
+# Minoka Springs YELLOW 1, the Explorer baseline release of ../explorer-minoka: 55 mph, 1118 rpm,
+# hyzer 0, nose 0, launch 8 deg, aim +136 deg. Two sim throws per wind and one `game` reference
+# throw per wind, the game row being the number the fitted curve is fitted against.
+#
+# Along-line air at -2.5, -5, -7.5, -10 m/s, which are the wind speeds WindResponse.cs anchors at,
+# so an anchor sits where a row was thrown rather than between two rows. The gate of
+# plans\wind-refit-on-a-path.md is carry within 3 m at 2.5 and 5 m/s and within 5 m at 7.5 and 10.
+#
+# The calm pair of this file, thrown with the wind term on.
+#
+# Every row's delta is read against these rows, so the calm pair sits in each file rather than in
+# one shared file: a wind's carry loss should be computable from the file it came from, at the same
+# tee, on the same release line, in the same session. `clean=1` only, and a row the harness drops
+# is dropped (`--max-retries 0`), not re-aimed.
+
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind
+1,Ac-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+2,Ac-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+3,Ac-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+4,Ah25-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-2.5/0/0
+5,Ah25-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-2.5/0/0
+6,Ah25-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-2.5/0/0
+7,Ah5-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-5/0/0
+8,Ah5-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-5/0/0
+9,Ah5-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-5/0/0
+10,Ah75-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-7.5/0/0
+11,Ah75-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-7.5/0/0
+12,Ah75-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-7.5/0/0
+13,Ah10-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-10/0/0
+14,Ah10-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-10/0/0
+15,Ah10-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,-10/0/0

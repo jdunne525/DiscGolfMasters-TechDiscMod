@@ -61,6 +61,12 @@
     <Compile Include="..\TechDiscInput.Il2Cpp\ArmStyleRule.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscFlight.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\WindDrift.cs" />
+    <!-- WindResponse.cs is the fitted drag shape of plans\wind-refit-on-a-path.md: two branches over
+         the along-line air, as anchor arrays. It is doubles and words with no Unity and no game type,
+         so the anchors, the interpolation, the clamp and the separation of the two branches are
+         measured here rather than by throwing a disc into a wind and hoping the curve was what the
+         row flew. -->
+    <Compile Include="..\TechDiscInput.Il2Cpp\WindResponse.cs" />
     <!-- DiscAttitude.cs is how a disc flying a played-back path is spun: the throw's own spin about
          the disc's axis, plus the clamped part of the path's reported turn that lies across that
          axis. It is the file that says why writing the path's quaternion delta onto the body as its

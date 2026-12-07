@@ -194,18 +194,36 @@ what moved a disc that should have been rolling. `TechDisc.WindStrength` sets ho
 push and is **0.5 by default**, half the shipped step's accelerations, because those accelerations
 belong to a response - the lift the same airspeed adds, the moment that turns the disc into the
 wind, the climb and the longer flight that follow - none of which a disc whose pose comes from a
-still-air path can have. `TechDisc.WindDragFraction` sets the drag half alone, which is the half
-that does not transfer well: at Minoka Springs a 5 m/s crosswind moved the game's disc 13.1 m
-downwind and a disc flying the path 11.7 m, which matches, while a 5 m/s headwind cost the game's
-throw 14.1 m of carry and cost the same throw on the path 40.8 m at strength 1.
+still-air path can have. The two halves have their own knobs, because they do not transfer equally:
+`TechDisc.WindDragFraction` is the drag half alone and `TechDisc.WindPushFraction` is the crosswind
+push alone, each 0 to 1 and each multiplying whichever shape is chosen. The push is at **1** because
+it is the half that measured right: at Minoka Springs a 5 m/s crosswind moved the game's disc 13.1 m
+downwind and a disc flying the path 11.7 m, with carry untouched on both sides. The drag half is the
+one that does not transfer: a 5 m/s headwind cost the game's throw 14.1 m of carry and cost the same
+throw on the path 40.8 m at strength 1, and `0.35` on that key lands it at -14.4 m.
 [analysis/flight-comparison/wind-minoka/README.md](analysis/flight-comparison/wind-minoka/README.md)
-is that measurement, and that same table is why `0.5` is a **stopgap rather than a fit**: the
-headwind's own fitted value is `0.35`, a tailwind needs far less than that (the game's disc gains
-1.7 m where a path's disc gained 27.7 m at strength 1), and the crosswind push already matches at
-strength 1 - so one multiplier over both terms halves the term that transfers well and still leaves
-the term that does not. [plans/wind-refit-on-a-path.md](plans/wind-refit-on-a-path.md) is the refit:
-what to throw, the fitted two-branch drag curve it produces, where those numbers live, and the gate
-that says it landed.
+is that measurement, and that same table is why `0.5` is a **stopgap rather than a fit**: no constant
+fits the along-line wind at both speeds (0.35 lands the 5 m/s headwind and misses the 10 m/s one by
+5 m), a tailwind needs far less than that (the game's disc gains 1.7 m where a path's disc gained
+27.7 m at strength 1), and halving strength halves the crosswind push that already matched.
+[plans/wind-refit-on-a-path.md](plans/wind-refit-on-a-path.md) is the refit: what to throw, the
+fitted two-branch drag curve it produces, where those numbers live, and the gate that says it landed.
+
+**The drag half has a shape, and the shape is what the refit fits.** `TechDisc.WindDragShape` is
+`Shipped` or `Fitted`. `Shipped` is a flat 1 of the shipped drag delta - the reference acceleration,
+and what every committed wind row was measured at. `Fitted` is
+[`src/TechDiscInput.Il2Cpp/WindResponse.cs`](src/TechDiscInput.Il2Cpp/WindResponse.cs): two branches
+over the along-line air, 0 at calm, because the half of the game's response a path cannot carry is a
+different half on each side of it - lift and climb against a headwind, lift loss and an early drop
+with a tailwind. Its default is `Shipped`: the curve carries one measured anchor (the `0.35` at a
+5 m/s headwind) and the rest is inferred from strength-1 rows, and the gate the plan sets - the
+fitted shape agreeing with the game's flight at Minoka Springs YELLOW 1 **and** the Driving Range,
+on both the Explorer and the Captain - has no thrown row scored against it yet. So the curve is
+reachable by asking for it and is not what anybody plays on, and `0.5` stays the play default. A row
+says which shape flew in its `wind_drag_shape` column, next to `wind_push_fraction`, and
+`wind_gated_frames` says how many of its frames were under the metre and applied nothing. The coupled
+answer is a different engine: `TechDisc.FlightEngine = TunedBaseGameEngine`, where the game's
+aerodynamics own the attitude and lift, drag and moment are all live.
 
 **A disc flying a path keeps the spin the throw gave it, and takes its lean from the direction the
 path's disc faces.** The path drives the disc's position and velocity, but a disc's rotation is not a

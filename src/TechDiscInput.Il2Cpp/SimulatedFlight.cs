@@ -41,6 +41,16 @@
 // the same airspeed adds, the moment that turns the disc into the wind, the climb and the longer
 // flight that follow - none of which a disc whose pose comes from a still-air path can have.
 //
+// A third thing is the shape the drag half is read through (`TechDisc.WindDragShape`,
+// `WindResponse.cs`): the shipped acceleration is one shape - a flat 1 - and the fitted curve over
+// the along-line air is the other. The half-strength default is the play setting while the refit's
+// gate is unmet, and `Fitted` at strength 1 is what that refit replaces it with if it lands; see
+// plans\wind-refit-on-a-path.md and `analysis\flight-comparison\wind-refit\` for the measurement
+// the curve has to answer to. The push half has its own knob (`TechDisc.WindPushFraction`) for the
+// same reason it has its own fraction - a 5 m/s crosswind measured 11.7 m of drift on a path against
+// the game's 13.1 m, so that half is not the one to turn down, and an oblique row cannot say which
+// half its bias came from without a switch on each.
+//
 // The disc's rotation is the other half of flying a path, and it is the half that says whether the
 // disc reads as a disc or as something wobbling. `DiscAttitude.cs` states it, and the rule in one
 // sentence: the disc keeps the spin the throw gave it - bled at the game's own rate, written along
@@ -130,6 +140,21 @@ namespace TechDiscInput
         /// measures both at Minoka Springs.</summary>
         internal static BepInEx.Configuration.ConfigEntry<float> WindDragFractionOption;
 
+        /// <summary>TechDisc.WindPushFraction: how much of the downwind push is applied, on its own,
+        /// 0 to 1, default 1 - the shipped step's whole push, which is the half that measured right
+        /// (a 5 m/s crosswind drifted the path's disc 11.7 m against the game's 13.1 m, carry
+        /// untouched on both sides). It exists so an oblique row can say which half its bias came
+        /// from: without a knob on the push, a diagonal wind's disagreement has no owner.</summary>
+        internal static BepInEx.Configuration.ConfigEntry<float> WindPushFractionOption;
+
+        /// <summary>TechDisc.WindDragShape: which drag the along-line wind is read through, as the
+        /// word <see cref="WindResponse.Key"/> writes - Shipped (a flat 1, the reference
+        /// acceleration and the default while WindResponse.GateMet is false) or Fitted
+        /// (WindResponse's curve over the along-line air). WindDragFraction multiplies whichever
+        /// shape is chosen, so the two keys are the curve and its scale rather than two numbers doing
+        /// the same job.</summary>
+        internal static BepInEx.Configuration.ConfigEntry<string> WindDragShapeOption;
+
         /// The most the wind may take the disc's velocity away from the path's own, in m/s. The
         /// bias is flown, so a disc 30 m/s off its path is no longer flying it.
         private const double MaxWindBiasMps = 15.0;
@@ -168,12 +193,36 @@ namespace TechDiscInput
         }
 
         /// How much of the drag delta is applied. Clamped to 0..1: it is a fraction of a term the
-        /// game applies whole, not a scale meant to exceed it.
+        /// game applies whole, not a scale meant to exceed it. It multiplies whichever shape
+        /// `WindDragShape()` chose, 1 being the shape itself.
         internal static double WindDragFraction()
         {
             float v = WindDragFractionOption == null ? 1f : WindDragFractionOption.Value;
             if (float.IsNaN(v) || v < 0f) return 0.0;
             return v > 1f ? 1.0 : v;
+        }
+
+        /// How much of the downwind push is applied. Clamped to 0..1 for the same reason the drag
+        /// half is: it is a fraction of the shipped step's own force. A value that is below zero
+        /// answers 0, which turns the push off; a value that is not a number at all answers 1, the
+        /// value the crosswind rows measured against the game, because a half that cannot be read
+        /// should fly the half that was measured rather than vanish.
+        internal static double WindPushFraction()
+        {
+            float v = WindPushFractionOption == null ? 1f : WindPushFractionOption.Value;
+            if (float.IsNaN(v)) return 1.0;
+            if (v < 0f) return 0.0;
+            return v > 1f ? 1.0 : v;
+        }
+
+        /// Which drag shape the along-line wind is read through. A key that names nothing - empty,
+        /// a typo, a number - answers the default shape rather than guessing, and the startup line
+        /// and the row say the shape that ran, because a row that cannot say which shape flew cannot
+        /// be used to fit one.
+        internal static WindDragShape WindDragShapeValue()
+        {
+            string v = WindDragShapeOption == null ? null : WindDragShapeOption.Value;
+            return WindResponse.TryParse(v, out var shape) ? shape : WindResponse.DefaultShape;
         }
 
         private PlayerBehaviour _player;
@@ -352,7 +401,12 @@ namespace TechDiscInput
                    $"with the drag half at {WindDragFraction():0.##} of itself " +
                    "(TechDisc.WindDragFraction - the two halves are separate switches because the push " +
                    "half drifts a path about where the game drifts a disc and the drag half does not; " +
-                   "analysis\\flight-comparison\\wind-minoka\\README.md measures that)";
+                   "analysis\\flight-comparison\\wind-minoka\\README.md measures that), " +
+                   $"the push half at {WindPushFraction():0.##} of itself " +
+                   "(TechDisc.WindPushFraction - the push is the half that matched the game, so it is " +
+                   "asked for whole unless a run says otherwise), and read through " +
+                   WindResponse.Text(WindDragShapeValue()) + " (TechDisc." + WindResponse.ConfigKey + ": " +
+                   WindResponse.AnchorLine() + ")";
         }
 
         /// <summary>Ask the API for this throw's flight. Called when a throw is armed, which is
@@ -587,6 +641,9 @@ namespace TechDiscInput
             c._last.WindSamples = 0;
             c._last.WindStrength = WindOn ? WindStrength() : 0.0;
             c._last.WindDragFraction = WindOn ? WindDragFraction() : 0.0;
+            c._last.WindPushFraction = WindOn ? WindPushFraction() : 0.0;
+            c._last.WindDragShapeKey = WindOn ? WindResponse.Key(WindDragShapeValue()) : "";
+            c._last.WindGatedFrames = 0;
             c._last.WindNote = "";
             c._haveLast = true;
 
@@ -647,7 +704,8 @@ namespace TechDiscInput
                                  $"{c._releaseTiltDeg:0.#} deg, which is the one attitude this leaves to the throw; " +
                                  $"flown on a path asked for {c._askedDisc}: {FlightRequest.DiscNumbers(c._askedNumbers)}; " +
                                  (WindOn
-                                     ? $"wind term on at strength {WindStrength():0.##}, applied above {WindDrift.PushHeightM:0.#} m off the ground only, so the wind the game samples moves it"
+                                     ? $"wind term on at strength {WindStrength():0.##} with the drag half through " +
+                                       $"{WindResponse.Key(WindDragShapeValue())}, applied above {WindDrift.PushHeightM:0.#} m off the ground only, so the wind the game samples moves it"
                                      : "no wind term on, so it flies the still-air path whatever the hole's wind is") +
                                  "; its flat ground sits below the hole's; " + decision.Why + ")");
         }
@@ -689,6 +747,15 @@ namespace TechDiscInput
             internal int WindSamples;
             internal double WindStrength;
             internal double WindDragFraction;
+            internal double WindPushFraction;
+            /// <summary>The drag shape that ran, as <see cref="WindResponse.Key"/> writes it. A row
+            /// that cannot say which shape flew cannot be used to fit one, which is why this is a
+            /// column rather than a log line.</summary>
+            internal string WindDragShapeKey;
+            /// <summary>Frames the wind was sampled on and not applied, because the disc was under
+            /// <see cref="WindDrift.PushHeightM"/> off the ground. The fit wants to know how much of a
+            /// flight the gate took away; a log line is not a column a row is sorted on.</summary>
+            internal int WindGatedFrames;
             internal string WindNote;
         }
 
@@ -803,7 +870,9 @@ namespace TechDiscInput
             if (c == null) return "component absent";
             if (!OptionOn) return "game physics";
             if (c._driving) return $"simulated path (throw {c._flyThrowId ?? "?"}, {c._flying.Count} samples, {c._flying.EndSec:0.##} s" +
-                                   (WindOn ? $"; wind term on at strength {WindStrength():0.##}" : "; no wind term") + ")";
+                                   (WindOn ? $"; wind term on at strength {WindStrength():0.##}, drag half through " +
+                                             $"{WindResponse.Key(WindDragShapeValue())} at {WindDragFraction():0.##} of itself, " +
+                                             $"push half at {WindPushFraction():0.##}" : "; no wind term") + ")";
             // The rule refused this disc before the path was even looked at: said first, because
             // "no path" would read as a request that failed when the throw was never meant to
             // take a path.
@@ -909,6 +978,9 @@ namespace TechDiscInput
                 _last.WindSamples = _windSamples;
                 _last.WindStrength = WindOn ? WindStrength() : 0.0;
                 _last.WindDragFraction = WindOn ? WindDragFraction() : 0.0;
+                _last.WindPushFraction = WindOn ? WindPushFraction() : 0.0;
+                _last.WindDragShapeKey = WindOn ? WindResponse.Key(WindDragShapeValue()) : "";
+                _last.WindGatedFrames = _windGatedFrames;
                 _last.WindNote = _windSaid;
             }
 
@@ -934,7 +1006,9 @@ namespace TechDiscInput
                                        $"deg off that axis on average and {_bodyTrackDeg:0.##} at its widest"
                                      : "") +
                                  (WindOn
-                                     ? $"; wind term at strength {WindStrength():0.##}, drag half at {WindDragFraction():0.##}, on {_windSamples} frames" +
+                                     ? $"; wind term at strength {WindStrength():0.##}, drag half at {WindDragFraction():0.##} through " +
+                                       $"{WindResponse.Key(WindDragShapeValue())}" +
+                                       $", push half at {WindPushFraction():0.##}, on {_windSamples} frames" +
                                        (_windGatedFrames > 0
                                            ? $" ({_windGatedFrames} sampled under {WindDrift.PushHeightM:0.#} m off the ground, where no wind term is applied)"
                                            : "") +
@@ -1148,7 +1222,8 @@ namespace TechDiscInput
 
         /// <summary>
         /// One frame of the wind term: sample the wind the game's aerodynamics would be handed,
-        /// take the two accelerations the shipped step would have applied with it, and add the
+        /// take the two accelerations the shipped step would have applied with it - each at its own
+        /// fraction, the drag half through the chosen <see cref="WindDragShape"/> - and add the
         /// strength-weighted sum to the velocity bias this flight has accumulated.
         ///
         /// The sample goes through `WeatherManager.GetWindAtPos`, which is the game's own source
@@ -1157,14 +1232,16 @@ namespace TechDiscInput
         /// engines of a measurement run, which is the only way the two sides of a comparison mean
         /// the same weather. The height above the ground is the game's own `GroundDistance`.
         ///
-        /// Below `WindDrift.PushHeightM` - one metre - nothing is applied at all, both terms, and
-        /// the frame is counted as gated rather than skipped: a disc down there is landing, rolling
-        /// or about to be handed back, and the wind it is sitting in is the ground's boundary layer
-        /// rather than the air the throw flew through. The shipped step gates only its push there;
-        /// its airspeed term reads the hole's wind at any height, and carrying that drag onto a disc
-        /// whose whole flight is a played-back path is what moved a disc that had already met the
-        /// ground. What the wind took off the path above a metre stays in the disc's velocity below
-        /// it - that momentum is the disc's own.
+        /// Below `WindDrift.PushHeightM` - one metre - no *new* wind is applied at all, both terms,
+        /// and the frame is counted as gated rather than skipped: a disc down there is landing,
+        /// rolling or about to be handed back, and the wind it is sitting in is the ground's boundary
+        /// layer rather than the air the throw flew through. The shipped step gates only its push
+        /// there; its airspeed term reads the hole's wind at any height, and carrying that drag onto a
+        /// disc whose whole flight is a played-back path is what moved a disc that had already met the
+        /// ground. What the wind took off the path above a metre stays in the disc's velocity below it
+        /// - that momentum is the disc's own, so a gated frame returns the bias already accumulated
+        /// rather than nothing. Dropping it for a frame would be the gate applying a headwind's loss
+        /// and then taking it back, which is the flicker a flight read as noise rather than as air.
         /// </summary>
         private Vector3 WindStep(Vector3 pos, Vector3 vel, double dt)
         {
@@ -1180,11 +1257,11 @@ namespace TechDiscInput
             {
                 if (_windSaid == "")
                     _windSaid = "the wind could not be read: " + e.GetType().Name;
-                return Vector3.zero;
+                return HeldBias();
             }
 
             _windSamples++;
-            if (w.sqrMagnitude < 1e-8f) return Vector3.zero;
+            if (w.sqrMagnitude < 1e-8f) return HeldBias();
             if (w.magnitude > _windSampleMax) _windSampleMax = w.magnitude;
 
             // The height gate, before either term is read. The sample is counted above because it
@@ -1193,7 +1270,7 @@ namespace TechDiscInput
             if (!WindDrift.FeelsWind(ground))
             {
                 _windGatedFrames++;
-                return Vector3.zero;
+                return HeldBias();
             }
 
             var W = new D3(w.x, w.y, w.z);
@@ -1205,36 +1282,40 @@ namespace TechDiscInput
             var up = new Vector3((float)UP.X, (float)UP.Y, (float)UP.Z);
             double mass = _massKg > 1e-6 ? _massKg : 0.175;
 
-            D3 accel = new D3(0, 0, 0);
-            bool any = false;
-            D3 push;
-            if (WindDrift.PushAccel(W, V, UP, ground, mass, out push)) { accel = accel.Plus(push); any = true; }
-
             // The drag the changed airspeed adds, read off the disc's own curve asset at the
             // angle of attack the game would have computed for this frame. TunedFlight's scales
             // are bypassed for the read, the same way the aero probe bypasses them: this is the
-            // asset's coefficient, and a tuning is not weather.
+            // asset's coefficient, and a tuning is not weather. With no curve asset there is no
+            // coefficient to read, and 0 says so to StepAccel, which then applies the push alone -
+            // exactly what this step did before the shape existed.
+            double cd = 0.0;
             if (_curves != null && _areaM2 > 1e-9)
             {
                 double aoa = (Vector3.Angle(vel, up) - 90f) * Math.PI / 180.0;
-                double cd;
                 TunedFlight.AssetRead = true;
                 try { cd = _curves.GetCd((float)aoa); }
                 catch (Exception) { cd = 0.0; }
                 finally { TunedFlight.AssetRead = false; }
-                D3 drag;
-                double dragFraction = WindDragFraction();
-                if (dragFraction > 0.0 && WindDrift.DragDeltaAccel(W, V, cd, _areaM2, mass, out drag))
-                { accel = accel.Plus(drag.Times(dragFraction)); any = true; }
             }
 
-            if (!any) return Vector3.zero;
-            _windBias = WindDrift.Integrate(_windBias, accel.Times(WindStrength()), dt, MaxWindBiasMps);
+            D3 accel;
+            if (!WindDrift.StepAccel(W, V, UP, ground, cd, _areaM2, mass,
+                                     WindStrength(), WindDragFraction(), WindPushFraction(),
+                                     WindDragShapeValue(), out accel))
+                return HeldBias();
+
+            _windBias = WindDrift.Integrate(_windBias, accel, dt, MaxWindBiasMps);
             if (_windBias.Length >= MaxWindBiasMps - 1e-3 && _windSaid == "")
                 _windSaid = $"the wind bias reached its {MaxWindBiasMps:0} m/s cap, so the disc was held " +
                             "to that much off the path";
-            return new Vector3((float)_windBias.X, (float)_windBias.Y, (float)_windBias.Z);
+            return HeldBias();
         }
+
+        /// <summary>The velocity the wind has taken off the path so far, in Unity's axes. Returned
+        /// on every frame - the frame that applied a term and the frames that applied nothing -
+        /// because the bias is momentum the disc already has, not a force that expires.</summary>
+        private Vector3 HeldBias() =>
+            new Vector3((float)_windBias.X, (float)_windBias.Y, (float)_windBias.Z);
 
         /// The bias read in the thrower's words: along the aim's line and to their right, which
         /// is what a telemetry row says about a flight.

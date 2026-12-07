@@ -1,0 +1,31 @@
+# Tee A tailwind cells - the air driving the disc, at four speeds.
+#
+# The same tee, the same release line, the same shape of file as rows-head.csv, with the along-line
+# air positive. This is the branch the committed rows say least about: a 5 m/s tailwind gave a
+# path-driven disc 27.7 m where the game's disc gained 1.7 m, and no row has ever been thrown at
+# any other tail speed at any tee. The gate is carry within 3 m at 2.5 and 5 m/s and within 5 m at
+# 7.5 and 10.
+#
+# The calm pair of this file, thrown with the wind term on.
+#
+# Every row's delta is read against these rows, so the calm pair sits in each file rather than in
+# one shared file: a wind's carry loss should be computable from the file it came from, at the same
+# tee, on the same release line, in the same session. `clean=1` only, and a row the harness drops
+# is dropped (`--max-retries 0`), not re-aimed.
+
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind
+1,Ac-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+2,Ac-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+3,Ac-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,0/0/0
+4,At25-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,+2.5/0/0
+5,At25-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,+2.5/0/0
+6,At25-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,+2.5/0/0
+7,At5-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,+5/0/0
+8,At5-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,+5/0/0
+9,At5-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,+5/0/0
+10,At75-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,+7.5/0/0
+11,At75-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,+7.5/0/0
+12,At75-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,+7.5/0/0
+13,At10-s1,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,+10/0/0
+14,At10-s2,sim,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,+10/0/0
+15,At10-g,game,55.000,1117.985,0.000,0.000,8.000,136.000,7/5/0/175,+10/0/0

@@ -780,8 +780,10 @@ namespace TechDiscModGui
                 "catches no wind at all. The disc's pose comes from the path every frame, so the game's lift " +
                 "and pitching moment are NOT put back on it: a torque has nothing to turn, and the lift " +
                 "the wind would add is about four tenths of a g at a 5 m/s headwind, which climbs a disc " +
-                "out of its own path. How hard those two push is two keys of the file's own, " +
-                "TechDisc.WindStrength and TechDisc.WindDragFraction, and the wind paragraph at the end " +
+                "out of its own path. How hard those two push is four keys of the file's own, " +
+                "TechDisc.WindStrength on both together, TechDisc.WindDragFraction and " +
+                "TechDisc.WindPushFraction on each half alone, and TechDisc.WindDragShape on which " +
+                "drag the along-line wind is read through, and the wind paragraph at the end " +
                 "of this note says what each of them is worth. " +
                 "All five are Tech Disc corrections in one respect: they are put on a disc thrown with " +
                 "your Tech Disc and on nothing else. A disc thrown with the in-game controls flies the " +
@@ -826,17 +828,32 @@ namespace TechDiscModGui
                 "5 m/s headwind and 0/5/0 a wind blowing to the thrower's right - steady, no gust, so a " +
                 "repeated row repeats. Empty leaves the hole's own wind, and a harness row's own wind " +
                 "column outranks the box. Both are harness switches: normal play leaves them off and " +
-                "empty. Two more keys in the file set how hard the wind pushes: TechDisc.WindStrength " +
+                "empty. Four more keys in the file set how hard the wind pushes: TechDisc.WindStrength " +
                 "on both terms together (1 is the game's own accelerations, and 0.5 is the default, half of " +
-                "them, because the accelerations belong to a response a path cannot carry) and " +
+                "them, because the accelerations belong to a response a path cannot carry - a stopgap, not " +
+                "a fit: at half a 5 m/s headwind still costs about 20 m where the game lost 14.1 m, a " +
+                "tailwind still gives back about 14 m where the game gained 1.7 m, and the crosswind, the " +
+                "one term that matched at 1, drifts about half as far as the game's disc) and " +
                 "TechDisc.WindDragFraction " +
                 "on the drag half alone, which is the half that does not transfer well - at Minoka Springs " +
                 "a 5 m/s crosswind moved the game's disc 13.1 m downwind and a disc flying the path 11.7 m, " +
                 "which matches, while a 5 m/s headwind cost the game's throw 14.1 m of carry and cost the " +
                 "same throw on the path 40.8 m, because the wind's extra lift and the pitching moment that " +
                 "settles it are the halves a path cannot take. 0.35 on that key lands the headwind at " +
-                "-14.4 m. analysis\\flight-comparison\\wind-minoka\\README.md is the " +
-                "measurement. " +
+                "-14.4 m, and it lands a 10 m/s one at -35.6 m against the game's -40.5 m, which is why one " +
+                "constant is not a fit. TechDisc.WindPushFraction is the crosswind half alone, at 1 because " +
+                "that half measured right and is not expected to move; it is a key so that an oblique wind - " +
+                "along and across at once - can be read as one half or the other. TechDisc.WindDragShape is " +
+                "the third thing: Shipped is the flat 1 above, Fitted is a curve over the along-line air that " +
+                "leaves about 0.35 of the drag delta at a 5 m/s headwind and about 0.06 of it at a 5 m/s " +
+                "tailwind, because the half a path cannot carry is lift and climb against a headwind and lift " +
+                "loss and an early drop with a tailwind. Its default is Shipped: the curve has one measured " +
+                "anchor, and the gate plans\\wind-refit-on-a-path.md sets for it - the fitted shape agreeing " +
+                "with the game's flight at Minoka Springs YELLOW 1 and at the Driving Range, on both the " +
+                "Explorer and the Captain - is unmet, so nothing anybody plays on reads an unfitted curve. " +
+                "analysis\\flight-comparison\\wind-minoka\\README.md is the measurement, " +
+                "and a coupled wind response belongs to TechDisc.FlightEngine = TunedBaseGameEngine, where " +
+                "the game's aerodynamics own the attitude. " +
                 "The Driving Range is a course rather than a switch on your holes: one huge flat field " +
                 "of " + DrivingRange.FieldSpanM.ToString("0") + " m with nothing standing in its play area and " +
                 "no air moving in it (" + DrivingRange.ConditionName + " " + DrivingRange.ConditionWindSpeed.ToString("0.0") +

@@ -131,7 +131,9 @@ Three things follow, and they are the answer:
 | --- | --- | --- |
 | `TechDisc.SimulatedFlightWind` | `false` | put the game's two transferable wind terms on a disc flying a path. Off asks for nothing and adds nothing, and normal play leaves it off |
 | `TechDisc.WindStrength` | `0.5` | both terms together, 0 to 2. `1` is the shipped step's own accelerations, which is what every run below was measured at; `0.5` is the default for play, because the shipped accelerations belong to a response a path cannot carry (see below) |
-| `TechDisc.WindDragFraction` | `1` | the drag half alone, 0 to 1. `0.35` is where a headwind's carry loss matches the game's at this tee; `1` is the shipped drag, which overshoots by ~3× |
+| `TechDisc.WindDragFraction` | `1` | the drag half alone, 0 to 1. `0.35` is where a headwind's carry loss matches the game's at this tee; `1` is the shipped drag, which overshoots by ~3×. It multiplies whichever shape `WindDragShape` chose |
+| `TechDisc.WindPushFraction` | `1` | the crosswind push alone, 0 to 1. `1` is the shipped `WindPushForce` whole and is the value the crosswind rows above support; the key exists so an oblique wind can be read as one half or the other |
+| `TechDisc.WindDragShape` | `Shipped` | which drag the along-line wind is read through: `Shipped` is the flat 1 every row in this file was thrown at, `Fitted` is the two-branch curve of [../wind-refit/README.md](../wind-refit/README.md) |
 | `Debug.WindOverride` | empty | the wind a session throws, `along/across/up` m/s against each throw's aim, steady |
 | a row's `wind` column | absent | one row's wind, outranking the box |
 | `Debug.NoWind` | `false` | still air, and it outranks a named wind |
@@ -185,7 +187,13 @@ ran is this build's known hazard, so the counts are the check that it did.
   delta is read off the disc's own velocity and a disc slowed less keeps a bigger airspeed
   difference. [../../../plans/wind-refit-on-a-path.md](../../../plans/wind-refit-on-a-path.md) is the refit
   that replaces the halved default with a fitted two-branch curve, and what it has to throw to get
-  one.
+  one. [../wind-refit/README.md](../wind-refit/README.md) is that refit's own folder: the curve and
+  where each anchor came from, the cells at both tees, the gate, and its residuals. This tee is its
+  tee A - `bash analysis/flight-comparison/wind-refit/run-refit.sh a-head` (or `a-tail`, `a-cross`,
+  `a-oblique`, `a-stopgap`), which runs the `head`, `tail`, `cross`, `oblique` and `stopgap` variants
+  of `run-wind.sh` with the rows of this folder's `rows-head.csv` and friends. None of those rows has
+  been thrown yet, and the committed sim rows of this file cannot be reused for the fit: they were
+  thrown before the metre-high gate existed.
 - **The path's ground is still its own flat plane**, `maxVerticalDrop` below the release, so the
   wind cannot move a disc onto terrain the path never saw; the disc is handed back to the game at
   the real ground, and the roll from there is the game's.
