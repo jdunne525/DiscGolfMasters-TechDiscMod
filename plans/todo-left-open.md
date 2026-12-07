@@ -152,16 +152,18 @@ panel is what the installer is for".
    putter's mold is still flown on the code's preset tables and on the base numbers, and no mold's
    capture was taken at the angles a putt flies at. Item 7 is the other half of what is still open.
 
-9. **Wind on a simulated path is two terms, not the wind.** The panel's
+9. **Wind on a simulated path is three terms, not the wind.** The panel's
    `Tech disc physics engine, with wind simulation` radio - `TechDisc.FlightEngine =
    TechDiscWithWind`, which writes the switch below - is what asks for a wind on a path today, and
    `TechDisc.ForceDisableWind` takes that wind away again whatever is selected.
    `TechDisc.SimulatedFlightWind`
    (`src\TechDiscInput.Il2Cpp\WindDrift.cs`, `SimulatedFlight.WindStep`) puts the game's own
    `WindPushForce` and the drag the changed airspeed adds onto a disc flying a `POST /v2/flights`
-   path, and that is the whole of what a path can take: the wind's lift half and its pitching
-   moment act on an attitude the path overwrites every frame, and the lift the wind adds is about
-   0.4 g at a 5 m/s headwind, which would climb a disc out of its own path. Measured at Minoka
+   path, and those two are the whole of what a path can take in its *velocity*: the wind's lift half
+   acts on an attitude the path overwrites every frame and the lift the wind adds is about
+   0.4 g at a 5 m/s headwind, which would climb a disc out of its own path. Its pitching moment has
+   since been added as the third term, as an attitude rather than a torque - `src\TechDiscInput.Il2Cpp\WindLean.cs`
+   and `TechDisc.WindLeanFraction`, below. Measured at Minoka
    Springs YELLOW 1 against the game's own aerodynamics in a named wind
    ([../analysis/flight-comparison/wind-minoka/README.md](../analysis/flight-comparison/wind-minoka/README.md)):
    the push matches - a 5 m/s crosswind moved the game's disc 13.1 m downwind and a path's disc
@@ -208,6 +210,31 @@ panel is what the installer is for".
    shipped build since the disc's rotation changed - the spin the path carries (`DiscAttitude.cs`) is
    measured by `tools\panel-test.cmd` and not yet by a trail file, because the machine was locked
    (`LockApp`) before the menu walk reached a hole.
+
+   The third wind term, and the one the paragraph above said a path could not carry: the game scales
+   its `PitchingMoment` by the same airspeed squared that scales its drag, and a spinning disc answers
+   that torque by walking its axis, which is the turnover a thrower calls turn and fade. Implemented:
+   `WindLean.cs` states the law the shipped game's own captured trails gave - the axis walks at
+   `moment / ((jz - jxy) * mass * spin)`, with the game's 0.95 transverse damping on it
+   ([../analysis/tuned-physics/attitude-trails.md](../analysis/tuned-physics/attitude-trails.md),
+   reproduced to within 2.7 deg of roll with nothing fitted) - on the moment's *wind part* only, so the
+   turn and fade the servers already put on the path are not counted twice; `SimulatedFlight` walks the
+   disc's axis about its own line of flight, which is the roll a gyroscopic turn of the axis is and what
+   leaves the angle of attack where the next frame reads it, and writes it as the disc's pose beside the
+   path's lean, never into the body's angular velocity; `TechDisc.WindLeanFraction` says how much of it
+   runs, 0 to 1 and 1 by default, and it is separate from the drag and push fractions because it is a
+   separate term - those move the disc's velocity, this moves its attitude, and a run can want one
+   without the other. The row carries `wind_lean_fraction`, `wind_lean_deg` and
+   `wind_lean_peak_deg_per_s`, and `Debug.AttitudeProbeFile` samples the same rigid body on both sides
+   of a comparison, so `roll_deg` reads the game's own turnover on a `mode=game` throw and the borrowed
+   one on a path throw at the same wind. Unmeasured, and it is the only wind term with no thrown row:
+   its magnitude is derived from calm-air trails, not from a wind. What settles it is the wind-refit
+   route with `Debug.AttitudeProbeFile` on - one tee, one disc, one named wind, `mode=game` against
+   `mode=sim`, the two trails against each other - which no session has done yet. While it is unmeasured
+   the walk is held inside 60 deg/s and 30 deg off the attitude the path asked for, and reaching either
+   ceiling is said in the handback line. `tools\panel-test.cmd` checks its arithmetic and its direction,
+   including that a headwind walks a right-hand backhand disc toward hyzer and a lefty or forehand disc
+   the other way, which is the sign a run in a wind cannot report on its own.
 
 10. **One transfer number per mold does not hold two grounds.** On the Driving Range's flat field the
     DistanceDriver's first touch sits -4.32/-1.75 m from the model's flight of the same throw

@@ -301,6 +301,22 @@ wind stays out of scope, and `todo-left-open.md` item 9 still says so.
   path overwrites cannot have, and the Minoka measurement is 40.8 m of carry lost to a 5 m/s headwind
   against the game's 14.1 m. `WindDragFraction` stays at 1 so the two halves stay separately readable,
   and a run wanting the shipped acceleration asks for `WindStrength = 1`.
+* **The wind's third term is an attitude, not a force.** `WindLean.cs` and `TechDisc.WindLeanFraction`
+  (default 1) walk the disc's axis by the *wind part* of the shipped `PitchingMoment` - the game scales
+  that moment by the airspeed squared exactly as it scales drag, and a spinning disc answers the torque
+  by precessing, which is what a thrower calls turn and fade. It is read on the moment's wind part only,
+  so the turnover the servers put on the still-air path is not counted twice, and it goes on the disc as
+  a roll of its pose about the line of flight rather than as an angular velocity, because
+  `DiscAttitude.cs` says a transverse rate written beside a spin sweeps the axis around a cone at the
+  spin rate. The rate is the axis-walk law `analysis\tuned-physics\attitude-trails.md` measured off the
+  shipped game - moment over `(jz - jxy) * mass * spin`, with the game's 0.95 transverse damping on it -
+  so unlike the two velocity halves it carries no fitted constant and is not scaled by `WindStrength`,
+  which only says whether there is wind at all. It is derived rather than thrown: `WindLean.Measured`
+  is false, the walk is held inside `MaxRateDegPerSec` and `MaxLeanDeg` with either ceiling said in the
+  handback line, and the row says what it walked in `wind_lean_deg`. The measurement that settles it is
+  a `Debug.AttitudeProbeFile` trail of a `mode=sim` throw in a named wind against the `mode=game` trail
+  of the same release at the same tee - the wind-refit route with the trail switch on - and no such row
+  has been thrown.
 * **The half is a stopgap, and the refit is written down.** Asked afterwards why half was chosen when
   the game's wind response is that different, the answer is that half was the task's own number and
   one knob - and it is wrong in three directions at once: the headwind's fitted value is 0.35, a

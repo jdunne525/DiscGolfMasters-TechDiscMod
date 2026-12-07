@@ -48,9 +48,12 @@ Three things that table says, and they are the whole argument:
 And the reason there is a gap at all is in the wind README's own rows: under a headwind the game's
 disc *climbs and stays up* — apex above the release 4.28 → 7.28 → 9.81 m and duration 8.38 → 9.91
 → 11.85 s from calm to 5 to 10 m/s — because the same airspeed increase that adds drag also adds
-lift, and the pitching moment settles the disc at a new angle of attack. A path-driven disc has
-neither half: its pose is written from the path every frame, so the wind only slows it and it lands
-early. A tailwind is the same absence in reverse — the game's disc loses lift and drops, gaining
+lift, and the pitching moment settles the disc at a new angle of attack. A path-driven disc had
+neither half: its pose was written from the path every frame, so the wind only slowed it and it
+landed early. The moment half has since been put back as an attitude walk — `WindLean.cs` rolls the
+disc's axis by the wind's part of the same moment, on the game's measured precession law — but the
+lift half is still absent, and it is the climb that lift buys which keeps the game's disc airborne,
+so the gap this plan fits is unchanged. A tailwind is the same absence in reverse — the game's disc loses lift and drops, gaining
 1.7 m, while a driven disc is simply accelerated along its path and gains 27.7 m.
 
 **So the honest answer to "why half" is:** half was the task's own number, it is one knob, and it
@@ -97,11 +100,23 @@ number nobody can defend.
 
 ### What is deliberately not fitted
 
-* **The wind's lift delta and pitching moment.** The path writes the pose every frame; a lift delta
+* **The wind's lift delta.** The path writes the pose every frame; a lift delta
   on a path already balancing gravity is about 0.4 g upward at a 5 m/s headwind and climbs the disc
-  out of its own path, and a torque has nothing to turn. Turnover relative to the wind is out of
-  scope, and a fitted carry curve is not turnover — the plan claims carry, drift and duration, not
-  attitude.
+  out of its own path. This refit claims carry, drift and duration, and the lift delta is neither.
+* **The wind's pitching moment is not fitted here - it is a term of its own.** What this plan said
+  when it was written was that a torque has nothing to turn on a disc whose pose is written every
+  frame. The torque is still not handed to the body, but the turn it produces is: the wind's
+  airspeed scales `PitchingMoment` as surely as it scales drag, and the axis that pose holds can be
+  walked by the game's own measured precession law. That is `src\TechDiscInput.Il2Cpp\WindLean.cs`
+  and `TechDisc.WindLeanFraction`, added after this plan was written, and it is deliberately not
+  part of this refit's fit: it carries no fitted constant, it reads the moment's wind part only so
+  the path's own turnover is not doubled, and it moves the disc's attitude rather than its line -
+  the spatial path this option promises to fly is untouched by it. Its magnitude is derived from
+  `analysis\tuned-physics\attitude-trails.md` rather than thrown in a wind, and the row that would
+  settle it is a `Debug.AttitudeProbeFile` trail of a simulated throw in a named wind against the
+  `mode=game` trail of the same release at the same tee, which is this plan's own route with the
+  trail switch on. Turnover is therefore no longer out of scope for a path flight; a *fitted carry
+  curve* still is not turnover, and this plan's gate is still only about carry, drift and duration.
 * **A path stretched in time.** A tempting alternative — advance the path clock slower under a
   headwind to reproduce the game's longer flight — was rejected for this refit: it moves the disc
   off its spatial path, which is the thing the option promises to fly, and it changes the handback

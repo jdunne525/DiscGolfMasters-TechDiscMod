@@ -3,7 +3,8 @@
 // The reference implementation is `_sandbox\decomp2\all\Dgm\DiscFlightBehaviour.cs`, the game's
 // own airborne step. It samples the wind once a physics step
 // (`WeatherManager.GetWindAtPos(disc position, ground distance)`) and then uses it in three
-// places, of which two can be carried onto a flight path and one cannot:
+// places, of which this file carries the two that are accelerations onto the disc's velocity and
+// hands the third to `WindLean.cs`:
 //
 //   * `AirSpeed()` - `|v| - wind along v`. Lift, drag and pitching moment are each
 //     `0.59 * airspeed^2 * area * coefficient`, so a wind scales all three together: a headwind
@@ -14,8 +15,9 @@
 //     flight and how square-on it is to the disc's face. Nothing in it depends on the disc's
 //     curve asset or its airspeed, so it transfers to anything that moves through the air.
 //   * the pitching moment about the wind frame's right axis, which is what turns the disc over.
-//     A torque cannot be handed to a disc whose attitude is being written from a path every
-//     frame, so this file does not offer it.
+//     A torque cannot be handed to a disc whose attitude is being written from a path every frame,
+//     so this file does not offer it as a force - `WindLean.cs` offers the same moment as the axis
+//     walk a spinning disc answers it with, on the moment's wind part only, put on the disc's pose.
 //
 // What this file is for is the second of those two and the drag half of the first: a disc flown
 // along a Tech Disc flight path has no aerodynamics running (the game's step is skipped for it)
@@ -41,13 +43,15 @@
 //     wind at all rather than a drag nothing down there can see.
 //   * `DefaultStrength` is 0.5 rather than the shipped step's 1. The two terms are the accelerations
 //     the game would have applied to a disc of its own, and the game has a whole response to a wind
-//     beside those accelerations - the lift the same airspeed adds, the pitching moment that turns
-//     the disc into the wind, the climb and the longer flight that follow - none of which a disc
-//     whose pose comes from a still-air path can have. Applying the accelerations whole without any
-//     of that response is what measured as a 5 m/s headwind taking 40.8 m of carry off a path-driven
-//     disc where the game's own disc lost 14.1 m
+//     beside those accelerations - the lift the same airspeed adds, the climb and the longer flight
+//     that follow - none of which a disc whose pose comes from a still-air path can have. Applying
+//     the accelerations whole without any of that response is what measured as a 5 m/s headwind
+//     taking 40.8 m of carry off a path-driven disc where the game's own disc lost 14.1 m
 //     (analysis\flight-comparison\wind-minoka\README.md), so half is what a wind is worth on a path
 //     and `TechDisc.WindStrength` is the knob a run turns when it wants the shipped acceleration.
+//     The moment half is not covered by this halving, because its law is measured against the game's
+//     own axis walk rather than inferred from these accelerations: `WindLean.cs` is asked for by
+//     `TechDisc.WindLeanFraction` and `WindStrength` only says whether there is wind at all.
 //     Half is a stopgap, not a fit: one number doing a curve's work, wrong in three directions at
 //     once - about 1.4 times too much headwind at 5 m/s, about 8 times too much tailwind, and half
 //     as much crosswind as a push term that measured right at strength 1.
@@ -106,7 +110,8 @@ namespace TechDiscInput
 
         /// <summary>WindPushForce pushes only while the disc is this far above the ground -
         /// `discBehaviour.GroundDistance > 1f` in the shipped step. It is also the height this
-        /// mod gates *both* of its terms at: see `FeelsWind`.</summary>
+        /// mod gates every wind term it applies at - both of the ones below and the attitude term of
+        /// <see cref="WindLean"/>; see `FeelsWind`.</summary>
         public const double PushHeightM = 1.0;
 
         /// <summary>
@@ -115,7 +120,8 @@ namespace TechDiscInput
         ///
         /// The shipped step gates only `WindPushForce` at 1 m; its `AirSpeed()` - and so the lift,
         /// drag and moment that read it - uses the hole's wind at any height. Both of the terms this
-        /// file offers are gated, because a disc close to the ground is a disc that has almost
+        /// file offers are gated, and so is the attitude term <see cref="WindLean"/> adds beside them,
+        /// because a disc close to the ground is a disc that has almost
         /// finished flying: it is landing, rolling, or about to be handed back to the game's engine,
         /// and a wind sample taken there is the boundary layer rather than the air the throw flew
         /// through. A headwind that stops costing carry in the last metre of a flight is not a flight
@@ -287,7 +293,9 @@ namespace TechDiscInput
         /// disc whose pose the path writes every frame gets only the drag part of it. `Shipped` leaves
         /// it whole; `Fitted` leaves <see cref="WindResponse.DragDirectionFraction"/> of it, read on
         /// `wind dot vHat` at the frame being stepped, which is what lets a headwind and a tailwind be
-        /// damped by different amounts at the same time.
+        /// damped by different amounts at the same time. The moment part is read on its own by
+        /// <see cref="WindLean"/> from the same airspeed difference, so damping this shape damps the
+        /// carry and not the turnover - which is the point of the two being separate knobs.
         /// </summary>
         internal static bool DragDeltaAccel(in D3 wind, in D3 velocity, double dragCoefficient,
                                             double areaM2, double massKg, WindDragShape shape,

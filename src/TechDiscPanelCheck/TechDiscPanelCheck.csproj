@@ -67,6 +67,15 @@
          measured here rather than by throwing a disc into a wind and hoping the curve was what the
          row flew. -->
     <Compile Include="..\TechDiscInput.Il2Cpp\WindResponse.cs" />
+    <!-- WindLean.cs is the game's wind-driven pitching moment read as the disc's turnover: the axis
+         walk the shipped `PitchingMoment` would give a spinning disc, on the moment's wind part only
+         so the path's own turn and fade are not doubled. It is the third wind term and the one
+         `WindDrift.cs` could not offer, and it is doubles and words with no Unity in it, so its
+         arithmetic, its direction and its ceilings are measured here rather than by watching a disc
+         lean in a wind the run cannot name. The direction is the part worth a check: it comes out of
+         the torque's sign, the spin's sign and the moment curve crossing zero at a flat angle of
+         attack, and a sign nobody checked makes a headwind fade a lefty disc the wrong way. -->
+    <Compile Include="..\TechDiscInput.Il2Cpp\WindLean.cs" />
     <!-- DiscAttitude.cs is how a disc flying a played-back path is spun: the throw's own spin about
          the disc's axis, plus the clamped part of the path's reported turn that lies across that
          axis. It is the file that says why writing the path's quaternion delta onto the body as its

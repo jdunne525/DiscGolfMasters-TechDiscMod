@@ -21,6 +21,14 @@
 // trail the model's rotational law is a thing that can be measured - the roll rate PhysX produced
 // at each spin rate and each pitching moment - instead of a thing absorbed into a scale.
 //
+// A flight driven by `SimulatedFlight` writes this trail from the same rigid body, so one column
+// reads both sides of a wind comparison: on a game-engine flight the game's own turnover, on a
+// simulated-path flight the path's lean plus the turnover the wind's pitching moment walked onto it
+// (`WindLean.cs`). Same wind on both sides - `Debug.WindOverride` or a harness row's `wind` column,
+// which the sim samples through the game's own `WeatherManager.GetWindAtPos` - and the two
+// `roll_deg` trails against each other are the check that says whether the borrowed term matches;
+// the telemetry row's `wind_lean_deg` column says what the sim side walked.
+//
 // `Debug.AttitudeProbeFile` names the CSV; empty writes nothing and samples nothing, so a normal
 // session pays nothing for it. Rows are kept in memory during the throw and appended when it
 // ends, next to the throw's telemetry row, because a per-frame file write on a game running at

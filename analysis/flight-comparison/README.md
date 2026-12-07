@@ -49,8 +49,10 @@ a wind does, and a `sim` row with `TechDisc.SimulatedFlightWind` on is the thing
 the wind term put on the path's velocity. `wind-minoka/README.md` is that measurement, on the open
 fairway of Minoka Springs YELLOW 1: the downwind push moves a path's disc about where it moves a
 disc of the game's own, and the drag the changed airspeed adds overshoots the game's carry by
-about three times because the wind's lift half and the moment that settles it cannot be applied to
-a pose the path overwrites every frame. Rows of these runs say which wind they flew
+about three times because the wind's lift half cannot be applied to a pose the path overwrites
+every frame, and the moment that settles the game's disc is applied only as an attitude walk
+(`src\TechDiscInput.Il2Cpp\WindLean.cs`, `wind_lean_deg`) rather than as the climb it buys the
+game's disc. Rows of these runs say which wind they flew
 (`wind_override`, in words) and what the term did (`wind_bias_along`, `wind_bias_right`,
 `wind_bias_up`, `wind_bias_samples`), and a `game` row leaves the four bias columns empty.
 

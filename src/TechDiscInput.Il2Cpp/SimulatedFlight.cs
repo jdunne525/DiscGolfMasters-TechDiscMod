@@ -29,17 +29,23 @@
 // to the rigid body as a force) and the drag the changed airspeed adds, and this component
 // integrates those two into a velocity bias added to the path's velocity every frame. A headwind
 // therefore shortens the flight, a crosswind drifts it downwind, a tailwind carries it, and the
-// disc still flies the Tech Disc path for everything else. The lift and pitching-moment halves of
-// the airspeed term are not applied and cannot be: the pose is written from the path each frame,
-// so a torque has nothing to turn, and a lift delta pushed on top of a path that already balances
-// gravity climbs the disc out of it (WindDrift's header does that arithmetic). The option is off
-// by default, and off asks for nothing and adds nothing.
+// disc still flies the Tech Disc path for everything else. The lift half of the airspeed term is not
+// applied and cannot be: the pose is written from the path each frame, so a lift delta pushed on top
+// of a path that already balances gravity climbs the disc out of it (WindDrift's header does that
+// arithmetic). The moment half of the same term is applied, as an attitude rather than as a torque:
+// the wind's airspeed scales `PitchingMoment` as surely as it scales drag, and a spinning disc
+// answers that torque by walking its axis, so `WindLean.cs` says the law and `Step` below puts the
+// walk on the disc beside the path's own lean - on the moment's wind part only, so the turn and fade
+// the path already flew are not counted twice. The option is off by default, and off asks for
+// nothing and adds nothing.
 // Two things that term holds which the shipped step does not, both of them because a driven disc is
 // not a disc the game's aerodynamics are flying: it catches no wind below a metre off the ground,
-// both terms (`WindDrift.FeelsWind`), and its strength is half the shipped step's accelerations by
+// any term (`WindDrift.FeelsWind`), and its strength is half the shipped step's accelerations by
 // default (`WindDrift.DefaultStrength`), because those accelerations belong to a response - the lift
 // the same airspeed adds, the moment that turns the disc into the wind, the climb and the longer
-// flight that follow - none of which a disc whose pose comes from a still-air path can have.
+// hang time that response brings - and a disc flying a recorded path gets none of it. The moment half
+// is not covered by that halving: its law is measured against the game's own axis walk, so it is
+// asked for by its own fraction and `TechDisc.WindStrength` only says whether there is wind at all.
 //
 // A third thing is the shape the drag half is read through (`TechDisc.WindDragShape`,
 // `WindResponse.cs`): the shipped acceleration is one shape - a flat 1 - and the fitted curve over
@@ -155,6 +161,20 @@ namespace TechDiscInput
         /// the same job.</summary>
         internal static BepInEx.Configuration.ConfigEntry<string> WindDragShapeOption;
 
+        /// <summary>TechDisc.WindLeanFraction: how much of the game's wind-driven pitching moment is
+        /// walked onto the disc's attitude, 0 to 1, default 1 - the law whole. The wind's airspeed
+        /// scales the shipped `PitchingMoment` as surely as it scales drag, and a spinning disc
+        /// answers that torque by walking its axis: a headwind raises the airspeed and walks the axis
+        /// harder the way the disc's angle of attack is already walking it - toward hyzer while it
+        /// flies nose-up, the other way while it flies nose-down - and a tailwind lowers the airspeed
+        /// and takes the walk the other way. This is that part of the game's wind handling, read on
+        /// the moment's *wind part* only (`WindLean.cs`), so the turnover the Tech Disc path already
+        /// flew is not doubled. It is a separate knob because it is a separate term: the two halves of
+        /// `WindDrift` move the disc's velocity and this moves its attitude, and a run that wants the
+        /// velocity terms without the attitude change - or the attitude change without the carry -
+        /// asks for one of them.</summary>
+        internal static BepInEx.Configuration.ConfigEntry<float> WindLeanFractionOption;
+
         /// The most the wind may take the disc's velocity away from the path's own, in m/s. The
         /// bias is flown, so a disc 30 m/s off its path is no longer flying it.
         private const double MaxWindBiasMps = 15.0;
@@ -225,6 +245,18 @@ namespace TechDiscInput
             return WindResponse.TryParse(v, out var shape) ? shape : WindResponse.DefaultShape;
         }
 
+        /// How much of the wind's moment law is walked onto the disc's attitude. Clamped to 0..1 for
+        /// the same reason the two fractions are: it is a share of a term the game applies whole, and
+        /// above 1 the walk would be a turnover the game's disc does not have. An unreadable entry
+        /// answers the default, which is the law whole.
+        internal static double WindLeanFraction()
+        {
+            float v = WindLeanFractionOption == null ? (float)WindLean.DefaultFraction : WindLeanFractionOption.Value;
+            if (float.IsNaN(v)) return WindLean.DefaultFraction;
+            if (v < 0f) return 0.0;
+            return v > WindLean.MaxFraction ? WindLean.MaxFraction : v;
+        }
+
         private PlayerBehaviour _player;
 
         // The request in flight (or already answered).
@@ -269,6 +301,20 @@ namespace TechDiscInput
         /// moved nothing is otherwise read as the term not running.
         private int _windGatedFrames;
         private string _windSaid = "";
+        /// <summary>The disc's diameter, which the wind's moment is read against: the shipped
+        /// `PitchingMoment` is `0.59 * airspeed^2 * area * diameter * GetCm(aoa)`.</summary>
+        private double _diameterM;
+        /// <summary>`(jz - jxy) * mass` for the disc being flown - the denominator the measured
+        /// axis-walk law divides by (`WindLean.PrecessionInertiaKgM2`). 0 when the mold answers no
+        /// such difference, which turns the attitude term off rather than guessing a rate.</summary>
+        private double _precessKgM2;
+        /// <summary>The wind's turnover so far, in degrees about the line of flight, positive being
+        /// the walk toward hyzer for a right-hand backhand throw. Held inside
+        /// <see cref="WindLean.MaxLeanDeg"/>; it is put on the disc as a rotation of the path's lean,
+        /// and it is what the game inherits at the handback.</summary>
+        private double _windLeanDeg;
+        private double _windLeanPeakDegPerSec;
+        private int _windLeanFrames;
 
         // The disc's rotation. `_releaseSpinRad` is the spin about the disc's own axis the game put
         // on the body when it threw it, `_spinRad` the same spin bled at the game's own rate to
@@ -293,6 +339,13 @@ namespace TechDiscInput
         /// game gave it.</summary>
         private D3 _normal0;
         private D3 _poseUp;
+        /// <summary>The axis the disc actually sits on this frame: the path's lean (`_poseUp`) rolled
+        /// by the wind's turnover about the line of flight. With the wind lean off, or a path that
+        /// never sampled a wind, this is `_poseUp` and nothing about a driven disc's rotation changes.
+        /// It is what the pose is tipped to, what the spin is written along, what the wind sample is
+        /// measured against and what the game inherits at the handback - the disc's axis, in one
+        /// number, from whichever of the two engines moved it.</summary>
+        private D3 _axisUp;
         private bool _normalSet;
         /// <summary>How far the game's release pose and the path's release attitude disagreed, in
         /// degrees, and how far the disc's axis sat off the direction the path asked for while it
@@ -392,9 +445,10 @@ namespace TechDiscInput
                    "its airspeed term adds, integrated into the disc's velocity beside the path, and only " +
                    $"while the disc is above {WindDrift.PushHeightM:0.#} m off the ground - below that it catches no " +
                    "wind at all, both terms, where the shipped step gates only its push (WindDrift.FeelsWind). " +
-                   "The lift and moment halves of the airspeed term are not applied: the pose comes " +
-                   "from the path every frame, so there is nothing for a torque to turn and a lift " +
-                   $"delta would climb the disc out of the path (TechDisc.SimulatedFlightWind, " +
+                   "The lift half of the airspeed term is not applied - a lift delta would climb the disc " +
+                   "out of its own path - while its moment half is applied as an attitude rather than as a " +
+                   "torque, because a torque has nothing to turn when the pose is written every frame but " +
+                   "the axis that pose holds can still be walked (TechDisc.SimulatedFlightWind, " +
                    $"TechDisc.WindStrength, {WindDrift.DefaultStrength:0.##} by default - the shipped step's whole " +
                    "acceleration on a disc that has none of the game's response to a wind took three times " +
                    "the carry a headwind cost the game's own disc, which is why the default is half of it), " +
@@ -406,7 +460,9 @@ namespace TechDiscInput
                    "(TechDisc.WindPushFraction - the push is the half that matched the game, so it is " +
                    "asked for whole unless a run says otherwise), and read through " +
                    WindResponse.Text(WindDragShapeValue()) + " (TechDisc." + WindResponse.ConfigKey + ": " +
-                   WindResponse.AnchorLine() + ")";
+                   WindResponse.AnchorLine() + ")" +
+                   "; and the wind's moment half: " + WindLean.Text(WindLeanFraction()) +
+                   " (TechDisc." + WindLean.ConfigKey + ", " + WindLean.ScaleLine(24.6) + ")";
         }
 
         /// <summary>Ask the API for this throw's flight. Called when a throw is armed, which is
@@ -597,11 +653,22 @@ namespace TechDiscInput
             c._curves = t.flightCurves;
             var mold = t.disc == null ? null : t.disc.Mold;
             c._areaM2 = mold == null ? 0.0 : WindDrift.DiscArea(mold.diameter);
+            c._diameterM = mold == null ? 0.0 : mold.diameter;
             c._massKg = c._rb.mass;
+            // The mold's own two inertia constants, which are what `SetInertiaTensor` wrote onto the
+            // rigid body this disc is flying on. The measured axis-walk law divides by their
+            // difference times the mass, so a disc's turnover under a wind is read on the disc's own
+            // inertia rather than on a typical one; a mold that answers no difference answers 0 and
+            // the term stays off for it.
+            c._precessKgM2 = mold == null ? 0.0
+                : WindLean.PrecessionInertiaKgM2(c._rb.mass, mold.jxy, mold.jz);
             c._windBias = new D3(0, 0, 0);
             c._windSamples = 0;
             c._windSampleMax = 0;
             c._windGatedFrames = 0;
+            c._windLeanDeg = 0;
+            c._windLeanPeakDegPerSec = 0;
+            c._windLeanFrames = 0;
             c._windSaid = "";
 
             // The disc's spin, taken from the body the game just threw. `DiscBehaviour.Throw` calls
@@ -644,6 +711,9 @@ namespace TechDiscInput
             c._last.WindPushFraction = WindOn ? WindPushFraction() : 0.0;
             c._last.WindDragShapeKey = WindOn ? WindResponse.Key(WindDragShapeValue()) : "";
             c._last.WindGatedFrames = 0;
+            c._last.WindLeanFraction = WindOn ? WindLeanFraction() : 0.0;
+            c._last.WindLeanDeg = 0;
+            c._last.WindLeanPeakDegPerSec = 0;
             c._last.WindNote = "";
             c._haveLast = true;
 
@@ -660,6 +730,7 @@ namespace TechDiscInput
             var releaseUp = c._releaseRot * UnityEngine.Vector3.up;
             c._releaseUp = new D3(releaseUp.x, releaseUp.y, releaseUp.z).Normalized();
             c._poseUp = c._releaseUp;
+            c._axisUp = c._releaseUp;
             c._normalSet = c._flying.SampleNormalAt(0.0, out var n0x, out var n0y, out var n0z);
             if (c._normalSet)
             {
@@ -756,6 +827,18 @@ namespace TechDiscInput
             /// <see cref="WindDrift.PushHeightM"/> off the ground. The fit wants to know how much of a
             /// flight the gate took away; a log line is not a column a row is sorted on.</summary>
             internal int WindGatedFrames;
+            /// <summary><c>TechDisc.WindLeanFraction</c> as it ran: how much of the game's wind-driven
+            /// moment law was walked onto the disc's attitude. 0 when the wind was off, which is what
+            /// makes an off row provably a disc that held its path's attitude.</summary>
+            internal double WindLeanFraction;
+            /// <summary>The wind's turnover at the handback, in degrees about the line of flight,
+            /// positive being the walk toward hyzer for a right-hand backhand throw. This is the
+            /// attitude the game inherits - the thing a game-side throw's own trail would show as roll
+            /// at the same moment - and it is what a trail comparison is scored against.</summary>
+            internal double WindLeanDeg;
+            /// <summary>The fastest frame's walk, in degrees per second: the peak turnover rate the wind
+            /// asked for, which is the number the ceiling is checked against.</summary>
+            internal double WindLeanPeakDegPerSec;
             internal string WindNote;
         }
 
@@ -981,6 +1064,9 @@ namespace TechDiscInput
                 _last.WindPushFraction = WindOn ? WindPushFraction() : 0.0;
                 _last.WindDragShapeKey = WindOn ? WindResponse.Key(WindDragShapeValue()) : "";
                 _last.WindGatedFrames = _windGatedFrames;
+                _last.WindLeanFraction = WindOn ? WindLeanFraction() : 0.0;
+                _last.WindLeanDeg = _windLeanDeg;
+                _last.WindLeanPeakDegPerSec = _windLeanPeakDegPerSec;
                 _last.WindNote = _windSaid;
             }
 
@@ -1008,12 +1094,17 @@ namespace TechDiscInput
                                  (WindOn
                                      ? $"; wind term at strength {WindStrength():0.##}, drag half at {WindDragFraction():0.##} through " +
                                        $"{WindResponse.Key(WindDragShapeValue())}" +
-                                       $", push half at {WindPushFraction():0.##}, on {_windSamples} frames" +
+                                       $", push half at {WindPushFraction():0.##}, lean half at {WindLeanFraction():0.##}, " +
+                                       $"on {_windSamples} frames" +
                                        (_windGatedFrames > 0
                                            ? $" ({_windGatedFrames} sampled under {WindDrift.PushHeightM:0.#} m off the ground, where no wind term is applied)"
                                            : "") +
                                        $", strongest sample {_windSampleMax:0.0} m/s, bias at the handback " +
                                        $"{_windBiasAlong():0.##} m/s along and {_windBiasRight():0.##} m/s right" +
+                                       $"; wind lean at the handback {WindLean.LeanText(_windLeanDeg)}" +
+                                       (_windLeanFrames > 0
+                                           ? $" over {_windLeanFrames} frames, {_windLeanPeakDegPerSec:0.##} deg/s at its fastest"
+                                           : "") +
                                        (_windSaid.Length > 0 ? " (" + _windSaid + ")" : "")
                                      : "; no wind term on"));
             _disc = null;
@@ -1068,7 +1159,21 @@ namespace TechDiscInput
 
             _axes.Map(px, py, pz, out var ox, out var oy, out var oz);
             var pos = _release + new Vector3((float)ox, (float)oy, (float)oz);
-            var poseUpWas = _poseUp;
+            var axisUpWas = _axisUp;
+
+            // The velocity the disc flies this frame - the path's own, mapped into the game's world.
+            // It is mapped before the attitude is settled because the wind step below reads it: the
+            // wind's drag, the wind's push and the wind's moment are all read off the air moving past
+            // the disc, and that air is this velocity with the wind subtracted from it.
+            _axes.Map(vx, vy, vz, out var mvx, out var mvy, out var mvz);
+            var vel = new Vector3((float)mvx, (float)mvy, (float)mvz);
+
+            // The spin this frame's attitude is measured against: the release spin, bled at the
+            // game's own rate. Read before the wind step because the wind's turnover divides by it -
+            // a gyroscopic axis answers a torque at a rate inversely proportional to the spin it
+            // carries, which is why a drive turns over slowly early and a disc near the end of its
+            // flight, with less spin, leans faster.
+            _spinRad = DiscAttitude.SpinRadPerSec(_releaseSpinRad, _clock);
 
             // The direction the disc is facing this frame, and the direction the path says it
             // faces, to within one frame's turn of the axis.
@@ -1107,9 +1212,33 @@ namespace TechDiscInput
                 var lag = DiscAttitude.AngleDeg(_poseUp, want);
                 if (lag > _normalLagDeg) _normalLagDeg = lag;
                 if (dt > 1e-4) { _normalLagSum += lag; _normalLagFrames++; }
-                var moved = DiscAttitude.AngleDeg(poseUpWas, _poseUp);
-                if (moved > _axisStepDeg) _axisStepDeg = moved;
             }
+
+            // The wind, before the attitude is settled and before the velocity is written. The path's
+            // velocity is what the servers computed in still air; the bias is what the game's own wind
+            // terms would have taken off it had its aerodynamics been running for this disc, and the
+            // lean is what its pitching moment would have turned the disc over by. Both are added
+            // rather than pushed through AddForce because the velocity and the pose are overwritten
+            // every frame - a force would be gone before PhysX integrated it.
+            if (WindOn && _aeroStepsSkipped > 0)
+                vel = vel + WindStep(pos, vel, dt, axisUpWas);
+
+            // The axis the disc sits on this frame: the path's lean rolled about the line of flight by
+            // the turnover the wind's moment has walked. The walk lies across the flight line - the
+            // wind frame's right axis is perpendicular to both the disc's axis and its line of flight -
+            // so rolling the path's axis about the direction the disc is flying is the walk, and it
+            // leaves the angle of attack alone, which is what a roll about the flight line does.
+            // A frame with no wind lean gets `_poseUp` back unchanged, so a still-air flight is driven
+            // exactly as it was before this term existed.
+            var flyDir = new D3(vel.x, vel.y, vel.z);
+            _axisUp = _windLeanDeg == 0.0 || flyDir.IsZero
+                ? _poseUp
+                : DiscAttitude.RotateAbout(_poseUp, flyDir, _windLeanDeg);
+
+            // How far this frame moved the axis the disc actually sits on, path lean and wind lean
+            // together. With no wind lean this is the number it was before the turnover term existed.
+            var axisMoved = DiscAttitude.AngleDeg(axisUpWas, _axisUp);
+            if (axisMoved > _axisStepDeg) _axisStepDeg = axisMoved;
 
             // The disc's angular velocity: its spin along its own axis and nothing across it.
             //
@@ -1134,18 +1263,17 @@ namespace TechDiscInput
             //
             // The lean's rate is still kept in what the flight reports, because it is part of what the
             // game is handed at the ground: the disc the game takes over is leaning the way the path
-            // says it is, and its `AngularDragForce` damps that part by 5% a step the way it damps any
-            // transverse spin. The lean itself goes on the disc as a pose, below, and a pose cannot
-            // tilt the axis anything spins about.
+            // says it is and the wind has turned it, and its `AngularDragForce` damps that part by 5% a
+            // step the way it damps any transverse spin. The lean itself goes on the disc as a pose,
+            // below, and a pose cannot tilt the axis anything spins about.
             var lean = new D3(0, 0, 0);
             if (dt > 1e-4)
             {
-                if (DiscAttitude.NormalTurn(poseUpWas, _poseUp, out var turnAxis, out var turnDeg))
-                    DiscAttitude.AttitudeRate(turnAxis, turnDeg, dt, _poseUp, out lean);
+                if (DiscAttitude.NormalTurn(axisUpWas, _axisUp, out var turnAxis, out var turnDeg))
+                    DiscAttitude.AttitudeRate(turnAxis, turnDeg, dt, _axisUp, out lean);
 
-                _spinRad = DiscAttitude.SpinRadPerSec(_releaseSpinRad, _clock);
-                _lastAngVel = DiscAttitude.AngularVelocity(DiscAttitude.SpinVector(_poseUp, _spinRad), lean);
-                var bodySpin = DiscAttitude.SpinVector(_poseUp, _spinRad);
+                _lastAngVel = DiscAttitude.AngularVelocity(DiscAttitude.SpinVector(_axisUp, _spinRad), lean);
+                var bodySpin = DiscAttitude.SpinVector(_axisUp, _spinRad);
                 _rb.angularVelocity = new Vector3((float)bodySpin.X, (float)bodySpin.Y,
                                                   (float)bodySpin.Z);
                 _spinFrames++;
@@ -1153,21 +1281,21 @@ namespace TechDiscInput
 
             // The lean, put on the disc as its pose: the body's own rotation, which already carries
             // the spin PhysX turned it by, tipped so that its axis lands on the direction the path
-            // asks for. Tipping the body's rotation rather than writing one built from the release
-            // pose is deliberate - the spin phase is left to the body, because a disc is symmetric
-            // about its own axis and the only thing that phase moves is its stamp, and because a pose
-            // written from here would have to agree with PhysX about which way a spin turns or the
-            // stamp would strobe between the two.
+            // asks for, with the wind's turnover on top of it. Tipping the body's rotation rather than
+            // writing one built from the release pose is deliberate - the spin phase is left to the
+            // body, because a disc is symmetric about its own axis and the only thing that phase moves
+            // is its stamp, and because a pose written from here would have to agree with PhysX about
+            // which way a spin turns or the stamp would strobe between the two.
             var pose = _rb.rotation;
             var tilted = false;
             var bodyUp = _rb.rotation * UnityEngine.Vector3.up;
             if (!_disc.IsGrounded)
             {
-                var bodyOffPose = DiscAttitude.AngleDeg(new D3(bodyUp.x, bodyUp.y, bodyUp.z), _poseUp);
+                var bodyOffPose = DiscAttitude.AngleDeg(new D3(bodyUp.x, bodyUp.y, bodyUp.z), _axisUp);
                 if (bodyOffPose > _bodyTrackDeg) _bodyTrackDeg = bodyOffPose;
                 if (dt > 1e-4) { _bodyTrackSum += bodyOffPose; _bodyTrackFrames++; }
             }
-            if (DiscAttitude.NormalTurn(new D3(bodyUp.x, bodyUp.y, bodyUp.z), _poseUp,
+            if (DiscAttitude.NormalTurn(new D3(bodyUp.x, bodyUp.y, bodyUp.z), _axisUp,
                                         out var tiltAxis, out var tiltDeg))
             {
                 pose = UnityEngine.Quaternion.AngleAxis(
@@ -1177,16 +1305,6 @@ namespace TechDiscInput
                 tilted = true;
             }
 
-            _axes.Map(vx, vy, vz, out var mvx, out var mvy, out var mvz);
-            var vel = new Vector3((float)mvx, (float)mvy, (float)mvz);
-
-            // The wind, before the velocity is written. The path's velocity is what the servers
-            // computed in still air; the bias is what the game's own wind terms would have taken
-            // off it had its aerodynamics been running for this disc. It is added rather than
-            // pushed through AddForce because the velocity is overwritten every frame - a force
-            // would be gone before PhysX integrated it.
-            if (WindOn && _aeroStepsSkipped > 0)
-                vel = vel + WindStep(pos, vel, dt);
             _rb.linearVelocity = vel;
 
             // How the disc is put where the path says: its position by velocity when the
@@ -1216,15 +1334,17 @@ namespace TechDiscInput
             {
                 _throw.currentSpeed = (float)(vel.magnitude * 2.23694);
                 _throw.currentRPM = (float)DiscAttitude.RpmOf(
-                    new D3(_rb.angularVelocity.x, _rb.angularVelocity.y, _rb.angularVelocity.z), _poseUp);
+                    new D3(_rb.angularVelocity.x, _rb.angularVelocity.y, _rb.angularVelocity.z), _axisUp);
             }
         }
 
         /// <summary>
-        /// One frame of the wind term: sample the wind the game's aerodynamics would be handed,
-        /// take the two accelerations the shipped step would have applied with it - each at its own
-        /// fraction, the drag half through the chosen <see cref="WindDragShape"/> - and add the
-        /// strength-weighted sum to the velocity bias this flight has accumulated.
+        /// One frame of the wind term: sample the wind the game's aerodynamics would be handed, take
+        /// the two accelerations the shipped step would have applied with it - each at its own
+        /// fraction, the drag half through the chosen <see cref="WindDragShape"/> - add the
+        /// strength-weighted sum to the velocity bias this flight has accumulated, and walk the disc's
+        /// axis by the turnover the same wind adds to the shipped pitching moment
+        /// (<see cref="WindLean"/>).
         ///
         /// The sample goes through `WeatherManager.GetWindAtPos`, which is the game's own source
         /// and the patched one, so Debug.NoWind answers calm here and Debug.WindOverride (or a
@@ -1232,7 +1352,13 @@ namespace TechDiscInput
         /// engines of a measurement run, which is the only way the two sides of a comparison mean
         /// the same weather. The height above the ground is the game's own `GroundDistance`.
         ///
-        /// Below `WindDrift.PushHeightM` - one metre - no *new* wind is applied at all, both terms,
+        /// The three terms read one wind sample and one angle of attack each: the drag delta wants
+        /// `GetCd` at the angle the game would have computed, the moment wants `GetCm` at the same
+        /// angle, and the push wants the axis the disc is being held on. Both coefficients are read
+        /// with `TunedFlight.AssetRead` set, so a tuning is never mistaken for weather - the same
+        /// bypass the aero probe uses.
+        ///
+        /// Below `WindDrift.PushHeightM` - one metre - no *new* wind is applied at all, any term,
         /// and the frame is counted as gated rather than skipped: a disc down there is landing,
         /// rolling or about to be handed back, and the wind it is sitting in is the ground's boundary
         /// layer rather than the air the throw flew through. The shipped step gates only its push
@@ -1241,9 +1367,15 @@ namespace TechDiscInput
         /// ground. What the wind took off the path above a metre stays in the disc's velocity below it
         /// - that momentum is the disc's own, so a gated frame returns the bias already accumulated
         /// rather than nothing. Dropping it for a frame would be the gate applying a headwind's loss
-        /// and then taking it back, which is the flicker a flight read as noise rather than as air.
+        /// and then taking it back, which is the flicker a flight read as noise rather than as air. The
+        /// lean holds its value on such a frame for the same reason: it is an attitude the disc has,
+        /// not a force that expires, and the game inherits it at the handback.
+        ///
+        /// `axisWas` is the axis the disc sat on entering this frame - the path's lean with whatever
+        /// wind lean the flight has already walked - because the shipped step measures the angle of
+        /// attack against `transform.up`, which is the pose the disc is actually in.
         /// </summary>
-        private Vector3 WindStep(Vector3 pos, Vector3 vel, double dt)
+        private Vector3 WindStep(Vector3 pos, Vector3 vel, double dt, D3 axisWas)
         {
             float ground = _disc == null ? 0f : _disc.GroundDistance;
             UnityEngine.Vector3 w;
@@ -1264,7 +1396,7 @@ namespace TechDiscInput
             if (w.sqrMagnitude < 1e-8f) return HeldBias();
             if (w.magnitude > _windSampleMax) _windSampleMax = w.magnitude;
 
-            // The height gate, before either term is read. The sample is counted above because it
+            // The height gate, before any term is read. The sample is counted above because it
             // says what the air was doing; what is not done is applying it to a disc that is already
             // on its way along the ground.
             if (!WindDrift.FeelsWind(ground))
@@ -1278,36 +1410,63 @@ namespace TechDiscInput
             // The disc's own axis as this flight holds it, rather than the transform's: the
             // transform is the interpolated render pose, and the axis the wind is measured against
             // is the one the disc is being held on.
-            var UP = _poseUp;
+            var UP = axisWas;
             var up = new Vector3((float)UP.X, (float)UP.Y, (float)UP.Z);
             double mass = _massKg > 1e-6 ? _massKg : 0.175;
 
-            // The drag the changed airspeed adds, read off the disc's own curve asset at the
-            // angle of attack the game would have computed for this frame. TunedFlight's scales
-            // are bypassed for the read, the same way the aero probe bypasses them: this is the
-            // asset's coefficient, and a tuning is not weather. With no curve asset there is no
-            // coefficient to read, and 0 says so to StepAccel, which then applies the push alone -
-            // exactly what this step did before the shape existed.
-            double cd = 0.0;
+            // The drag the changed airspeed adds and the moment the changed airspeed adds, both read
+            // off the disc's own curve asset at the angle of attack the game would have computed for
+            // this frame. TunedFlight's scales are bypassed for the reads, the same way the aero probe
+            // bypasses them: these are the asset's coefficients, and a tuning is not weather. With no
+            // curve asset there is no coefficient to read, and 0 says so to StepAccel, which then
+            // applies the push alone - exactly what this step did before the shape existed - and to
+            // the lean below, which does not run without a moment to read.
+            double cd = 0.0, cm = 0.0;
             if (_curves != null && _areaM2 > 1e-9)
             {
                 double aoa = (Vector3.Angle(vel, up) - 90f) * Math.PI / 180.0;
                 TunedFlight.AssetRead = true;
-                try { cd = _curves.GetCd((float)aoa); }
-                catch (Exception) { cd = 0.0; }
+                try
+                {
+                    cd = _curves.GetCd((float)aoa);
+                    cm = _curves.GetCm((float)aoa);
+                }
+                catch (Exception) { cd = 0.0; cm = 0.0; }
                 finally { TunedFlight.AssetRead = false; }
             }
 
             D3 accel;
-            if (!WindDrift.StepAccel(W, V, UP, ground, cd, _areaM2, mass,
-                                     WindStrength(), WindDragFraction(), WindPushFraction(),
-                                     WindDragShapeValue(), out accel))
-                return HeldBias();
+            if (WindDrift.StepAccel(W, V, UP, ground, cd, _areaM2, mass,
+                                    WindStrength(), WindDragFraction(), WindPushFraction(),
+                                    WindDragShapeValue(), out accel))
+            {
+                _windBias = WindDrift.Integrate(_windBias, accel, dt, MaxWindBiasMps);
+                if (_windBias.Length >= MaxWindBiasMps - 1e-3 && _windSaid == "")
+                    _windSaid = $"the wind bias reached its {MaxWindBiasMps:0} m/s cap, so the disc was held " +
+                                "to that much off the path";
+            }
 
-            _windBias = WindDrift.Integrate(_windBias, accel, dt, MaxWindBiasMps);
-            if (_windBias.Length >= MaxWindBiasMps - 1e-3 && _windSaid == "")
-                _windSaid = $"the wind bias reached its {MaxWindBiasMps:0} m/s cap, so the disc was held " +
-                            "to that much off the path";
+            // The turnover the same wind adds to the disc's own pitching moment. Read on the velocity
+            // the disc is actually flown at - the path's plus the bias this frame just took off it -
+            // because that is the velocity the game's airspeed would have been built from, and on the
+            // spin this frame carries, because a gyroscopic axis answers a torque at a rate inversely
+            // proportional to its spin. A disc whose mold answers no inertia difference, or a frame
+            // with no moment coefficient, walks nothing: there is no rate to claim for it.
+            double turnDegPerSec;
+            if (cm != 0.0 && _diameterM > 1e-9 && _precessKgM2 > 1e-12 &&
+                WindStrength() > 0.0 &&
+                WindLean.LeanRateDegPerSec(W, V.Plus(_windBias), UP, cm, _areaM2, _diameterM,
+                                           _precessKgM2, _spinRad, WindLeanFraction(),
+                                           out turnDegPerSec))
+            {
+                _windLeanDeg = WindLean.LeanAfter(_windLeanDeg, turnDegPerSec, dt);
+                if (Math.Abs(turnDegPerSec) > _windLeanPeakDegPerSec) _windLeanPeakDegPerSec = Math.Abs(turnDegPerSec);
+                _windLeanFrames++;
+                if (Math.Abs(_windLeanDeg) >= WindLean.MaxLeanDeg - 1e-3 && _windSaid == "")
+                    _windSaid = $"the wind lean reached its {WindLean.MaxLeanDeg:0} deg ceiling, so the disc " +
+                                "was held that much off the attitude its path asked for";
+            }
+
             return HeldBias();
         }
 

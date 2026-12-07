@@ -91,6 +91,7 @@ namespace TechDiscInput
             "wind_off", "wind_course", "wind_override", "wind_samples_asked", "wind_samples_calm",
             "wind_samples_named", "wind_strength", "wind_drag_fraction", "wind_push_fraction",
             "wind_drag_shape",
+            "wind_lean_fraction", "wind_lean_deg", "wind_lean_peak_deg_per_s",
             "wind_bias_along", "wind_bias_right", "wind_bias_up", "wind_bias_samples",
             "wind_gated_frames",
             "apex_y", "apex_above_release", "apex_above_ground", "apex_time",
@@ -389,10 +390,22 @@ namespace TechDiscInput
             // given. wind_gated_frames is the count SimulatedFlight already logs - the frames the
             // metre-high gate applied nothing on - because the fit wants to know how much of a flight
             // was below the metre, and a log line is not a column.
+            //
+            // wind_lean_fraction / wind_lean_deg / wind_lean_peak_deg_per_s are the wind's moment term
+            // (WindLean.cs): what share of the game's wind-driven pitching moment the sim side walked
+            // onto the disc's attitude, and how far its axis ended up rolled off the attitude its path
+            // asked for, positive being toward hyzer for a right-hand backhand throw. A trail written
+            // by Debug.AttitudeProbeFile samples the disc's own rigid body, so the same roll_deg
+            // column shows this on a sim-side flight and the game's own turnover on a game-side
+            // flight, and the two at the same wind are the comparison that says whether the term
+            // matches. A row that cannot say what it walked cannot be scored against a trail.
             Add(sb, simRow && haveSim ? sim.WindStrength : "");
             Add(sb, simRow && haveSim ? sim.WindDragFraction : "");
             Add(sb, simRow && haveSim ? sim.WindPushFraction : "");
             Add(sb, simRow && haveSim ? sim.WindDragShapeKey : "");
+            Add(sb, simRow && haveSim ? sim.WindLeanFraction : "");
+            Add(sb, simRow && haveSim ? sim.WindLeanDeg : "");
+            Add(sb, simRow && haveSim ? sim.WindLeanPeakDegPerSec : "");
             Add(sb, simRow && haveSim ? sim.WindBiasAlongMps : "");
             Add(sb, simRow && haveSim ? sim.WindBiasRightMps : "");
             Add(sb, simRow && haveSim ? sim.WindBiasUpMps : "");

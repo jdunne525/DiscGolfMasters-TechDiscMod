@@ -70,10 +70,14 @@ were solved from, which is arithmetic, not evidence. The evidence is the gate be
 
 ## What is deliberately not fitted
 
-The wind's lift delta and its pitching moment. The path writes the disc's pose every frame, so a
+The wind's lift delta. The path writes the disc's pose every frame, so a
 lift delta on a path already balancing gravity is about 0.4 g upward at a 5 m/s headwind and climbs
-the disc out of its own path, and a torque has nothing to turn. Turnover relative to the wind is out
-of scope: this curve claims carry, drift and duration, not attitude. A path stretched in time was
+the disc out of its own path. Turnover relative to the wind is not fitted here either, and no longer
+for the reason this said when it was written: the pitching moment's wind part is applied as an axis
+walk by `src\TechDiscInput.Il2Cpp\WindLean.cs` (`TechDisc.WindLeanFraction`), which moves the disc's
+attitude and not its line, carries no fitted constant, and is scored by trails rather than by this
+curve's landing rows - see [../wind-minoka/README.md](../wind-minoka/README.md).
+This curve still claims carry, drift and duration, not attitude. A path stretched in time was
 rejected for the same reason - it moves the disc off its spatial path, which is what the option
 promises to fly, and it moves the handback point. The coupled answer is a different engine:
 `TechDisc.FlightEngine = TunedBaseGameEngine`, where the game's aerodynamics own the attitude.

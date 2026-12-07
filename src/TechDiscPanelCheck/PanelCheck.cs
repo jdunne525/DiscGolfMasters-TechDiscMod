@@ -118,6 +118,7 @@ namespace TechDiscPanelCheck
             TheFlightFrameAndTheSpin();
             TheWindTerms();
             TheWindShapeAndTheFittedCurve();
+            TheWindTurnsTheDiscOver();
             TheDiscSpinOnAPath();
             TheDiscsFaceNormalOnAPath();
             TheEngineFollowsHowTheDiscWasThrown();
@@ -2469,6 +2470,151 @@ namespace TechDiscPanelCheck
             Check("the anchor line lists every anchor speed, so a run sees the curve it is flying",
                   Count(WindResponse.AnchorLine(), "m/s: head") == WindResponse.AlongAnchorMps.Length &&
                   WindResponse.AnchorLine().Contains("head 0.35") && WindResponse.AnchorLine().Contains("tail 0.06"));
+        }
+
+        // ---- the wind's moment, walked onto the disc's attitude ---------------------------
+        //
+        // The third wind term and the one `WindDrift.cs` said it could not offer: the game scales its
+        // pitching moment by the airspeed the wind changes, and a spinning disc answers that torque by
+        // walking its axis. The rate is the law `analysis\tuned-physics\attitude-trails.md` measured
+        // off the shipped game's own disc, and the direction is arithmetic on three signs - the moment
+        // coefficient's, the torque's and the spin's - which is exactly the kind of thing a run in a
+        // wind cannot tell you it got backwards except by landing a disc the wrong way.
+        //
+        // Everything here is the game's own frame and the game's own numbers: +Z along the aim, +X to
+        // the thrower's right, +Y up, a right-hand backhand spin positive about the disc's axis, the
+        // Captain of `analysis\flight-comparison\data\attitude-cap.csv` (0.21 m, 0.175 kg, jxy 0.00386,
+        // jz 0.0077, 55 mph at 1118 rpm) and the moment coefficient its own curve capture recorded.
+
+        private static void TheWindTurnsTheDiscOver()
+        {
+            var flat = new D3(0, 1, 0);
+            double area = WindDrift.DiscArea(0.21);
+            const double dia = 0.21, mass = 0.175;
+            double iPrecess = WindLean.PrecessionInertiaKgM2(mass, 0.00386, 0.0077);
+            double spin = DiscAttitude.ReleaseSpinRadPerSec(1118, false, false);
+            double rad5 = 5 * Math.PI / 180.0;
+
+            // The game reads the angle of attack as `Vector3.Angle(velocity, up) - 90`, so a disc
+            // flying flat and descending 5 degrees reads +5 there, where the captured moment curve is
+            // positive (curve-capture.csv: cm 0.0052289 at 0.0492 rad), and a disc flying flat and
+            // climbing 5 degrees reads -5, where it is negative (-0.0009469 at -0.0092 rad).
+            var descending = new D3(0, -Math.Sin(rad5), Math.Cos(rad5)).Times(24.6);
+            var climbing = new D3(0, Math.Sin(rad5), Math.Cos(rad5)).Times(24.6);
+            const double cmDown = 0.0052289106, cmUp = -0.0009468943;
+            var head = new D3(0, 0, -5);
+            var tail = new D3(0, 0, 5);
+
+            Check("the denominator the law divides by is the mold's own inertia difference times its mass",
+                  Near(iPrecess, (0.0077 - 0.00386) * 0.175, 1e-12) &&
+                  WindLean.PrecessionInertiaKgM2(mass, 0.0077, 0.0077) == 0.0 &&
+                  WindLean.PrecessionInertiaKgM2(0.0, 0.00386, 0.0077) == 0.0 &&
+                  WindLean.PrecessionInertiaKgM2(mass, 0.0077, 0.00386) == 0.0);
+            Check("twice that inertia walks the axis half as fast, which is what a heavier mold does",
+                  WindLean.LeanRateDegPerSec(head, descending, flat, cmDown, area, dia, iPrecess, spin, 1.0, out var one) &&
+                  WindLean.LeanRateDegPerSec(head, descending, flat, cmDown, area, dia, 2.0 * iPrecess, spin, 1.0, out var twice) &&
+                  Near(twice, one / 2.0, 1e-9));
+
+            // The subtraction is the whole of the point: the path already flew the disc's own moment,
+            // so the wind is asked for the difference between the moment at its airspeed and the moment
+            // at the disc's speed, and calm air answers 0 rather than a turnover.
+            Check("calm air accounts for no moment at all, so a simulated disc holds its path's attitude",
+                  Near(WindLean.MomentDeltaNum(new D3(0, 0, 0), descending, cmDown, area, dia), 0.0, 1e-12) &&
+                  !WindLean.LeanRateDegPerSec(new D3(0, 0, 0), descending, flat, cmDown, area, dia,
+                                              iPrecess, spin, 1.0, out _));
+            Check("a headwind's moment delta is the difference of the two squares of airspeed, read on the disc's own coefficient",
+                  Near(WindLean.MomentDeltaNum(head, descending, cmDown, area, dia), 0.006056, 1e-6) &&
+                  WindLean.MomentDeltaNum(tail, descending, cmDown, area, dia) < 0.0);
+            Check("a wind straight across the line of flight changes no airspeed, so it walks no moment either",
+                  Near(WindLean.MomentDeltaNum(new D3(5, 0, 0), descending, cmDown, area, dia), 0.0, 1e-12) &&
+                  !WindLean.LeanRateDegPerSec(new D3(5, 0, 0), descending, flat, cmDown, area, dia,
+                                              iPrecess, spin, 1.0, out _));
+            Check("the wind's share of the calm moment is the ratio of those squares, which is what the startup line quotes",
+                  Near(WindLean.MomentScale(24.6, -5.0), 0.4478, 1e-3) &&
+                  Near(WindLean.MomentScale(24.6, -10.0), 0.9783, 1e-3) &&
+                  Near(WindLean.MomentScale(24.6, 5.0), -0.3652, 1e-3) &&
+                  WindLean.MomentScale(24.6, 0.0) == 0.0 &&
+                  WindLean.MomentScale(0.0, -5.0) == 0.0);
+
+            Check("a headwind walks a descending right-hand backhand disc toward hyzer, at the measured law's rate",
+                  WindLean.LeanRateDegPerSec(head, descending, flat, cmDown, area, dia, iPrecess, spin, 1.0, out var hyzer) &&
+                  Near(hyzer, 4.206, 0.02) && hyzer > 0.0);
+            Check("a tailwind of the same speed takes the walk back the other way, because it lowers the airspeed",
+                  WindLean.LeanRateDegPerSec(tail, descending, flat, cmDown, area, dia, iPrecess, spin, 1.0, out var back) &&
+                  Near(back, -3.432, 0.02) && back < 0.0);
+            Check("doubling the wind more than doubles the walk, because the moment goes with the square",
+                  WindLean.LeanRateDegPerSec(new D3(0, 0, -10), descending, flat, cmDown, area, dia, iPrecess, spin, 1.0, out var strong) &&
+                  strong > 2.0 * hyzer && Near(strong, 9.185, 0.02));
+            Check("the coefficient's own sign decides which way the axis goes, so the turn half of a throw walks the other way",
+                  WindLean.LeanRateDegPerSec(head, climbing, flat, cmUp, area, dia, iPrecess, spin, 1.0, out var turn) &&
+                  turn < 0.0);
+            Check("the fraction scales the walk, and 0 turns the attitude term off while the wind keeps moving the disc",
+                  WindLean.LeanRateDegPerSec(head, descending, flat, cmDown, area, dia, iPrecess, spin, 0.5, out var half) &&
+                  Near(half, hyzer / 2.0, 1e-9) &&
+                  !WindLean.LeanRateDegPerSec(head, descending, flat, cmDown, area, dia, iPrecess, spin, 0.0, out _));
+            Check("a lefty and a forehand mirror the whole walk through the sign of their spin, and a lefty forehand is back where it started",
+                  WindLean.LeanRateDegPerSec(head, descending, flat, cmDown, area, dia, iPrecess,
+                      DiscAttitude.ReleaseSpinRadPerSec(1118, true, false), 1.0, out var lefty) &&
+                  Near(lefty, -hyzer, 1e-9) &&
+                  WindLean.LeanRateDegPerSec(head, descending, flat, cmDown, area, dia, iPrecess,
+                      DiscAttitude.ReleaseSpinRadPerSec(1118, false, true), 1.0, out var forehand) &&
+                  Near(forehand, -hyzer, 1e-9) &&
+                  Near(DiscAttitude.ReleaseSpinRadPerSec(1118, true, true), spin, 1e-9));
+            Check("a disc whose spin has bled away is not walked, because a gyroscopic axis answers with its spin",
+                  !WindLean.LeanRateDegPerSec(head, descending, flat, cmDown, area, dia, iPrecess,
+                      WindLean.MinSpinRadPerSec * 0.5, 1.0, out _) &&
+                  WindLean.LeanRateDegPerSec(head, descending, flat, cmDown, area, dia, iPrecess,
+                      WindLean.MinSpinRadPerSec * 2.0, 1.0, out var slow) && slow > 0.0 &&
+                  !WindLean.LeanRateDegPerSec(head, descending, flat, cmDown, area, dia, 0.0, spin, 1.0, out _));
+            Check("a disc flying on its side has no axis across its flight line to roll, so nothing is invented for it",
+                  !WindLean.LeanRateDegPerSec(new D3(0, -5, 0), new D3(0, 24.6, 0), flat, cmDown, area, dia,
+                                              iPrecess, spin, 1.0, out _));
+            Check("the rate ceiling holds a coefficient nobody measured from turning the disc onto its side",
+                  WindLean.LeanRateDegPerSec(new D3(0, 0, -300), descending, flat, 10.0, area, dia, iPrecess, spin,
+                      1.0, out var clamped) &&
+                  Near(clamped, WindLean.MaxRateDegPerSec, 1e-9) &&
+                  WindLean.MaxRateDegPerSec < DiscAttitude.MaxAttitudeRateRadPerSec * 180.0 / Math.PI);
+
+            // The walk is put on the disc as a roll about the line of flight, which is the only
+            // rotation that moves the axis the way a torque perpendicular to both does while leaving
+            // the angle of attack - and so the coefficient the next frame reads - where it was.
+            var walked = DiscAttitude.RotateAbout(flat, descending, hyzer);
+            Check("put on the disc that way, the walk tips its top to the thrower's left: toward hyzer for a right-hand backhand throw",
+                  walked.X < 0.0 &&
+                  Near(DiscAttitude.AngleDeg(walked, descending), DiscAttitude.AngleDeg(flat, descending), 1e-6) &&
+                  // The displacement of the axis is the roll angle less the small part the flight line
+                  // takes off it - this disc's axis sits 5 degrees off perpendicular to its line of
+                  // flight, which is the angle of attack - so it is read within a tenth of a degree
+                  // rather than to the last digit.
+                  Near(DiscAttitude.AngleDeg(walked, new D3(0, 1, 0)), hyzer, 0.05));
+            var walkedBack = DiscAttitude.RotateAbout(flat, descending, back);
+            Check("and the tailwind's walk tips it the other way, to the thrower's right",
+                  walkedBack.X > 0.0);
+
+            Check("a frame's walk adds to the lean the flight carries and the ceiling holds it there",
+                  Near(WindLean.LeanAfter(0.0, 10.0, 0.5), 5.0, 1e-9) &&
+                  Near(WindLean.LeanAfter(0.0, 1000.0, 1.0), WindLean.MaxLeanDeg, 1e-9) &&
+                  Near(WindLean.LeanAfter(0.0, -1000.0, 1.0), -WindLean.MaxLeanDeg, 1e-9) &&
+                  Near(WindLean.LeanAfter(0.0, 10.0, 0.0), 0.0, 1e-9));
+            Check("a walk that reverses takes the lean back rather than piling it up in one direction",
+                  Near(WindLean.LeanAfter(8.0, -4.0, 1.0), 4.0, 1e-9) &&
+                  Near(WindLean.LeanAfter(-8.0, 4.0, 1.0), -4.0, 1e-9));
+            Check("the lean is said in the thrower's words, which is what the handback line and the row print",
+                  WindLean.LeanText(0.0).Contains("no wind lean") &&
+                  WindLean.LeanText(12.0).Contains("toward hyzer") &&
+                  WindLean.LeanText(-12.0).Contains("toward turn"));
+            Check("a fraction of nothing is said as the attitude term being off rather than as the wind being off",
+                  WindLean.FractionText(0.0).Contains("OFF") &&
+                  WindLean.FractionText(1.0).Contains("whole") &&
+                  WindLean.Text(0.0).Contains("OFF") &&
+                  WindLean.Text(1.0).Contains("jz - jxy") &&
+                  WindLean.Text(1.0).Contains(WindLean.Provenance().Substring(0, 20)));
+            Check("and the startup line quotes the wind's share of the calm moment at each wind it can be thrown at",
+                  WindLean.ScaleLine(24.6).Contains("-5 m/s: 0.45x of the calm moment") &&
+                  WindLean.ScaleLine(24.6).Contains("5 m/s: -0.37x of the calm moment") &&
+                  WindLean.ScaleLine(24.6).Contains("-10 m/s: 0.98x"));
+            Check("the term says it is derived rather than thrown in a wind, so a log cannot read it as measured",
+                  !WindLean.Measured && WindLean.Text(1.0).Contains("rather than measured in a wind"));
         }
 
         // ---- the disc's spin on a played-back path --------------------------------------

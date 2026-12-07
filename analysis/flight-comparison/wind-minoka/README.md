@@ -11,9 +11,12 @@ game's wind that needs no aerodynamics to compute: two of the four things
 `DiscFlightBehaviour.FixedUpdate` does with the wind vector are accelerations, and accelerations
 can be integrated into a velocity beside the path. `TechDisc.SimulatedFlightWind` does those two
 (`src\TechDiscInput.Il2Cpp\WindDrift.cs`, `SimulatedFlight.WindStep`). The other two are a lift
-delta and a pitching moment about the wind's right axis, and neither can be applied to a disc
-whose pose the path overwrites every frame. So: wind on a simulated path is possible, partially,
-and the measurement below says how far the part reaches.
+delta and a pitching moment about the wind's right axis. The lift cannot be put on a disc whose pose
+the path overwrites every frame; the moment can be put on it as the axis walk that torque produces
+rather than as the torque, which `src\TechDiscInput.Il2Cpp\WindLean.cs` and
+`TechDisc.WindLeanFraction` now do — added after the rows below were thrown, so no row here carries
+it. So: wind on a simulated path is possible, partially, and the measurement below says how far the
+part reaches.
 
 ## What the game's own wind does, in the shipped code
 
@@ -24,7 +27,7 @@ and the measurement below says how far the part reaches.
 | --- | --- | --- |
 | `AirSpeed()` | `|v| − wind · v̂`, scaling lift, drag and pitching moment together | the **drag** half yes (a velocity change); the lift half no |
 | `WindPushForce()` | downwind push, gated to `GroundDistance > 1 m`, scaled by how broadside the disc is to the wind and by `|sin|` of the angle between wind and flight line | yes — it is a force on the body |
-| pitching moment about the wind's right axis | turns the disc into or out of the wind | no — the pose is written from the path each frame, so a torque has nothing to turn |
+| pitching moment about the wind's right axis | turns the disc into or out of the wind | as a torque no — the pose is written from the path each frame, so there is nothing for a torque to turn; as the axis walk that torque produces, yes — `WindLean.cs` rolls the disc's axis by the moment's *wind part* on the axis-walk law `analysis\tuned-physics\attitude-trails.md` measured, and the row's `wind_lean_deg` column says how far it got walked. No row below was thrown with it on. |
 | the gust factor `GetWindAtPos` returns | 0.56–1.75× the hole's wind, ±53° of direction | not applied: a named test wind is steady, so a repeated row repeats |
 
 The lift half of the airspeed term is the one that cannot be put back, and the arithmetic is in
@@ -168,6 +171,11 @@ against `wind_samples_asked`, then on `sim` rows only `wind_strength`, `wind_dra
 had taken off the path at the handback, in the thrower's words. A `game` row leaves those six
 empty: the path metrics are the last path the harness flew, and a game row reading them would
 report the throw before it.
+
+Since those two files were written the row carries three more columns on `sim` rows —
+`wind_lean_fraction`, `wind_lean_deg` and `wind_lean_peak_deg_per_s` — for the third wind term, the
+pitching moment walked onto the disc's attitude (`src\TechDiscInput.Il2Cpp\WindLean.cs`). No
+committed row of this folder has them, because no row of this folder was thrown with that term.
 
 The launch line says `wind=OVERIDDEN to 5.0 m/s head (…)`, the landing line says
 `wind: named: …, N samples taken, N answered with the named wind`, and startup says
