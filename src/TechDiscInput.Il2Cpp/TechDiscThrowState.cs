@@ -2,13 +2,16 @@
 // game's launch interface - in the shape the on-screen panel reads it.
 //
 // PanelBlock is the panel's whole throw block: a label and a number per input, one line
-// each, with the state of the throw on the block's first line. It is deliberately spare -
+// each, with the state of the throw on the block's first line and the distance the game
+// scored for the disc that flew with those numbers under them. It is deliberately spare -
 // the panel is a box on the left edge and the game's
-// own UI keeps the rest of the screen - so a line gives its number, and when the number the
-// disc took differs from the number Tech Disc reported the arrow shows both. The block is
-// six lines at most, because the box's body rect holds nine and the angle line, the arrow
-// keys' turn line and the side step line sit above it: a seventh line here pushed the launch
-// angle out of that rect, and the launch angle is the one number a person looks for.
+// own UI keeps the rest of the screen - so a line gives the number Tech Disc reported and
+// nothing else: the translation into what the game's engine was finally given used to be on
+// these lines (`spin -972.1 rpm -> 972.1`, `(game)`, the launch line's aim and sum) and is
+// now only in the throw's log line. The block is seven lines at most, because the box's body
+// rect holds nine and the engine line and the angle line sit above it: an eighth line here
+// pushed the launch angle out of that rect once already, and the launch angle is the one
+// number a person looks for.
 //
 // Why this exists as its own thing: a throw arrives as a ThrowRecord, its numbers are
 // written onto the launch override, and after that the only trace of them was a line in
@@ -22,8 +25,10 @@
 // link, because the panel and the disc have to agree about it. One of those switches is
 // decided at the release rather than at the arrival, because only the disc knows it: a
 // forehand throw negates its hyzer angle (HyzerForDisc), and LaunchTuner reports the number
-// back here (RecordReleaseValue) so the arrow on the box is still the number on the disc. That also makes it the one
-// piece of this mod that can be checked without Unity: tools\panel-test.cmd runs the
+// back here (RecordReleaseValue) so what this state holds is the number the disc left with.
+// The box no longer prints that number - it prints what Tech Disc reported - but the record
+// is what the log line and any later reading of the throw are built from. That also makes it
+// the one piece of this mod that can be checked without Unity: tools\panel-test.cmd runs the
 // mapping and the panel's text over a stub throw, including the low-speed attempt, a throw
 // missing one number, and ApplyThrowToLaunch off.
 //
@@ -59,6 +64,8 @@ namespace TechDiscInput
             /// The value in the API's own sign.
             internal double? Reported;
             /// The value written onto the game's Throw, in the game's sign. Null = the game kept its own.
+            /// It is what the throw's log line and any later reading of the throw are built
+            /// from; the box prints only Reported, because the mapping is the mod's business.
             internal float? Written;
             /// Whether the value's sign is part of its meaning, so the panel keeps the sign
             /// on an angle and drops it on a speed.
@@ -191,12 +198,13 @@ namespace TechDiscInput
                 {
                     case "spinRpm":
                         // Tech Disc reports backspin as negative; the game's launchRPM is
-                        // positive unless TechDisc.InvertSpin says otherwise. The panel shows
-                        // both numbers when they differ: "spin -972.1 rpm -> 972".
+                        // positive unless TechDisc.InvertSpin says otherwise. The two numbers
+                        // are the log line's (`spin=-972.1` in, `rpm=972` written); the box
+                        // prints only what the throw reported.
                         v = Math.Abs(v) * (invertSpin ? -1f : 1f);
                         break;
                     case "hyzerAngle":
-                        // A sign switch is a number change, so it shows as an arrow too.
+                        // A sign switch is a number change, so the log line's list says it.
                         // Measured in play: the reported positive hyzer drifts an RHBH disc
                         // left, which is a hyzer, so the game's sign is the API's sign. The
                         // forehand negation is deliberately not here: it belongs to the disc
@@ -212,7 +220,8 @@ namespace TechDiscInput
                         // Writing the reported number as it came pitched the disc nose-down into
                         // its own climb - the flight the panel called a 213 ft throw landed at
                         // 101 ft, skimming the ground - so the sign is flipped by default
-                        // (TechDisc.InvertNose). Both numbers show: `nose +9.2° -> -9.2°`.
+                        // (TechDisc.InvertNose). The number the disc took is said in the log
+                        // line (`nose=-9.2`); the box prints the throw's `nose +9.2°`.
                         v = invertNose ? -v : v;
                         break;
                     case "launchAngle":
@@ -316,9 +325,10 @@ namespace TechDiscInput
         /// <summary>
         /// Say what the disc really took for a value this throw reported, when the release
         /// changed the number that was armed - the forehand hyzer negation is the one such
-        /// change. A value this throw did not arm is left alone: the box must not point a
-        /// throw's number at a disc that threw with the game's own value or the config file's,
-        /// so a dropped value keeps its `(game)` mark and gets no arrow.
+        /// change. A value this throw did not arm is left alone: the record must not point a
+        /// throw's number at a disc that threw with the game's own value or the config file's.
+        /// The box no longer shows these numbers - it shows what Tech Disc reported - so this
+        /// is the state the log line and a later reading of the throw are read from.
         /// </summary>
         internal static void RecordReleaseValue(string apiName, float value)
         {
@@ -497,21 +507,27 @@ namespace TechDiscInput
         }
 
         /// <summary>
-        /// The throw block the panel prints: every input the game takes from a Tech Disc
-        /// throw, one line each, as a label and a number. It is here rather than in StatusHud
+        /// The throw block the panel prints: every input the Tech Disc reported for this
+        /// throw, one line each, as a label and a number - and under them the distance the game
+        /// scored for the disc that flew with those numbers. It is here rather than in StatusHud
         /// so it can be checked without Unity - and so the strings the panel shows are the
-        /// strings the check reads. Six lines at most (the state of the throw, then the five
-        /// inputs), which with the angle line and the side step line above it is the eight the
-        /// panel's body rect holds, and no line longer than the panel is wide: a `Text` clips
-        /// to its rect rather than growing.
+        /// strings the check reads. Seven lines at most (the state of the throw, the five inputs
+        /// and the distance), which with the engine line and the angle line above it is the nine
+        /// the panel's body rect holds, and no line longer than the panel is wide: a `Text`
+        /// clips to its rect rather than growing.
         ///
-        /// What the words around the numbers used to carry - that a spin is the magnitude of
-        /// what was reported, that a sign was flipped, that a value was left to the game - is
-        /// said by the numbers themselves: `spin -972.1 rpm -> 972.1` shows the mapping, and
-        /// `(game)` marks a value the disc did not take. Three things are not on the panel at
-        /// all: the throw's wobble and the throw's type (`RHBH / Hyzer`), both named in the
-        /// throw's log line, and the disc the throw was made with, which is not the disc this
-        /// hole is throwing.
+        /// The numbers are what Tech Disc recorded, and nothing else is printed beside them.
+        /// The block used to translate each one into the value the game's physics engine was
+        /// given - `spin -972.1 rpm -> 972.1`, `nose +6.6° -> -6.6°`, `(game)` on a value the
+        /// disc did not take, `(the whole angle)` in Replace mode, and the launch line's
+        /// `+ aim -0.1° = +9.1°`. All of that is this mod's arithmetic on the game's engine,
+        /// which the person playing has nothing to do with; it is in the throw's log line, and
+        /// the mapping itself is still `ApplyInputs`, still checked by tools\panel-test.cmd.
+        /// What the box carries is the throw's own numbers and what the game made of them.
+        ///
+        /// Three things are not on the panel at all: the throw's wobble and the throw's type
+        /// (`RHBH / Hyzer`), both named in the throw's log line, and the disc the throw was made
+        /// with, which is not the disc this hole is throwing.
         ///
         /// The state of the throw is on the block's first line instead of on a line of its own.
         /// It used to have one: the id and age on a first line, the armed/thrown state on a
@@ -523,13 +539,11 @@ namespace TechDiscInput
         /// server's clock has not been read yet. Said only while the throw is on the disc: when
         /// it is not, the line carries the reason instead, and the id and age are in the log.</param>
         /// <param name="thrownNow">whether a disc has already been released with these numbers.</param>
-        /// <param name="replaceLaunch">Launch.LaunchAngleMode = Replace, where the throw's
-        /// launchAngle is the whole angle rather than what it adds to the aim.</param>
-        /// <param name="aimDeg">the pitch the disc would be released along, up positive, NaN when
-        /// it cannot be read - the base the launch angle is added to, the same number the `0°`
-        /// dash on the view is measured from, and the number LaunchTuner writes into the aim.</param>
-        internal static string PanelBlock(string ageText, bool thrownNow,
-                                          bool replaceLaunch, float aimDeg)
+        /// <param name="landedM">the distance the game scored for the disc that flew with these
+        /// numbers, in metres, or null while no disc has landed with them - the disc is still in
+        /// the air, or it never left with them. The distance line is drawn only when it is given,
+        /// so the block says nothing about a flight that has not ended.</param>
+        internal static string PanelBlock(string ageText, bool thrownNow, double? landedM)
         {
             var sb = new StringBuilder();
 
@@ -557,55 +571,39 @@ namespace TechDiscInput
                 {
                     sb.Append('\n').Append(i.Word).Append(' ');
 
-                    if (!i.Reported.HasValue)
+                    // The number this throw reported, and nothing about what the game's engine
+                    // was finally given for it: a magnitude, a flipped sign, an aim added on and
+                    // a value left to the game are this mod's business, and they are all in the
+                    // throw's log line.
+                    sb.Append(i.Reported.HasValue
+                        ? WithUnit(Num(i.Reported, i.Signed), i.Unit)
                         // Never a zero for a value this throw did not carry - "0 rpm" would
                         // read like a measured throw.
-                        sb.Append("--");
-                    else
-                    {
-                        sb.Append(WithUnit(Num(i.Reported, i.Signed), i.Unit));
-                        if (i.Written.HasValue)
-                        {
-                            // The number the disc actually took, when the mapping changed it:
-                            // a spin's magnitude, a sign switch. Nothing extra when it did not.
-                            if (!Same(i.Written.Value, i.Reported.Value))
-                                sb.Append(" -> ").Append(Num(i.Written, i.Signed)).Append(AfterArrow(i.Unit));
-                            if (i.ApiName == "launchAngle")
-                                // The angle the disc leaves with, beside the two numbers it is
-                                // made of: the aim the launch angle is added to, and the sum.
-                                // This is LaunchTuner's own base, so what is on this line is on
-                                // the release vector and on the `0°` dash.
-                                sb.Append(replaceLaunch ? "  (the whole angle)"
-                                        : float.IsNaN(aimDeg) ? "  (aim unread)"
-                                        : "  + aim " + Num((float?)aimDeg, true) + "\u00b0 = " +
-                                          Num(aimDeg + (double)i.Written.Value, true) + "\u00b0");
-                        }
-                        else
-                            // It arrived and was not put on the disc. Why is on the line above,
-                            // said once; this line only marks whose value threw.
-                            sb.Append("  (game)");
-                    }
+                        : "--");
                 }
+
+            // What the game made of the throw, under the numbers it was thrown with. Feet as
+            // well as metres, because feet is the unit the game scores a throw in and the unit
+            // a person reads its distance in.
+            if (landedM.HasValue)
+                sb.Append('\n').Append("distance  ").Append(Num(landedM)).Append(" m (")
+                  .Append((landedM.Value * FtPerM).ToString("0.0", CultureInfo.InvariantCulture))
+                  .Append(" ft)");
 
             // No disc line: see Disc. The box is the throw's numbers, and the disc the Tech
             // Disc throw was made with is not the disc this hole is throwing.
             return sb.ToString();
         }
 
-        /// <summary>Whether the number on the disc is the number Tech Disc reported, to the
-        /// decimal the panel prints - which is what decides whether a line needs its arrow.</summary>
-        private static bool Same(float written, double reported) =>
-            Math.Abs(written - reported) < 0.05;
+        /// <summary>Metres to feet, the unit the game scores a throw in. The same constant the
+        /// landing log line and the side step's readings use.</summary>
+        private const double FtPerM = 3.28084;
 
         /// <summary>A number and its unit as the panel writes it: "53.4 mph", "+13.8°". A
         /// degree sign belongs to the number rather than standing after a space, because the
         /// line is already as long as the panel is wide.</summary>
         private static string WithUnit(string number, string unit) =>
             unit == "°" ? number + unit : number + " " + unit;
-
-        /// <summary>What follows the arrow's number: a degree sign, because "-12.0" on its own
-        /// loses what the number is; nothing after "rpm" or "mph", which the line already says.</summary>
-        private static string AfterArrow(string unit) => unit == "°" ? unit : "";
 
         /// <summary>
         /// A number the panel prints: the API's own value, or "--" when that throw did not
@@ -614,11 +612,6 @@ namespace TechDiscInput
         /// </summary>
         internal static string Num(double? v) =>
             v.HasValue ? v.Value.ToString("0.0", CultureInfo.InvariantCulture) : "--";
-
-        /// <summary>The value written onto the disc, keeping its sign when the sign means
-        /// something (an angle) and dropping it when it does not (a speed, a spin rate).</summary>
-        internal static string Num(float? v, bool signed) =>
-            v.HasValue ? v.Value.ToString(signed ? "+0.0;-0.0;0.0" : "0.0", CultureInfo.InvariantCulture) : "--";
 
         /// <summary>The number the panel prints for a value the throw reported, in its own
         /// sign when the sign carries meaning.</summary>

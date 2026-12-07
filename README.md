@@ -76,8 +76,14 @@ armed**: with no Tech Disc throw waiting, your swing gives the disc the game's o
 putt is always the game's own throw — a drive's numbers are never put on a putt swing.
 
 The box on the left of the screen shows it all while a hole is loaded: `TECH DISC` in green,
-the link's state, the release angle, where the side step left you, and the throw's numbers
-with the launch angle among them.
+the link's state, which physics engine the mod is loaded with (`engine  game physics, speed x1.1`,
+`engine  Tech Disc flight, with wind`), the release angle, and the throw's numbers as your Tech
+Disc recorded them — `speed 58.3 mph`, `spin -1120.0 rpm`, `hyzer +10.0°`, `nose +4.0°`,
+`launch +7.0°` — with the distance the game scored for that disc under them once it has landed
+(`distance  53.7 m (176.0 ft)`). The small line at the bottom names the keys:
+`arrows aim  z left  x right  backspace = the lie`. What those numbers were turned into on the
+way to the disc — a spin's magnitude, a flipped sign, an aim added to the launch angle — is not
+on the box; it is in the throw's line in `BepInEx\LogOutput.log`.
 
 ![In game: the box on the left says TECH DISC and lists the throw's numbers](img/screenshots_a.png)
 
@@ -138,9 +144,9 @@ They are the game's own aim, not a copy of it: an arrow moves the aim the game i
 the game's turn rate, its ±30 degree cap and its tee-pad sideways limit apply as they ship —
 measured on Canon Park 1, a right arrow swept 21 degrees across the fairway while a left arrow
 at the same lie was held at the aim the hole gave. Hold a key to keep turning, let go to stop;
-the aim stays where you left it and the disc leaves along it. The box prints
-`aim keys ±N° up ±N° right/left` under the angle line, measured against the aim the game pointed
-you at, and the throw's log line carries the same numbers as `aimkeys=`.
+the aim stays where you left it and the disc leaves along it. The box no longer prints the turn
+under its angle line — its last line names the keys — and the throw's log line carries how far
+the arrows had turned the aim, measured against the aim the game pointed you at, as `aimkeys=`.
 
 Two config entries belong to them: `Controls.AimKeys` (the switch, on by default) and
 `Controls.AimKeyStrength` (how fast an arrow turns the aim, 0.2 to 1 — the game reads a stick
@@ -424,12 +430,13 @@ the game folder clean.
 | no green `TECH DISC` box on the left | the mod is not loaded; the panel says "NOT INSTALLED" |
 | panel says `NOT FULLY UNINSTALLED` | the loader is still in the game folder and its config is gone — an Uninstall that could not delete it, almost always a game still running. Close the game and press Uninstall again: it takes that file out |
 | box says `not armed — …` | a throw arrived and was not put on a disc, with the reason |
+| box's `engine` line says one engine and a disc flew another | that line is the app's selection; a disc thrown with the game's own controls and every putt fly the game's engine untouched, and a disc that touches something hands a borrowed engine back mid-flight — the throw's line in the log names the engine that disc flew |
 | arrow keys turn nothing | a menu, a transition screen or the action wheel has the screen, as they do the mouse's aim; or the aim already sits at the limit this tee pad allows |
 | the disc fades the other way from your throw | check the box's `arm` word: a forehand throw only moves your stance if the stance you are in has a forehand version, and `TechDisc.AutoSwitchArm` off leaves the switch to `F` |
 | amber line on the box: `lefty throw …` / `righty throw …` | your throw's hand and the game's Lefty mode are different hands, so the disc flies the game's way; set Lefty mode on the game's settings screen — the mod will not do it for you |
 | game starts with the modification dialog | normal; press Enter |
 | panel shows a key with an expiry in the past | paste a new Play token |
-| the disc flies nothing like your throw | check the box's numbers; the nose angle's sign has its own checkbox |
+| the disc flies nothing like your throw | check the box's numbers — they are what your Tech Disc recorded — and the throw's line in `BepInEx\LogOutput.log`, which says what the disc was actually given; the nose angle's sign has its own checkbox |
 | the disc flies short and even, and the panel's line under the radios says a Tech Disc path is selected | that path is simulated in **still air** - the request carries no wind - and down to a flat plane rather than this hole's terrain, so the game takes the disc back at the real ground. Choose the `Base game engine` radio for the hole's own physics, or the option with wind simulation for a wind on the disc |
 | the disc flies nothing like your Tech Disc throw, and the panel's line says the tuned base game engine is selected | that engine is the game's own physics with fitted numbers, not the server's flight: it is closer, not identical, and it knows drive-shaped throws. Choose the `Base game engine` radio for the game as installed |
 | the disc flies as though the hole has no breeze | the panel's **"Force the wind off"** box is ticked (`TechDisc.ForceDisableWind`): the game's wind samples answer calm for whichever engine is selected, and the option that asks for a wind is left without one. `Debug.NoWind` is the harness's own version of the same calm |

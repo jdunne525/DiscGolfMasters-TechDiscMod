@@ -7,27 +7,37 @@
 // neither: it is one column of short words and numbers with its own dark backing, and it shows
 // only while a hole is loaded.
 //
-// Five things, all visible in the game rather than only in the log:
+// Six things, all visible in the game rather than only in the log:
 //
+//   * which physics engine the mod is loaded with - the app's flight selection, in the few
+//     words the box has room for (`FlightRule.PanelEngineLine`), with the wind the option asks
+//     for and `TechDisc.ForceDisableWind` taken into account; this is the pane's answer to
+//     "what is flying my discs";
 //   * what the link is doing, in one line: listening to which address, a throw detected, an
 //     attempt too slow to be a throw, no play token, a request failing. This is the line that
 //     answers "is it hearing my Tech Disc at all";
-//   * the throw's numbers, one line per input, as a label and a number at a size that reads
-//     across a room: `speed 53.4 mph`, `hyzer +13.8°`. The release angle is the same shape -
-//     the aim you hold, what the Tech Disc adds, and the sum. What a throw did not report, and
-//     what the mod does not take from it, is said in a word rather than left blank. Which disc
-//     the game is holding is not on this box at all: the disc is the hole's, and the launch
-//     log line names it when it matters;
-//   * the side step: where you stand relative to the lie, on its own line above the numbers;
-//   * the arrow keys: how far they have turned the aim from where the game pointed it - the
-//     launch angle and the azimuth the disc leaves along - on its own line under the angle;
 //   * and under the link's line, in the same small type and in amber, the one warning the box
 //     carries: a Tech Disc throw whose throwing hand is not the hand the game throws with. The
 //     mod does not move that setting on a throw's behalf, so the line names the mismatch and
 //     points at the settings screen rather than fixing it (`TechDiscThrowState.HandMismatchLine`);
-//   * and at the bottom, in the smallest type on the box, the keys of both:
-//     `arrows aim  z left  x right  backspace = the lie`. It is the one line here that offers an
-//     action rather than reporting a state - the others are readings.
+//   * the release angle - the aim you hold, what the Tech Disc adds, and the sum. It is the
+//     live aim while a shot is being lined up, which is the number the dash beside the
+//     crosshairs carries;
+//   * the Tech Disc throw's numbers, one line per input, as a label and a number at a size that
+//     reads across a room: `speed 53.4 mph`, `hyzer +13.8°`. They are what Tech Disc recorded,
+//     with nothing beside them: what the game's engine was finally given for a number - a
+//     spin's magnitude, a flipped sign, a value left to the game, an aim added to the launch
+//     angle - is this mod's arithmetic, is in the throw's log line, and is not something the
+//     person playing has to read. Under them, the distance the game scored for the disc that
+//     flew with these numbers, once it has landed: the pane says what the last throw did.
+//     Which disc the game is holding is not on this box at all: the disc is the hole's, and the
+//     launch log line names it when it matters;
+//   * and at the bottom, in the smallest type on the box, the keys of both controls the box
+//     belongs to: `arrows aim  z left  x right  backspace = the lie`. It is the one line here
+//     that offers an action rather than reporting a state - the others are readings, and the
+//     two readings the arrows and the side step used to have on the box (`aim keys ...` and
+//     `sidestep ...`) are gone: their keys are still this line, and what a step or a turn did
+//     is in the throw's log line.
 //
 // The launch-angle gauge this panel used to carry is gone. It was 240 px tall, it sat beside
 // the game's own gauge, and the three numbers on the angle line say the same thing in one line.
@@ -39,9 +49,9 @@
 //
 // The throw-stats lines themselves are written by TechDiscThrowState.PanelBlock, which is
 // where the API-value-to-game-value mapping lives and where tools\panel-test.cmd checks them.
-// The block and the three lines above it are nine lines at most, which is what the body rect
-// holds; a tenth line is drawn past the rect and cut off, and the line that used to be cut off
-// was the launch angle.
+// The block and the two lines above it - the engine and the angle - are nine lines at most,
+// which is what the body rect holds; a tenth line is drawn past the rect and cut off, and the
+// line that used to be cut off was the launch angle.
 //
 // It is UGUI (Canvas + Text + RawImage) built from code, because the game has no HUD slot
 // a mod can fill and injected mouse input cannot reach its own UI. The legacy Text needs a
@@ -50,9 +60,8 @@
 // font asset at all. Which path it took is logged, so a blank HUD is diagnosable.
 //
 // Everything it prints is read from the config entries, from LaunchState, from
-// TechDiscThrowState, from SideStep's current shift and from AimKeys' turn of the aim - it
-// changes nothing. With Debug.ShowStatusHud = false the canvas is
-// disabled and the mod draws nothing.
+// TechDiscThrowState and from FlightEngine's selection - it changes nothing. With
+// Debug.ShowStatusHud = false the canvas is disabled and the mod draws nothing.
 
 using BepInEx.Configuration;
 using Dgm;
@@ -104,6 +113,35 @@ namespace TechDiscInput
         /// a record older than ReleaseAimValidSec belongs to a disc that is already gone.
         internal static float ReleaseAimAt = -1f;
         private const float ReleaseAimValidSec = 5f;
+
+        /// The distance the game scored for the disc that last finished its flight, in metres,
+        /// and the Tech Disc throw that disc was released with - null for a swing made with the
+        /// game's own controls. Recorded at `Throw.ThrowComplete` and read by the panel's
+        /// distance line, which pairs it with `ThrownThrowId` so the line can only ever name the
+        /// disc whose numbers are on the block, and cleared by the next release so a distance
+        /// never outlives the throw it belongs to.
+        internal static float LandedDistanceM = float.NaN;
+        internal static string LandedThrowId;
+
+        /// <summary>
+        /// Note the distance the game gave a finished throw, called from the ThrowComplete hook
+        /// with `Throw.distance`. The throw it belongs to is the one this mod released the disc
+        /// with (`ThrownThrowId`), which is null for the game's own swing - and a game-controls
+        /// disc has no Tech Disc numbers on the box for a distance to sit under.
+        /// </summary>
+        internal static void NoteLanding(float distanceM)
+        {
+            LandedDistanceM = distanceM;
+            LandedThrowId = ThrownThrowId;
+        }
+
+        /// <summary>A disc is leaving: whatever distance is on the panel belongs to the disc that
+        /// flew before this one, so it goes with that disc.</summary>
+        internal static void NoteRelease()
+        {
+            LandedDistanceM = float.NaN;
+            LandedThrowId = null;
+        }
 
         /// <summary>
         /// Note the direction the game released a disc along, called from the
@@ -174,15 +212,17 @@ namespace TechDiscInput
         // bottom-left prompt and of its throw gauge at the middle of the screen. The throw's
         // numbers are the reason it is this size: they are the thing a person reads off the
         // screen mid-throw, so they are set at a size that reads at arm's length rather than at
-        // 12 px. The box is sized for the longest body it can hold - the angle line, the aim
-        // keys' turn, the side step line and the throw's six lines, nine lines at the body
-        // font's 23 px pitch - because a Text clips to its rect rather than growing, and the key
-        // note below that block is its own line at the status font.
+        // 12 px. The box is sized for the longest body it can hold - the engine line, the angle
+        // line and the throw's seven lines (its state, the five inputs and the distance the game
+        // scored), nine lines at the body font's 23 px pitch - because a Text clips to its rect
+        // rather than growing, and the key note below that block is its own line at the status
+        // font.
         private const float PanelX = 16f;                 // from the left edge of the screen
         private const float PanelW = 430f;
         // The box holds the title, the link's line, the hand warning, the nine body lines and the
-        // key note. The warning's line is what took this from 328 to 350 px, the same way the aim
-        // keys' line took the body rect from 205 to 228 px.
+        // key note. The warning's line is what took this from 328 to 350 px; the nine body lines
+        // are the engine line, the angle line and the throw's seven, and they are what made the
+        // body rect 228 px.
         private const float PanelH = 350f;
         private const float Pad = 10f;
         // ~41 characters at the body font (the build's font sets a digit at 0.556 em), which
@@ -208,10 +248,10 @@ namespace TechDiscInput
         // numbers below it do not jump when a throw arrives with the wrong hand.
         private const float WarnY = StatusY + StatusH + 3f;
         private const float BodyY = WarnY + WarnH + 4f;
-        // 8 px under the body's rect: the longest body the box holds is nine lines - the angle
-        // line, the aim keys' turn, the side step line and the throw's six - and this build's
-        // font puts a 20 px line on a 23 px pitch (measured on a screenshot: two body lines 23
-        // rows apart), so nine lines end well inside the rect and the note begins clear of them.
+        // 8 px under the body's rect: the longest body the box holds is nine lines - the engine
+        // line, the angle line and the throw's seven - and this build's font puts a 20 px line on
+        // a 23 px pitch (measured on a screenshot: two body lines 23 rows apart), so nine lines
+        // end well inside the rect and the note begins clear of them.
         private const float HintY = BodyY + BodyH + 8f;
         // The note is dimmer than the readings above it: it is a reminder of a key, not another
         // reading to take off the box.
@@ -264,8 +304,9 @@ namespace TechDiscInput
                 }
             }
 
-            // The note names the keys of the side step; it moves with nothing, so it is read
-            // on every frame and written only when it differs from what is on screen.
+            // The note names the keys of both controls the box belongs to; it moves with
+            // nothing, so it is read on every frame and written only when it differs from what is
+            // on screen.
             if (hint != _lastHint)
             {
                 _lastHint = hint;
@@ -315,7 +356,7 @@ namespace TechDiscInput
         /// into that arm or that hand, whether this mod made the switch for a Tech Disc throw or the
         /// person made it with the F key or the settings screen. They are said on this line rather
         /// than in the throw block because they are states of the game and not numbers Tech Disc
-        /// reported, and the block is the throw's six lines of numbers.
+        /// reported, and the block is the throw's lines of numbers.
         ///
         /// The order of the words and the width arithmetic are TechDiscThrowState.StatusLine, which
         /// is what tools\panel-test.cmd measures: the link's words give way before the arm and the
@@ -350,11 +391,12 @@ namespace TechDiscInput
         /// The one line that offers an action rather than a reading: the keys of both controls
         /// the box belongs to. The step moves the lie you throw from and the arrows turn the
         /// direction you throw along, and neither has a control of the game's own to point at -
-        /// the lines above say where you ended up and what the aim is, this says what presses
-        /// it. It is the one line on this box with nothing else on screen for it, so it names
-        /// all five keys in the fewest words that stay inside the box's width at 14 px: 48
-        /// characters, about 373 px of the 410 px the rect holds - and it was read off the
-        /// screen at 1920x1080 with the whole line drawn, no word cut.
+        /// the box no longer prints where a step left you or how far the arrows turned the aim,
+        /// so this note is the only place on the screen those keys are named. It is the one line
+        /// on this box with nothing else on screen for it, so it names all five keys in the
+        /// fewest words that stay inside the box's width at 14 px: 48 characters, about 373 px of
+        /// the 410 px the rect holds - and it was read off the screen at 1920x1080 with the whole
+        /// line drawn, no word cut.
         /// </summary>
         private static string SidestepHint() => "arrows aim  z left  x right  backspace = the lie";
 
@@ -362,32 +404,46 @@ namespace TechDiscInput
             LaunchMode == null || !LaunchMode.Value.Trim().StartsWith("Replace", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
-        /// The release angle in one line - the aim the mouse holds, what the Tech Disc adds,
-        /// and the angle the disc leaves at - and under it the throw's numbers. This is the
-        /// same base LaunchTuner throws at, so the number on the line is the number on the
-        /// disc; the only difference would otherwise be the hole's tilt, which is about 5
-        /// degrees on Canon Park 1.
+        /// The body of the box, in the order it is read: which physics engine is loaded, the
+        /// release angle the aim and the armed launch angle add up to, and the Tech Disc throw's
+        /// numbers with the distance the game scored for the disc that flew with them.
+        ///
+        /// The arrow keys' turn of the aim and the side step's shift of the lie used to be lines
+        /// here. They are readings of the game's state rather than of a throw, what a throw did
+        /// with them is in its own log line (`aimkeys=` and `sidestep=`), and the keys themselves
+        /// are named by the note under the block.
         /// </summary>
         private static string Body()
         {
             var sb = new System.Text.StringBuilder();
-            sb.Append(AngleLine());
-
-            var steer = AimKeys.HudLine;
-            if (!string.IsNullOrEmpty(steer)) sb.Append('\n').Append(steer);
-
-            // Where the disc would leave from: the side step, said while a shot is being
-            // lined up. It is the other half of "where is this throw going" - the angle line
-            // above says the direction, this says the position - and it is what makes a step
-            // you cannot see indistinguishable from a step that never happened.
-            var step = SideStep.HudLine;
-            if (!string.IsNullOrEmpty(step)) sb.Append('\n').Append(step);
+            sb.Append(EngineLine());
+            sb.Append('\n').Append(AngleLine());
 
             var stats = Stats();
             if (!string.IsNullOrEmpty(stats)) sb.Append('\n').Append(stats);
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Which physics engine the mod is loaded with: the app's flight selection
+        /// (`TechDisc.FlightEngine`, or the switch a build before the selection left holding one)
+        /// with the wind its option asks for, as `TechDisc.ForceDisableWind` overrides it. The
+        /// selection, not the engine one particular disc flew: the rule in FlightRule hands a
+        /// game-controls swing and every putt back to the game's own engine, and the first thing a
+        /// disc touches hands a borrowed engine back - both are said in the throw's log line.
+        /// </summary>
+        private static string EngineLine() =>
+            FlightRule.PanelEngineLine(FlightEngine.Effective(out _), FlightEngine.ForceDisableWind());
+
+        /// <summary>
+        /// The release angle in one line - the aim the mouse holds, what the Tech Disc adds,
+        /// and the angle the disc leaves at - and under it the throw's numbers. This is the
+        /// same base LaunchTuner throws at, so the number on the line is the number on the
+        /// disc; the only difference would otherwise be the hole's tilt, which is about 5
+        /// degrees on Canon Park 1. It is the live aim while a shot is being lined up, the same
+        /// number the two dashes across the aiming view are drawn from; the throw's own numbers
+        /// under it are not live.
+        /// </summary>
         private static string AngleLine()
         {
             var game = GameBaseDeg();
@@ -420,11 +476,12 @@ namespace TechDiscInput
             float.IsNaN(v) ? "?" : v.ToString("+0.0;-0.0;0.0", System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>
-        /// The throw stats the Tech Disc registered - every input the game takes from it -
-        /// printed by TechDiscThrowState.PanelBlock, which is where those lines are written
-        /// and where tools\panel-test.cmd checks them. They show as soon as the throw is
-        /// registered, before any disc has flown with them, because the question on the tee
-        /// is "what will this disc leave with", not "what flew last".
+        /// The throw stats the Tech Disc registered - every number it reported for this throw -
+        /// printed by TechDiscThrowState.PanelBlock, which is where those lines are written and
+        /// where tools\panel-test.cmd checks them. They show as soon as the throw is registered,
+        /// before any disc has flown with them, because the question on the tee is "what will this
+        /// disc leave with", not "what flew last"; and once the disc that left with them has
+        /// landed, the block carries the distance the game scored for it.
         /// </summary>
         private static string Stats()
         {
@@ -432,13 +489,19 @@ namespace TechDiscInput
                 ? TechDiscLink.AgeText(Math.Round(ServerClock.AgeSec(TechDiscThrowState.ThrowTimeMs)))
                 : null;
 
-            // The launch line carries the aim its angle is added to, which is the same base the
-            // angle line above prints; Replace mode says so instead.
-            return TechDiscThrowState.PanelBlock(
-                age,
-                LaunchState.ThrownThrowId != null && LaunchState.ThrownThrowId == TechDiscThrowState.ThrowId,
-                !AddMode(),
-                GameBaseDeg());
+            var thrownNow = LaunchState.ThrownThrowId != null &&
+                            LaunchState.ThrownThrowId == TechDiscThrowState.ThrowId;
+
+            // The distance the game scored, and only for the disc that flew with the numbers on
+            // this block: a release clears the record, so a distance standing here is this disc's,
+            // and a throw that has not landed yet - or a swing the game threw with its own
+            // controls - gets no distance line rather than the previous disc's.
+            double? landedM = null;
+            if (thrownNow && LaunchState.LandedThrowId == TechDiscThrowState.ThrowId &&
+                !float.IsNaN(LaunchState.LandedDistanceM))
+                landedM = LaunchState.LandedDistanceM;
+
+            return TechDiscThrowState.PanelBlock(age, thrownNow, landedM);
         }
 
         /// <summary>
@@ -446,8 +509,8 @@ namespace TechDiscInput
         /// in the up-positive convention (a downhill aim is negative, because that is what the
         /// disc leaves at), and 0 = level because the hole's own tilt is dropped unless
         /// KeepCourseLaunchAngle asks for it. NaN when no player is in the scene, printed as "?".
-        /// It is also the number the launch line prints beside the throw's launch angle, and the
-        /// base the `0°` dash on the aiming view is measured from.
+        /// It is the number the `angle` line above prints and the base the `0°` dash on the
+        /// aiming view is measured from; the throw's launch line says only the throw's number.
         /// </summary>
         private static float GameBaseDeg()
         {
@@ -650,9 +713,10 @@ namespace TechDiscInput
                 _hint = MakeText("sidestep-key-note", font, StatusFont, HintColor, HintY, HintH);
 
                 Log("status HUD built (UGUI text with the build's own font: the Tech Disc as the " +
-                    "source, the link's state, the arm and hand the game throws with, the release " +
-                    "angle and the throw's numbers, at " + BodyFont + " px, with the side step's keys " +
-                    "under them, in a box on the left edge)");
+                    "source, the link's state, the arm and hand the game throws with, the physics " +
+                    "engine the app is loaded with, the release angle and the throw's numbers with " +
+                    "the distance the game scored, at " + BodyFont + " px, with the keys of the " +
+                    "arrows and the side step under them, in a box on the left edge)");
             }
             catch (Exception e)
             {

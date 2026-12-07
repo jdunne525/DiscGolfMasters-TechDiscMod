@@ -58,7 +58,7 @@
 // turn is a turn right and a positive pitch is an aim above level, the convention every angle
 // in this mod uses.
 //
-// The reading on the box and in the log is measured off the direction the game handed to
+// The reading in the log is measured off the direction the game handed to
 // `ThrowDisc`, against the aim that direction was turned from: the anchor is the aim the game
 // held when nothing was being steered, and it is re-taken whenever the game re-points the aim
 // itself (a new lie, a re-throw, a restarted hole - the states that are not "a shot being
@@ -118,11 +118,6 @@ namespace TechDiscInput
         // A new log line once the aim has moved this much since the last one. Arrow keys are a
         // hold, so a line per frame would be a page of them for one second of steering.
         private const float LogEveryDeg = 2f;
-
-        /// The line the status box prints, or null when there is nothing to say. StatusHud
-        /// reads it, on the same rule SideStep.HudLine is read on: a reading, while a shot is
-        /// being lined up.
-        internal static string HudLine;
 
         // The aim the arrow keys started from: the game's own aim, taken while nothing was being
         // steered, and re-taken whenever the game owns the aim again (see the note above).
@@ -381,8 +376,9 @@ namespace TechDiscInput
 
         /// <summary>
         /// The frame loop's turn: raise the arrow keys' stream, then read what the aim turned to -
-        /// the line the box prints, and a log line when it has moved enough to be worth a line.
-        /// It reads the aim holder and writes nothing to it.
+        /// a log line when it has moved enough to be worth one. The screen no longer carries the
+        /// arrows' turn; the throw's launch line carries it as `aimkeys=`. It reads the aim holder
+        /// and writes nothing to it.
         /// </summary>
         internal static void Tick(PlayerBehaviour p, float dt)
         {
@@ -400,7 +396,6 @@ namespace TechDiscInput
 
             if (Enabled == null || !Enabled.Value || p == null)
             {
-                HudLine = null;
                 _anchorPitch = float.NaN;
                 _anchorAzimuth = float.NaN;
                 _lastLoggedDeg = 0f;
@@ -412,9 +407,9 @@ namespace TechDiscInput
             try
             {
                 // The two states the game releases a disc from - the same pair the aim is read
-                // in for the box, and the same pair a Tech Disc throw releases into. Outside
-                // them the game owns that transform: it turns it over the throw and points it at
-                // the basket for the next lie, so an aim measured there belongs to no shot.
+                // in for the release record, and the same pair a Tech Disc throw releases into.
+                // Outside them the game owns that transform: it turns it over the throw and points
+                // it at the basket for the next lie, so an aim measured there belongs to no shot.
                 var lining = p.playerState == PlayerState.ReadyToThrow ||
                              p.playerState == PlayerState.RunupOngoing;
                 if (!lining)
@@ -424,7 +419,6 @@ namespace TechDiscInput
                     // not chased through here either - the aim moving over a throw is the
                     // game's own turn, and the net answers only a movement still going the
                     // released key's way while a shot is being lined up.
-                    HudLine = null;
                     _anchorPitch = float.NaN;
                     _anchorAzimuth = float.NaN;
                     _lastLoggedDeg = 0f;
@@ -436,11 +430,11 @@ namespace TechDiscInput
                 }
 
                 var holder = p.GetAimHolder();
-                if (holder == null) { HudLine = null; return; }
+                if (holder == null) return;
                 var fwd = holder.forward;
                 var pitch = (float)AngleProjection.ElevationDeg(fwd.x, fwd.y, fwd.z);
                 var azimuth = (float)AngleProjection.AzimuthDeg(fwd.x, fwd.y, fwd.z);
-                if (float.IsNaN(pitch) || float.IsNaN(azimuth)) { HudLine = null; return; }
+                if (float.IsNaN(pitch) || float.IsNaN(azimuth)) return;
 
                 if (float.IsNaN(_anchorPitch))
                 {
@@ -462,8 +456,6 @@ namespace TechDiscInput
                     pitchDelta = 0f;
                     turnDelta = 0f;
                 }
-
-                HudLine = Line(pitchDelta, turnDelta);
 
                 // The aim is still going after the arrow came up: that is the vector the game is
                 // still holding, not somebody's mouse, so say zero until it stops. The movement
@@ -514,8 +506,8 @@ namespace TechDiscInput
             }
             catch (Exception e)
             {
-                Log($"aim keys: the aim could not be read ({e.Message}); the box says nothing about it");
-                HudLine = null;
+                Log($"aim keys: the aim could not be read ({e.Message}); a turn of the aim is " +
+                    "said in the log line only");
             }
         }
 
@@ -566,22 +558,6 @@ namespace TechDiscInput
                 parts.Add($"{Signed(_releaseTurn)} {(_releaseTurn >= 0f ? "right" : "left")}");
             if (parts.Count == 0) return null;
             return string.Join(", ", parts) + " of the aim the game pointed";
-        }
-
-        /// <summary>The box's line: what the arrows have turned, or that they have turned
-        /// nothing. Two numbers at most - `aim keys  +12.8° up  +40.2° right` is 33 characters,
-        /// about 366 px of the body rect's 410 px at the body font, and it was read drawn on the
-        /// screen at 1920x1080.</summary>
-        private static string Line(float pitchDelta, float turnDelta)
-        {
-            if (Math.Abs(pitchDelta) < NoTurnDeg && Math.Abs(turnDelta) < NoTurnDeg)
-                return "aim keys  none  (the game's own aim)";
-
-            var parts = new System.Collections.Generic.List<string>();
-            if (Math.Abs(pitchDelta) >= NoTurnDeg) parts.Add($"{Signed(pitchDelta)}\u00b0 up");
-            if (Math.Abs(turnDelta) >= NoTurnDeg)
-                parts.Add($"{Signed(turnDelta)}\u00b0 {(turnDelta >= 0f ? "right" : "left")}");
-            return "aim keys  " + string.Join("  ", parts);
         }
 
         private static string Signed(float deg) =>

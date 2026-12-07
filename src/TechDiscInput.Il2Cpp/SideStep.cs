@@ -133,10 +133,6 @@ namespace TechDiscInput
         private const float NoShiftM = 0.05f;
         private const float FtPerM = 3.28084f;
 
-        /// The line the status box prints, or null when there is nothing to say. StatusHud
-        /// reads it; it is written here, on the frame loop that knows the player.
-        internal static string HudLine;
-
         private static float StepValue() => StepM == null ? 1f : Math.Max(0.05f, StepM.Value);
         private static float SecondsValue() => Seconds == null ? 0.45f : Math.Max(0.05f, Seconds.Value);
         private static float MaxValue() => MaxM == null ? 1f : Math.Max(0.05f, MaxM.Value);
@@ -303,7 +299,6 @@ namespace TechDiscInput
         {
             if (Enabled == null || !Enabled.Value || p == null)
             {
-                HudLine = null;
                 _sliding = false;
                 _holding = false;
                 _heldFrame = false;
@@ -333,7 +328,6 @@ namespace TechDiscInput
                 // through a runup, a swing and a flight.
                 _sliding = false;
                 _heldFrame = false;
-                HudLine = null;
                 return;
             }
 
@@ -498,8 +492,8 @@ namespace TechDiscInput
                     }
                     else
                     {
-                        // Nothing held: the game owns the position. Follow it, so the panel and the
-                        // next press both start from the ground the player is really on.
+                        // Nothing held: the game owns the position. Follow it, so the next press
+                        // and the log both start from the ground the player is really on.
                         _heldFrame = false;
                         _resist = 0;
                         if (d > OverrideM)
@@ -528,8 +522,6 @@ namespace TechDiscInput
                     }
                 }
             }
-
-            HudLine = HudText(p);
         }
 
         // The game's own numbers for where it has put the player. Both are read every standing
@@ -573,7 +565,7 @@ namespace TechDiscInput
 
         /// <summary>
         /// How far the player actually stands from the lie, sideways, in their own view of it:
-        /// positive is right, negative is left. NaN when the aim cannot be read, which the panel
+        /// positive is right, negative is left. NaN when the aim cannot be read, which the log
         /// says rather than printing a distance that would be a guess.
         /// </summary>
         private static float AlongAim(PlayerBehaviour p, Vector3 shift)
@@ -661,21 +653,6 @@ namespace TechDiscInput
         }
 
         /// <summary>
-        /// The status box's line: where the player stands relative to the lie they are throwing
-        /// from, and the keys. Feet as well as metres, because feet is the unit the game prints
-        /// distances in and the unit the throw's landing line uses.
-        /// </summary>
-        private static string HudText(PlayerBehaviour p)
-        {
-            var m = AlongAim(p, _shift);
-            if (float.IsNaN(m)) return "sidestep  the aim is unread, so there is no left or right";
-            if (Math.Abs(m) < NoShiftM) return "sidestep  at the lie  (Z left, X right)";
-            var ft = Math.Abs(m) * FtPerM;
-            return $"sidestep  {Signed(m)} m ({ft:0.0} ft) {(m >= 0f ? "right" : "left")} of the lie" +
-                   (_sliding ? "  (stepping)" : "");
-        }
-
-        /// <summary>
         /// What the release line says about where this disc left from: the shift the player was
         /// really on, measured along the aim the disc was released along. Null when the player
         /// never stood at a lie with the keys in use, which is the case where the line says
@@ -702,7 +679,7 @@ namespace TechDiscInput
 
         /// <summary>
         /// The player's distance from the lie, sideways only, as the world sees it: what the
-        /// panel and the log report, because it is read from the player and not from the ask.
+        /// log reports, because it is read from the player and not from the ask.
         /// </summary>
         private static Vector3 Measured(Vector3 pos)
         {

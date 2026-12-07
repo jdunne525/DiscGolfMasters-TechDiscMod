@@ -1867,3 +1867,92 @@ loaded Canon unmodified. It was two things, and the second is what made it silen
   `C:\Games\DiscGolfMasters_TechDiscMod\BepInEx\plugins\TechDiscInput.Il2Cpp.dll`, md5
   `f5b6b8dd72441571ccaa52b41c0376e9`, the same as `bin\Release\net6.0\` and
   `_sandbox\game-full\BepInEx\plugins\`.
+
+## Added 2026-12-06 (task `NzRv_OQLkTRb`): the pane names the engine, prints the throw's own numbers, and says how far the disc went
+
+The ask was about the green box on the left of the screen: say which physics engine is loaded,
+stop printing the `->` translations of a number into what the game's engine was given, drop the
+`aim keys …` and `sidestep …` lines, keep the small key line at the bottom, stop the launch line
+from tracking the live aim, and add the game's distance under it. All six are in, and the box now
+reads, on the tee and after a landed throw:
+
+```
+TECH DISC
+listening 127.0.0.1:8099 ~ nothing ~ arm backhand  righty
+engine  game physics, speed x1.1
+angle  aim +0.1 + tech +7.0 = +7.1
+thrown  1796617726  20 s ago
+speed 58.3 mph
+spin -1120.0 rpm
+hyzer +10.0°
+nose +4.0°
+launch +7.0°
+distance  53.7 m (176.0 ft)
+
+arrows aim  z left  x right  backspace = the lie
+```
+
+* **The engine line** is `FlightRule.PanelEngineLine(option, forceDisableWind)`, printed by
+  `StatusHud.EngineLine()` from `FlightEngine.Effective(out _)` and `FlightEngine.ForceDisableWind()`
+  — the app's selection, not the engine one particular disc flew. Five options, one short phrase
+  each: `engine  game physics, as installed` / `, tuned` / `, speed x1.1`, and
+  `engine  Tech Disc flight, no wind` / `, with wind` / `, wind off`. The last two are the point of
+  passing the wind box in: `TechDiscNoWind` never asks for a breeze and `TechDiscWithWind` asks and
+  can have it forced off, and saying "no wind" for both would hide a switch that changes the flight.
+  A single disc's engine — a game-controls swing handed to the game, a putt, a borrowed engine ended
+  by a contact — stays in that throw's log line, where it always was.
+* **The translations are off the box.** `spin -972.1 rpm -> 972.1`, `nose +6.6° -> -6.6°`,
+  `(game)`, `(the whole angle)`, `(aim unread)` and `launch +9.2° + aim -0.1° = +9.1°` are gone from
+  `TechDiscThrowState.PanelBlock`, which now prints only `i.Reported`. The mapping itself is
+  untouched — `ApplyInputs`, `RecordReleaseValue`, the forehand negation — and is still checked, but
+  through the writer and the throw's log line instead of through the box. `Same`, `AfterArrow` and
+  the `Num(float?, bool)` overload went with them; `Written` is kept because the log line and any
+  later reading of a throw are built from it.
+* **The two state lines went.** `AimKeys.HudLine`/`AimKeys.Line` and `SideStep.HudLine`/
+  `SideStep.HudText` are deleted, and `StatusHud.Body()` is now engine line, angle line, throw
+  block. The keys are still named by the bottom note, and what a turn or a step did is still in the
+  throw's log line as `aimkeys=` and `sidestep=`. `AlongAim` stays: the release line uses it.
+* **The launch line is the throw's number**, `launch +7.0°`, read off the record and not the aim.
+  The live aim is the `angle` line above (`angle  aim +0.1 + tech +7.0 = +7.1`), which is what the
+  two dashes across the view are drawn from, and the sum the disc actually left with is the log's
+  `elev=`. Measured on the same throw: the box said `launch +7.0°` while `launch:` logged
+  `elev=7.0 (game -0.0 + tech 7.0)`.
+* **The distance line** is the game's own, from `Throw.distance` at `Throw.ThrowComplete`.
+  `LaunchState.NoteLanding(m)` records it with `LandedThrowId`, `Plugin.DiscThrowPostfix` calls
+  `LaunchState.NoteRelease()` so a second disc cannot inherit the first's landing, and `Stats()`
+  passes a distance only when `ThrownThrowId == LandedThrowId == ThrowId` and the number is not NaN.
+  So a disc in the air, a throw never released, and a swing made with the game's own controls get no
+  distance line rather than somebody else's. Metres and feet, because feet is the unit the game
+  scores in.
+* **The rect still holds it.** The body is nine lines: engine, angle, and the block's seven (state,
+  five inputs, distance) at the 23 px pitch the box was sized for; the key note is its own line at
+  14 px under the body rect. Nothing moved in `PanelX/W/H`, `BodyH` or `HintY` — the two lines that
+  left and the two that arrived are the same nine.
+
+Measured in `_sandbox\game-full` at 1920x1080 with `_sandbox\run-pane-lines.sh` (stub API, Canon
+Park 1, `S-stats-auto.cfg`): the tee, the armed throw, and the landed throw above, three crops in
+`screenshots\`. The landed throw is `id=1796617726`, `mph=58.3 rpm=-1120.0 hyzer=10.0 nose=4.0
+launch=7.0` in, `launch: … mph=64.1 rpm=1303.1 … elev=7.0` out (the x1.1 tune), and
+`throw landed: distance=53.7 m (176.0 ft) basket=False penalized=False duration=11.5s` — the box
+carried 58.3 and +7.0° and 53.7 m, none of the game's numbers.
+
+`cmd //c "tools\panel-test.cmd"` reads `== 573 passed, 0 failed ==` (the new checks: no `->`, no
+`(game)`, no aim against the launch line, in every state the block can be in; the distance line's
+own text, its place under the launch line, and its absence in the air; the engine line measured
+option by option against the rect's width). `cmd //c "tools\mod-gui.cmd --selftest"` reads
+`== 242 passed, 0 failed ==`, `dotnet test tests\TechDiscPhysics.Tests` reads
+`Failed: 0, Passed: 74`, `cmd //c "tools\uninstall-test.cmd"` reads `== 64 passed, 0 failed ==`,
+and `bash tools\techdisc-reader-test.sh` reads `== 32 passed, 0 failed ==` (an earlier run of it
+took one failure off the live API's rate limit, not off anything here).
+`dotnet build -c Release src\TechDiscInput.Il2Cpp` builds with the one pre-existing CS0472 warning
+in `FlightRecorder.cs`.
+
+The dll is in the person's install — `C:\Games\DiscGolfMasters_TechDiscMod\BepInEx\plugins\TechDiscInput.Il2Cpp.dll`,
+md5 `56e77cd0b0149a2fb2b25d5819e00d22`, the same as `bin\Release\net6.0\`,
+`_sandbox\game-full\BepInEx\plugins\` and `_sandbox\deploy-il2cpp\BepInEx\plugins\`; it stamps
+`0.1.24+ed79a233-dirty`, built before this commit. The game and the stub are stopped,
+`_sandbox\game-full\BepInEx\config` is back on `tools\normal-play.cfg` (the driver had staged a
+harness file over it: the stub's `BaseUrl`, `AutoThrow = false`, `EnableUIDriver = true`), and the
+real install's config was not touched — the game is left in normal play. `README.md`'s description of
+the box and of the arrow keys was rewritten to what it prints now; `img\screenshots_a.png` is still
+the player's older image, which is item 4 of `plans\todo-left-open.md`.

@@ -1034,6 +1034,11 @@ namespace TechDiscInput
             internal static void DiscThrowPostfix(DiscBehaviour __instance, Throw t)
             {
                 if (t == null) return;
+                // The disc that flew before this one leaves the panel's distance line as this one
+                // does: the distance under the throw's numbers belongs to the disc that flew with
+                // them, so a second disc thrown with the same numbers cannot inherit the first's
+                // landing.
+                LaunchState.NoteRelease();
                 // Option C, when it is on and a path for this throw is on hand: the disc's pose
                 // as the game left it is the start, and the path only ever moves it from there.
                 // With the option off this returns without looking at anything.
@@ -1082,6 +1087,10 @@ namespace TechDiscInput
                 try
                 {
                     float m = __instance.distance;
+                    // The distance the panel prints under the throw's numbers, for the disc this
+                    // mod released with those numbers. A game-controls swing records null, because
+                    // there is no Tech Disc throw on the box for it to sit under.
+                    LaunchState.NoteLanding(m);
                     Log.LogInfo($"throw landed: distance={m:0.0} m ({m * 3.28084:0.0} ft) " +
                                 $"basket={isInsideBasket} putt={__instance.isPutt} " +
                                 $"penalized={__instance.wasPenalized} duration={__instance.duration:0.0}s " +

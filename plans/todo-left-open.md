@@ -80,8 +80,13 @@ panel is what the installer is for".
    and intended; if it is ever thought wrong, the page's own scroll is already in `ProcessCmdKey` and
    the change is one condition there.
 4. **A screenshot for the README's in-game line.** `img/screenshots_a.png` is the player's image and
-   shows the box as an older build drew it. If it should show the current box — with the side step's
-   keys on its last line — re-shoot it from a run of `_sandbox\run-mode.sh`.
+   shows the box as an older build drew it. If it should show the current box — the engine line under
+   the link's state, the throw's numbers with nothing beside them, the game's distance under the
+   launch line and the keys on the last line — re-shoot it from a run of `_sandbox\run-mode.sh`.
+   The three shots this session measured are in `screenshots\techdisc-pane-no-throw-panel.png`,
+   `screenshots\techdisc-pane-throw-armed-panel.png` and
+   `screenshots\techdisc-pane-throw-landed-distance-panel.png`; none of them is framed as the
+   README's image is, and the player's own image has not been overwritten.
 5. **`_sandbox\fakegame`, `_sandbox\fakegame2`, `_sandbox\installer-payload`,
    `_sandbox\innosetup` and `_sandbox\game-full`'s own BepInEx folder are scratch** (gitignored).
    Nothing depends on them; delete at will.

@@ -449,6 +449,49 @@ namespace TechDiscInput
             return "WIND ON - the hole's own breeze and gusts are in every flight, as they always were";
         }
 
+        /// <summary>
+        /// The status HUD's engine line: which physics engine the app is loaded with, and the wind
+        /// its option asks for as `TechDisc.ForceDisableWind` overrides it.
+        ///
+        /// One line, because the box is narrow - 410 px of body text at a 20 px font, about 41
+        /// characters - and it sits above the throw's numbers: the label, the engine, and the air.
+        /// The words are the short form of OptionText's phrases, which are the sentences the
+        /// config card and every throw's log line carry; "the game's own physics engine exactly as
+        /// installed" is a sentence for a screen you configure, and the scalar is a number the log
+        /// line prints in full.
+        ///
+        /// The two Tech Disc options are told apart by the wind the way the disc feels it: "no
+        /// wind" is the option that never asks for one, "wind off" is the option that asks and has
+        /// it forced off by the box. Saying "no wind" for both would hide a switch that changes
+        /// the flight.
+        ///
+        /// It is the engine the app is loaded with, not the engine one particular disc flew: the
+        /// rule in Decide hands a game-controls swing and every putt back to the game's own
+        /// engine, and the first thing a disc touches hands a borrowed engine back. Both are said
+        /// in the throw's own log line, which is where a single throw's engine belongs.
+        ///
+        /// The panel prints this line verbatim and tools\panel-test.cmd measures it against the
+        /// box's width and states it option by option, which is why it is written here rather than
+        /// in StatusHud.
+        /// </summary>
+        internal static string PanelEngineLine(FlightEngineOption o, bool forceDisableWind)
+        {
+            switch (o)
+            {
+                case FlightEngineOption.SimpleTunedBaseGame:
+                    return "engine  game physics, speed x" + SpeedScaleText();
+                case FlightEngineOption.TunedBaseGameEngine:
+                    return "engine  game physics, tuned";
+                case FlightEngineOption.TechDiscNoWind:
+                    return "engine  Tech Disc flight, no wind";
+                case FlightEngineOption.TechDiscWithWind:
+                    return forceDisableWind ? "engine  Tech Disc flight, wind off"
+                                            : "engine  Tech Disc flight, with wind";
+                default:
+                    return "engine  game physics, as installed";
+            }
+        }
+
         /// <summary>What an engine is, in the words the log and the panel use.</summary>
         internal static string Name(FlightEngineKind e)
         {
