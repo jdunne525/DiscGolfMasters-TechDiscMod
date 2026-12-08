@@ -2278,3 +2278,69 @@ re-derive:
   `TechDisc.FlightEngine` and `TechDisc.PuttingUsesSelectedEngine` are the person's own choices and
   `play-normal` was deliberately not run over them. `tools\normal-play.cfg` now carries
   `TechDisc.DrivingRangeLayout =` empty, which is the calm field.
+
+## Added 2026-12-08 (same task, follow-on): the Driving Range is in the menu's own course list, and the COURSES grid still draws five cards
+
+The desktop answered input again, so the course picker was walked from screenshots with the UI driver
+(`_sandbox\tdk.sh`, scratch: `driver`, `dump`, `key`, `press '<needle>' [waitSec]`, `shot`, `log`), with
+`_sandbox\cfg\RW-card.cfg` (`TechDisc.DrivingRangeCourse = true`, `Debug.DrivingRangeOnHole = false`,
+`TechDisc.DrivingRangeLayout` empty, `Debug.EnableUIDriver = true`). The walk said the thing the startup
+lines could not: the Driving Range is in the game's layout lists, the offline solo list and now the menu
+manager's master course list, and the COURSES grid still draws the five shipped courses — Canon Park 2/3,
+Minoka Springs 0/4, Baldur DGC 0/4, Maple Hill 1/4 and the locked one — so **no card exists to press a wind
+layout from**. The four layouts are on screen nowhere; the calm field is still reached by
+`Debug.DrivingRangeOnHole`, which needs no card.
+
+* **What was tried, and what each answered.** A Harmony postfix on `DGMMenuManager.get_CoursesData` taking
+  `ref Il2CppSystem.Collections.Generic.List<CourseLayout> __result` reported applied and never ran — a
+  two-line property getter is compiled into its callers by IL2CPP, so the patched method is a method nobody
+  calls. The same getter with a parameterless postfix that wrote into the list it hands out **did** fire and
+  ended the game silently about a second later: answering that read reads the getter, so the postfix called
+  itself until the stack gave out — which is why nothing that patches a getter reads that getter back. A
+  postfix on the grid's `AddElement`, taken off the closed generic `GenericListView<CourseLayout>` so
+  HarmonyX stopped warning that the patch sat on a method with no body of its own, bound cleanly and never
+  ran. Finding the live list answered nothing three ways: `FindAnyObjectByType<CourseListView>` searches the
+  active scene and the menu is loaded beside it; `FindObjectsByType<CourseListView>(FindObjectsInactive.Include, …)`
+  found no object while the courses page was on screen; a walk of the loaded menu scenes by component *name*
+  looked at 1439 components across `TopBarUI` (6 roots), `MenuBackground` (3) and
+  `MenuUI_NavigationPrototype` (4) and answered no `*ListView` component and no object named
+  `CourseIntroduction` until a course page is opened.
+* **What is kept.** `DrivingRangeWorld.OfferForScene`, run from a `SceneManager.sceneLoaded` handler in
+  `Plugin`, puts the course into the master course list between a scene's Awake calls and its Start calls —
+  the last moment before a scene builds screens from that list — with `AddToMasterList` retried from the
+  frame loop for a session whose offer arrives before the menu does, and `BorrowableLayouts` letting the
+  offer borrow a scene from the picker's own layouts when the addressable list has not arrived. Measured at
+  startup with `RW-card.cfg`: `the master course list now holds Driving Range, which is what quickplay, the
+  course pages and any screen built from the course list reads`, `Driving Range is in the course list as the
+  scene TopBarUI loads, …`, `card added as Driving Range (CourseID 90) with 4 layouts over one field (…)`,
+  `the solo course list now holds Driving Range with 4 layouts`, and `Harmony patches applied: 24` — the
+  getter patch is gone, so the patch count is what it was before this walk. No error line, no crash line,
+  and the game stays up.
+* **What this changes for the reading.** `README.md` said pressing Driving Range in the offline course list
+  is the way to fly a wind; it now says the grid was measured, which seams were tried and what each
+  answered, and that a wind is flown with `Debug.DrivingRangeOnHole` and `TechDisc.DrivingRangeLayout` until
+  a card exists. `plans\driving-range-course.md` has the section "The course picker's card", and
+  `plans\todo-left-open.md` item 16 has what is left: find what actually builds that grid — the cards are
+  `CourseConditions(Clone)` under a `CourseLayoutRoot`, so it is not a `GenericListView` under that name —
+  and put the course where it reads. Item 15's thrown-wind measurement waits on the same walk, because a
+  round played at a wind layout needs a card to press or `DrivingRangeOnHole` naming the air.
+* **Checked:** `cmd //c "tools\panel-test.cmd"` `== 888 passed, 0 failed ==`;
+  `cmd //c "tools\mod-gui.cmd --selftest"` `== 376 passed, 0 failed ==`;
+  `dotnet test tests\TechDiscPhysics.Tests` 74 passed; `cmd //c "tools\uninstall-test.cmd"` 64 passed;
+  `bash tools\techdisc-reader-test.sh` 32 passed (the first run answered one failure, `wait failed (Rate
+  limit exceeded, try again later)`, and the rerun was clean — that line is the server's, not the code's).
+  The plugin builds with the one pre-existing CS0472 warning in `FlightRecorder.cs`.
+* **The dll, and why the real install was left alone.** `bin\Release\net6.0\TechDiscInput.Il2Cpp.dll` is
+  md5 `ab1aac48ab8a96ce96121e49b2dd64b6` and is staged to `_sandbox\deploy-il2cpp\BepInEx\plugins\` and
+  `_sandbox\game-full\BepInEx\plugins\`, where it started clean: `Harmony patches applied: 24`,
+  `the master course list now holds Driving Range …`, no error line. That build is the working tree, and the
+  working tree holds another session's uncommitted work - `Debug.DiscListFile`, the game's disc roster
+  written to a CSV, in `DiscHarness.cs`, `FlightRule.cs` and `Plugin.cs`, with
+  `plans\tuned-flight-every-disc.md` and `tools\acceptance\` beside it. `X1.(main).76` took only the
+  driving-range files, by `git apply --cached` of the two `Plugin.cs` hunks that are this work, so the built
+  dll is **ahead of what is committed** and was deliberately not copied to
+  `C:\Games\DiscGolfMasters_TechDiscMod\BepInEx\plugins\`, which still holds the dll commit 73 shipped
+  (md5 `748812810b75967fb9248d6347df6213`). To put this commit in the real install, build over a tree that
+  holds only committed work - once the disc-roster session commits or sets its own changes aside - and copy
+  that dll. `_sandbox\game-full\BepInEx\config` is back on `tools\normal-play.cfg`, and the real install's
+  config was again not touched.

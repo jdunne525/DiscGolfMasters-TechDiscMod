@@ -76,8 +76,9 @@ namespace TechDiscInput
 
         /// The columns, in the order a row is written. All lengths metres, all angles degrees,
         /// all lateral numbers positive to the right of the aim line. `range` is 1 on a row thrown
-        /// on the Driving Range - one flat field at `range_field_y`, no wind of the hole's own and
-        /// nothing standing in the way - which is what lets a tuning fitted on those rows be told
+        /// on the Driving Range - one flat field at `range_field_y`, with nothing standing in the way
+        /// and the air of whichever of its layouts was played, which the `wind` column carries -
+        /// which is what lets a tuning fitted on those rows be told
         /// apart from a tuning fitted on fairways, and a row from a hole that merely happens to be
         /// flat from one that is flat because a course said so.
         internal static readonly string[] Columns =

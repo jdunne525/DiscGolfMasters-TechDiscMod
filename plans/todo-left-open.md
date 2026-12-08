@@ -326,3 +326,18 @@ panel is what the installer is for".
     with air moving over it, which is where a `--game-bias` number and a wind term can be told apart,
     and where the acceptance rows of `analysis\tuned-physics\acceptance.md` could be thrown into a wind
     the ground cannot be blamed for.
+16. **The Driving Range's card is not on the course picker's grid.** The four layouts are in the game's
+    layout dictionaries and lists, in `CourseLayout.LayoutOrder`, in the offline front end's solo list and —
+    since this session — in the menu manager's master course list, written as a scene loads so a scene's own
+    screens see it (`plans\driving-range-course.md`, "The course picker's card"). The COURSES grid still drew
+    the five shipped courses, walked from screenshots with the UI driver on. Four seams were tried and each
+    is recorded as it answered: a postfix replacing `DGMMenuManager.get_CoursesData`'s result never ran (the
+    getter is compiled into its callers), the same getter with a parameterless postfix fired and ended the
+    game by calling itself through the patch, a postfix on the grid's `AddElement` bound cleanly and never
+    ran, and finding the live list answered nothing — `FindAnyObjectByType` searches only the active scene,
+    `FindObjectsByType<CourseListView>` found no object while the page was on screen, and a name scan of the
+    three loaded menu scenes looked at 1439 components and found no `*ListView` component. What is left is to
+    find what actually builds that grid — the cards are `CourseConditions(Clone)` under a `CourseLayoutRoot`,
+    so the thing that instantiates them is not a `GenericListView` under that name — and to add the course to
+    whatever it reads. Until then a wind layout is flown with `Debug.DrivingRangeOnHole` and
+    `TechDisc.DrivingRangeLayout`, and item 15's thrown-wind measurement waits on the same walk.

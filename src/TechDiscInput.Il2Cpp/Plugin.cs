@@ -922,6 +922,22 @@ namespace TechDiscInput
             Patch(harmony, typeof(OutOfBoundsManager), nameof(OutOfBoundsManager.IsPointInsidePlayArea), null, null,
                   typeof(DrivingRangeWorld.DrivingRangeBoundsPatches),
                   nameof(DrivingRangeWorld.DrivingRangeBoundsPatches.InsidePlayAreaPrefix));
+            // The driving range has to be in the game's master course list before a scene's own screens
+            // build themselves from it, and those screens are built in Start calls of the scene that
+            // loads. A Harmony patch cannot reach that moment: patching the course picker's view
+            // controller was measured never to fire (Unity IL2CPP calls a MonoBehaviour's own messages
+            // through its invoker), patching the two-line course-list getter never fired either (IL2CPP
+            // compiles such a getter into its callers, and the version that did fire read the getter back
+            // through itself and ended the game), and patching the grid's AddElement - the game code that
+            // fills a list - bound cleanly and still never fired, because that method is a generic
+            // instantiation this build shares rather than one it compiles. The scene-loaded event comes
+            // between the scene's Awake calls and its Start calls, so this is the moment the list can
+            // still be written before a scene reads it. What it puts there is the course entry, not a
+            // card: the COURSES grid was measured to draw the courses its own prefab carries, and the
+            // card is the open work of plans\todo-left-open.md item 16.
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded +=
+                (UnityAction<UnityEngine.SceneManagement.Scene, UnityEngine.SceneManagement.LoadSceneMode>)
+                    DrivingRangeSceneLoaded;
             Log.LogInfo($"Harmony patches applied: {harmony.GetPatchedMethods().Count()}");
 
             _powerListener = (UnityAction<Vector2>)OnPowerInputChanged;
@@ -1236,6 +1252,17 @@ namespace TechDiscInput
                        ? "in still air, because TechDisc.ForceDisableWind answers calm whatever the selection asks for"
                        : "the hole's own wind included") + ", as it has always been in this mod; no flight path " +
                    "is requested";
+        }
+
+        /// <summary>Called for every scene the game loads, from the scene-loaded event. The driving
+        /// range's entry in the game's master course list is written here, because the screens built from
+        /// that list are built in this scene's Start calls and an Update - where the rest of this mod's
+        /// work runs - comes a frame after them. The rest of the course's work is untouched: the field
+        /// still waits for a hole, and the frame loop still keeps the entry in the lists.</summary>
+        private static void DrivingRangeSceneLoaded(UnityEngine.SceneManagement.Scene scene,
+                                                    UnityEngine.SceneManagement.LoadSceneMode mode)
+        {
+            DrivingRangeWorld.OfferForScene(scene.name);
         }
 
         /// <summary>

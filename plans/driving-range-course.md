@@ -180,8 +180,8 @@ four `SoloLayout` rows, each with `challengeScore = 0`, because a wind behind a 
 wind nobody can reach from a card. All four go into `layout_dict`, `layout_list` and
 `CourseManager.courseLayouts`, and all four conditions into `CourseCondition.condition_list` and
 `condition_dict` — the round-setup panel looks conditions up by id, so a condition a layout carries
-has to be in the list the panel reads. In the offline front end this reads as one row per layout on
-the course-picker page, which is how a wind is picked.
+has to be in the list the panel reads. What the course-picker page draws is a separate question, and
+it was measured the hard way: see "The course picker's card" below.
 
 **Each layout's card says the wind it flies.** `curiosaText` is the only text field a layout carries
 in this build, and it is what the card and the intro screen read, so each option's own text names
@@ -505,6 +505,51 @@ line were written, and the four rows on the course-picker page were not seen on 
 lines `_sandbox\dr-card.sh <cfg> <prefix> <needle>` writes when the desktop answers input again: press
 a Driving Range row, PLAY, and read `the air over the field is <wind> of layout <name>, from <reason>`
 and `WeatherManager now reports <speed> m/s`.
+
+## The course picker's card
+
+The layouts are in the game's course look-ups, the offline front end's list and the menu manager's
+master course list, and none of that puts a **Driving Range** card on the COURSES grid. The grid was
+walked from screenshots with the UI driver (`_sandbox\tdk.sh`, scratch, with
+`_sandbox\cfg\RW-card.cfg`) and it drew the five shipped courses - Canon Park, Minoka Springs,
+Baldur DGC, Maple Hill and the locked one - with the range in every list, before this mod wrote
+anything and after.
+
+Four seams were tried, each measured rather than assumed:
+
+* **a postfix on `DGMMenuManager.get_CoursesData` that replaced the result** (`ref` parameter) —
+  Harmony reported the patch applied and the postfix never ran. A two-line property getter is
+  compiled into its callers by IL2CPP, so the patched method is a method nobody calls.
+* **the same getter with a parameterless postfix that wrote into the list it hands out** — this one
+  did fire, once, and killed the game silently about a second later: answering the read reads the
+  getter, so the patch called itself until the stack gave out. `_inPickerRead`-style guards are why
+  the code that remains does not read the getter from inside a hook on it.
+* **a postfix on the grid's `AddElement`** (`GenericListView<CourseLayout>`, taken off the closed
+  generic so HarmonyX stopped warning that the patch sat on a method with no body of its own) —
+  bound cleanly, and never ran.
+* **finding the live list and adding the card to it** — `FindAnyObjectByType<CourseListView>` finds
+  nothing because it searches the active scene and the menu is a scene loaded beside it;
+  `FindObjectsByType<CourseListView>(FindObjectsInactive.Include, …)` found nothing while the courses
+  page was on screen; a walk of the three loaded menu scenes by component *name* looked at 1439
+  components and answered no `*ListView` component and no object named `CourseIntroduction`.
+
+What is kept is the seam that does work and does not fight the UI: **the scene-loaded event**, which
+falls between a scene's Awake calls and its Start calls, writes the course into the master course
+list (`OfferForScene`, retried from the frame loop by `AddToMasterList`), so quickplay, the course
+pages and anything built from that list see the course. Measured at startup:
+
+```text
+driving range: the master course list now holds Driving Range, which is what quickplay, the
+               course pages and any screen built from the course list reads
+driving range: Driving Range is in the course list as the scene TopBarUI loads, …
+```
+
+and `Harmony patches applied: 24` again, the getter patch gone.
+
+So a wind layout is offered to the game's own look-ups and its weather records, and the way to fly
+one today is `Debug.DrivingRangeOnHole` with `TechDisc.DrivingRangeLayout` naming the air - which is
+the path measured in `plans\handoff-next-session.md` - while pressing a card on the COURSES grid is
+open work, item 16 of `plans\todo-left-open.md`.
 
 ## Limits worth knowing
 

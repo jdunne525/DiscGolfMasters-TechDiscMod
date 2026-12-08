@@ -527,10 +527,15 @@ loaded the hole, and the round's own weather, which is one of this course's own 
 when the round came from its cards. Any one of them naming the range makes the loaded hole the field,
 and the layout named there decides how much air moves over it; a hole
 whose round names another course is left exactly as the game loaded it, with what each of those
-answered written in the log. Pressing **Driving Range** — one of its four rows — in the offline course
-list and Play is the way to fly it, and `driving range: field built in scene …` is the line that says
-the tee you are standing on is the field; it ends with the layout and the air it carries and where
-that reading came from.
+answered written in the log. `driving range: field built in scene …` is the line that says the tee you
+are standing on is the field; it ends with the layout and the air it carries and where that reading
+came from. Pressing **Driving Range** in the menu's COURSES grid is not yet a way to fly it: that grid
+was measured to draw the five courses its own prefab carries, with the range in every course list
+including the menu's own, and none of the four seams that could put a card on it answered —
+[plans/driving-range-course.md](plans/driving-range-course.md), "The course picker's card". Until that
+is settled, the wind layouts are flown with **"Loaded hole becomes that field"** and
+`TechDisc.DrivingRangeLayout` naming the air, which is the path the startup line and the field line
+report.
 
 What the field does to the game, and why each piece is there, is
 [plans/driving-range-course.md](plans/driving-range-course.md). The short version: the course's
@@ -592,6 +597,7 @@ the game folder clean.
 | a throw carries further than the last session's, with nothing else changed | the selected engine is the simple tune - the game's own flight with the release speed times 1.1. The release line says `simple tune: mph ... -> ... (x1.1)`, and `Base game engine` flies the speed the game gave |
 | the ground under you is a flat green plane, and the log says `driving range: field built in scene …` | the Driving Range is what is loaded - `TechDisc.DrivingRangeCourse` playing one of its four layout cards, or `Debug.DrivingRangeOnHole` putting the field on whichever hole is loaded. That plane is the ground the tunes are measured on, and the line ends with the layout and its air - `the air over the field is Moderate Breeze 8.0 m/s of layout Driving Range Moderate Breeze, from …`; leave the hole and its own terrain comes back |
 | a wind layout was picked and the screen still says no wind | the harness is answering the wind samples, not the hole: `Debug.NoWind` or `TechDisc.ForceDisableWind` answers calm in front of `GetWindAtPos`, and the field's build line says so - `Debug.NoWind or TechDisc.ForceDisableWind is on, so the wind samples are answered calm by the harness rather than by this hole's weather`. A layout's wind is the hole's weather and those two switches outrank it, which is what makes a wind testable on any engine |
+| the Driving Range is in the log's card lines but no Driving Range card is on the COURSES grid | measured, and open: that grid draws the courses its own prefab carries, and a course added to the game's layout lists, the offline list and the menu's master course list is not drawn on it. `Debug.DrivingRangeOnHole` with `TechDisc.DrivingRangeLayout` flies the same field with the same air without a card, and `plans\driving-range-course.md` says which seams were tried |
 | the Driving Range card was picked and the hole still looks like the course it borrowed | the log says why: `a hole is loaded in scene … but the round does not say it is the range - …` writes out what each place the game says its course answered. The field is put on a hole only when one of those readings names this course, and `Debug.DrivingRangeOnHole` is the switch that puts it on whichever hole is loaded without the card |
 
 **Open log file** in the panel's "Where it is" group opens the mod's own log, which says what

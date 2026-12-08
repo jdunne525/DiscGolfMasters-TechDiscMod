@@ -108,6 +108,24 @@ namespace TechDiscInput
         }
 
         private static bool _offered;
+        /// Whether the course is in the course picker's own list - the menu manager's master course
+        /// list, which is the list the COURSES grid draws cards from. Kept apart from `_offered`,
+        /// because the list is read before this mod's frame-loop offer runs.
+        /// Whether the line saying the course went into the course list as a scene loaded has been
+        /// said. Scenes load often enough in a session that the line belongs to the first of them.
+        private static bool _pickerTold;
+        /// Whether the course is in the master course list - what quickplay and the course pages read -
+        /// and how many times that list was asked for and answered nothing, for the one line that says
+        /// it never reached the menu. Kept apart from the offer, because the offer waits for the game's
+        /// layout lists and this waits for the menu.
+        private static bool _masterAdded;
+        private static int _masterTries;
+        /// When the master course list is next asked for. Its own timer, because the offer above waits
+        /// for the game's layout lists and this waits for the menu.
+        private static float _masterNextTry;
+
+        /// Whether the line that says the read could not take the card has been said, for the same reason.
+        private static bool _pickerFailedTold;
         private static bool _forced;
         private static bool _applied;
         private static string _offerNote = "";
@@ -236,6 +254,16 @@ namespace TechDiscInput
                     if (!IsInGameLists()) TryOffer();
                 }
 
+                if (OfferCourse && _offered && !_masterAdded && unscaledTime >= _masterNextTry)
+                {
+                    // The master course list is the menu's, and the menu arrives after the layout lists
+                    // do, so a course offered on the splash scene is not yet in the list quickplay and
+                    // the course pages read. This has its own timer because the offer retry above waits
+                    // for something else, and it is not given up on.
+                    _masterNextTry = unscaledTime + RetrySec;
+                    AddToMasterList();
+                }
+
                 KeepField(unscaledTime);
 
                 // Say the stage whenever it moves: a card added, a hole become the field, a hole
@@ -260,20 +288,24 @@ namespace TechDiscInput
         /// whether the card is in, and says what it borrowed either way.</summary>
         private static void TryOffer()
         {
-            var layouts = CourseLayout.layout_list;
-            if (layouts == null || layouts.Count == 0)
+            // A layout to borrow a scene from. The addressable list is the one this offer normally
+            // reads; the course picker's own list is the other place the shipped layouts are, and the
+            // picker is asked for its list before this offer runs, so a borrow has to be possible from
+            // whichever of the two holds them at the moment the asking happens.
+            var borrow = BorrowableLayouts(out var borrowedFrom);
+            if (borrow == null)
             {
                 _offerNote = "waiting for the game's own course layouts to load, because the range " +
                              "borrows one of their scenes";
                 return;
             }
 
-            var ids = new string[layouts.Count];
-            var names = new string[layouts.Count];
-            var scenes = new string[layouts.Count];
-            for (int i = 0; i < layouts.Count; i++)
+            var ids = new string[borrow.Length];
+            var names = new string[borrow.Length];
+            var scenes = new string[borrow.Length];
+            for (int i = 0; i < borrow.Length; i++)
             {
-                var l = layouts.get_Item(i);
+                var l = borrow[i];
                 ids[i] = l == null ? "" : l.layoutID;
                 names[i] = l == null ? "" : l.displayName;
                 scenes[i] = l == null ? "" : l.sceneName;
@@ -292,7 +324,7 @@ namespace TechDiscInput
                 return;
             }
 
-            var baseLayout = layouts.get_Item(pick);
+            var baseLayout = borrow[pick];
             _baseId = baseLayout.layoutID;
             _baseScene = baseLayout.sceneName;
 
@@ -303,7 +335,8 @@ namespace TechDiscInput
             _offerNote = "card added as " + DrivingRange.DisplayName + " (CourseID " + DrivingRange.CourseIdValue +
                          ") with " + _layouts.Length + " layouts over one field ("
                          + DrivingRange.LayoutListText() + "), borrowing " + (_baseId ?? "?") + "'s scene " +
-                         (_baseScene ?? "?") + " and its hole; the layout played brings its air with it";
+                         (_baseScene ?? "?") + " and its hole from " + borrowedFrom +
+                         "; the layout played brings its air with it";
             TechDiscInputPlugin.Log.LogInfo("driving range: " + _offerNote + ". " + DrivingRange.TerrainSentence() +
                                             ". " + DrivingRange.LayoutsSentence(WantedLayout) + ". " +
                                             DrivingRange.WindSentence(DrivingRange.DefaultLayoutIndex) + ". " +
@@ -581,6 +614,152 @@ namespace TechDiscInput
 
             if (added == 0 && _offered)
                 TechDiscInputPlugin.Log.LogInfo("driving range: the card is already in the game's lists; nothing added");
+        }
+
+        /// <summary>Put the course in the master course list as a scene loads, before that scene's own
+        /// Start calls run.
+        /// `DGMMenuManager.CoursesData` - the master course list - is what quickplay, the course pages
+        /// and any screen that builds itself from the course list read, so a course missing from it is a
+        /// course those screens cannot reach. The scene-loaded event falls between a scene's Awake calls
+        /// and its Start calls, which is the last moment before a scene's own screens are built: the
+        /// frame loop's offer runs in an Update, a frame after those Starts, and a screen built from a
+        /// list is built once and kept.
+        ///
+        /// No Harmony patch reaches this moment either, and each of the three that were tried is said in
+        /// `Plugin`, so this is the seam the list is written through rather than a preference.
+        ///
+        /// Called for every scene and cheap after the first: once the course is in the list it answers at
+        /// once and does nothing.</summary>
+        internal static void OfferForScene(string sceneName)
+        {
+            if (!OfferCourse || _masterAdded) return;
+            try
+            {
+                // The offer, made here if the frame loop has not made it yet. A scene that loads brings
+                // its own shipped layouts with it, and one of those is a scene to borrow, so an offer can
+                // be made at this moment even before the addressable list has arrived.
+                if (!_offered) TryOffer();
+                if (!_offered) return;          // still loading; the frame loop keeps asking
+                AddToMasterList();
+                if (_masterAdded && !_pickerTold)
+                {
+                    _pickerTold = true;
+                    TechDiscInputPlugin.Log.LogInfo("driving range: " + DrivingRange.DisplayName + " is in the " +
+                                                    "course list as the scene " + (sceneName ?? "?") + " loads, " +
+                                                    "which is the list quickplay, the course pages and any screen " +
+                                                    "built from the course list reads");
+                }
+            }
+            catch (Exception e)
+            {
+                // The list is one way to a hole, not the only one: a session that cannot put the course in
+                // it still has the solo list, and still has Debug.DrivingRangeOnHole. Said once, because
+                // this runs on every scene load and a build fact is not something to log forty times.
+                SayPickerFailedOnce(e.Message);
+            }
+        }
+
+        /// <summary>Put the course in the master course list, which is the menu manager's own list and
+        /// the menu manager belongs to the menu scene - so this is retried from `Tick` for a session that
+        /// reaches the offer before the menu exists, as well as from the scene-loaded hook.
+        ///
+        /// One entry, not four: the screens that read this list take a course per entry, and the four
+        /// layouts are the options on the course's own page, which reads them out of `CourseLayout`'s
+        /// order for the course id. The calm layout is the entry, because it is the course's first layout
+        /// and the one its id names.
+        ///
+        /// Written outside any hook on the game's own UI building: this lengthens a list a caller may be
+        /// part-way through walking, and a frame-loop tick and a scene-loaded handler are not inside such
+        /// a caller.
+        ///
+        /// Returns whether the course is in that list now.</summary>
+        private static bool AddToMasterList()
+        {
+            if (_masterAdded) return true;
+            try
+            {
+                var menu = UnityEngine.Object.FindAnyObjectByType<Dgm.UI.Managers.DGMMenuManager>();
+                // The manager's own static `Instance` is what the game's code uses, but a plugin can be
+                // handed a substitute class wrapper by the interop layer - this build logs
+                // `Class::Init signatures have been exhausted, using a substitute!` - so the live
+                // component is looked for in the scene, which answers whether the static does.
+                if (menu == null)
+                {
+                    // Say it once after a minute of trying, so a session whose course never reached the
+                    // menu's list says why rather than leaving a course with no word about it.
+                    _masterTries++;
+                    if (_masterTries == 20)
+                        TechDiscInputPlugin.Log.LogWarning("driving range: the master course list has not been " +
+                                                           "reached - no Dgm.UI.Managers.DGMMenuManager object is " +
+                                                           "in the scene yet, so the " + DrivingRange.DisplayName +
+                                                           " card is in the game's layout lists and the solo list " +
+                                                           "only, and a hole is reached with " +
+                                                           "Debug.DrivingRangeOnHole");
+                    return false;
+                }
+                var master = menu.CoursesData;
+                if (master == null) return false;
+                for (int i = 0; i < master.Count; i++)
+                {
+                    var cl = master.get_Item(i);
+                    if (cl != null && DrivingRange.IsRangeLayout(cl.layoutID, cl.displayName))
+                    {
+                        _masterAdded = true;      // something already put it there; nothing to add
+                        return true;
+                    }
+                }
+                if (_layouts == null || _layouts[0] == null) return false;
+                master.Add(_layouts[0]);
+                _masterAdded = true;
+                TechDiscInputPlugin.Log.LogInfo("driving range: the master course list now holds " +
+                                                DrivingRange.DisplayName + ", which is what quickplay, the " +
+                                                "course pages and any screen built from the course list reads");
+                return true;
+            }
+            catch (Exception e)
+            {
+                SayPickerFailedOnce(e.Message);
+                return false;
+            }
+        }
+
+        /// The layouts a scene can be borrowed from, in the order the two places that hold them are
+        /// tried: the addressable list the game keeps, then the list the course picker draws its cards
+        /// from. Both hold the shipped `CourseLayout` assets. Returns null when neither has arrived,
+        /// which is the loading case, and says which one answered.
+        private static CourseLayout[] BorrowableLayouts(out string from)
+        {
+            var list = CourseLayout.layout_list;
+            if (list != null && list.Count > 0)
+            {
+                var a = new CourseLayout[list.Count];
+                for (int i = 0; i < list.Count; i++) a[i] = list.get_Item(i);
+                from = "the game's layout list";
+                return a;
+            }
+
+            var menu = UnityEngine.Object.FindAnyObjectByType<Dgm.UI.Managers.DGMMenuManager>();
+            var master = menu == null ? null : menu.CoursesData;
+            if (master != null && master.Count > 0)
+            {
+                var a = new CourseLayout[master.Count];
+                for (int i = 0; i < master.Count; i++) a[i] = master.get_Item(i);
+                from = "the course picker's own course list";
+                return a;
+            }
+            from = "";
+            return null;
+        }
+
+        private static void SayPickerFailedOnce(string why)
+        {
+            if (_pickerFailedTold) return;
+            _pickerFailedTold = true;
+            TechDiscInputPlugin.Log.LogError("driving range: the course picker's course list could not take " +
+                                             "the card (" + why + "); the layouts are still in the game's layout " +
+                                             "lists and the solo list, so the card is offered wherever those are " +
+                                             "the way to a tee, and Debug.DrivingRangeOnHole reaches the field " +
+                                             "without a card");
         }
 
         /// Whether the layouts are still where they were put. The game reloads its layout list from
