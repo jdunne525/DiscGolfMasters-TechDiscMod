@@ -59,6 +59,7 @@ namespace TechDiscModGui
                 EngineRuleState();
                 EngineOptionLabels();
                 EngineCycleKey();
+                RepeatKeyAndDebugControls();
                 DrivingRangeState();
                 DrivingRangeLabels();
                 OptionWordsFitThePage();
@@ -827,6 +828,83 @@ namespace TechDiscModGui
         }
 
         /// <summary>
+        /// The key that throws the last throw again, and the switch on it. `Controls.ReplayKey` is
+        /// read as `Controls.EngineKey` is, and `Debug.EnableDebugControls` as the plugin's own entry
+        /// reads it - on unless the file says off. What a press carries, and that it flies the engine
+        /// selected now, are held in the panel test, which reads the plugin's `ThrowReplay` and
+        /// `FlightRule` directly; what is held here is what this panel can get wrong on its own: the
+        /// names in the boxes, the words under them, and what a config that says nothing answers.
+        /// </summary>
+        private static void RepeatKeyAndDebugControls()
+        {
+            Check("the repeat key defaults to G, the key beside P that neither this build nor the game binds",
+                  FlightRule.DefaultReplayKey == "G" && FlightRule.NormalizeKey("G") == "g" &&
+                  !FlightRule.IsReservedKey(FlightRule.DefaultReplayKey) &&
+                  FlightRule.GameKeyUse(FlightRule.DefaultReplayKey) == null);
+            Check("the two key entries are the two Controls keys, and the switch is in the Debug section",
+                  FlightRule.ReplayKeyKey == "Controls.ReplayKey" &&
+                  FlightRule.EngineKeyKey == "Controls.EngineKey" &&
+                  FlightRule.DebugControlsKey.StartsWith("Debug."));
+
+            // Through the config file the way the plugin's own entry reads it. BepInEx writes a
+            // description line above every value, so a cfg that only describes these entries answers
+            // its defaults rather than reading its own comment as a value.
+            const string described = "[Controls]\n# One key that repeats the last throw.\n# Default value: G\nReplayKey = \n" +
+                                     "[Debug]\n# The keys that measure the game rather than play it.\n# Default value: true\nEnableDebugControls = \n";
+            Check("a config that describes the repeat key and holds nothing asks for no key",
+                  IniFile.Read(described, "Controls", "ReplayKey") == "");
+            Check("a config that never mentions either entry is the plugin's default for both",
+                  IniFile.Read("[TechDisc]\nBaseUrl = https://api.techdisc.com\n", "Controls", "ReplayKey") == null &&
+                  IniFile.Read("[TechDisc]\nBaseUrl = https://api.techdisc.com\n", "Debug", "EnableDebugControls") == null);
+            Check("the repeat key reads back as it was written and the switch reads both ways",
+                  ModState.ReplayKeyOf(IniFile.Set(described, "Controls", "ReplayKey", "K")) == "K" &&
+                  ModState.DebugControlsOf(IniFile.Set(described, "Debug", "EnableDebugControls", "false")) == false &&
+                  ModState.DebugControlsOf(IniFile.Set(described, "Debug", "EnableDebugControls", "true")));
+            Check("an empty repeat key is no key, not the default key",
+                  ModState.ReplayKeyOf(described) == "");
+            Check("a switch described but not written is on, because on is how a session has always run",
+                  ModState.DebugControlsOf(described) && ModState.DebugControlsOf(null));
+            Check("and a repeat key in a file that never mentions it is the default key",
+                  ModState.ReplayKeyOf("[TechDisc]\nBaseUrl = https://api.techdisc.com\n") == FlightRule.DefaultReplayKey);
+            var plain = new ModState();
+            Check("a panel with no config file shows the default key and the switch on",
+                  plain.ReplayKey == FlightRule.DefaultReplayKey && plain.DebugControls);
+
+            // The panel's own words. Each control names the entry it writes; the repeat line has to
+            // say the engine is the one selected now, because that is the promise the key makes, and
+            // the switch's line has to say which keys it turns off and which it leaves standing.
+            var label = MainForm.ReplayKeyLabel();
+            Check("the repeat key box names the entry it writes and what an empty box means",
+                  label.Contains(FlightRule.ReplayKeyKey) && label.Contains("no key") &&
+                  !label.Contains("FlightEngine"));
+            Check("and its line names the switch on the key",
+                  MainForm.ReplayKeyHelp().Contains(FlightRule.DebugControlsKey));
+            Check("the repeat line says the throw is thrown again as the numbers it left with",
+                  MainForm.ReplayKeyHelp().Contains("last throw again") &&
+                  MainForm.ReplayKeyHelp().Contains("speed, spin, hyzer, nose"));
+            Check("and that a throw of the game's own controls repeats too, not only a Tech Disc throw",
+                  MainForm.ReplayKeyHelp().Contains("game's own controls") &&
+                  MainForm.ReplayKeyHelp().Contains("Tech Disc"));
+            Check("and that the engine is the one the selection holds at the press, which is what the key is for",
+                  MainForm.ReplayKeyHelp().Contains("engine the selection above holds at that moment") &&
+                  MainForm.ReplayKeyHelp().Contains("other engine"));
+            Check("and why a key the game binds is refused for it",
+                  MainForm.ReplayKeyHelp().Contains("swings a disc"));
+            Check("the debug box names the entry it writes",
+                  MainForm.DebugControlsLabel().Contains(FlightRule.DebugControlsKey));
+            Check("its line says which keys it switches off",
+                  MainForm.DebugControlsHelp().Contains("F9") && MainForm.DebugControlsHelp().Contains("F10") &&
+                  MainForm.DebugControlsHelp().Contains("F12") && MainForm.DebugControlsHelp().Contains("repeat key"));
+            Check("and which keys it leaves alone, so the switch is not read as turning the mod off",
+                  MainForm.DebugControlsHelp().Contains("engine key stays live") &&
+                  MainForm.DebugControlsHelp().Contains("arrow keys") &&
+                  MainForm.DebugControlsHelp().Contains("side step"));
+            Check("and that a measurement run's own setup keeps doing what its file asks with the switch off",
+                  MainForm.DebugControlsHelp().Contains("Debug.ThrowScriptFile") &&
+                  MainForm.DebugControlsHelp().Contains("Debug.RecordFlight"));
+        }
+
+        /// <summary>
         /// The rule about which engine flies which disc, read off the config file: a disc thrown
         /// with the in-game controls and a putt are handed to the game's own engine, and only the
         /// override box or an armed measurement run puts a Tech Disc engine on them. The panel's
@@ -1034,6 +1112,7 @@ namespace TechDiscModGui
                 {
                     MainForm.HudLabel(), MainForm.EngineSelectionLabel(), MainForm.WindOffLabel(),
                     MainForm.AlwaysEngineLabel(), MainForm.PuttingLabel(), MainForm.EngineKeyLabel(),
+                    MainForm.ReplayKeyLabel(), MainForm.DebugControlsLabel(),
                     MainForm.WindOverrideLabel(), MainForm.RangeCourseLabel(), MainForm.RangeOnHoleLabel(),
                 };
                 texts.AddRange(FlightRule.Options.Select(o => MainForm.EngineOptionLabel(o)));
@@ -1047,6 +1126,7 @@ namespace TechDiscModGui
             {
                 MainForm.HudHelp(), MainForm.EngineSelectionHelp(), MainForm.WindOffHelp(),
                 MainForm.AlwaysEngineHelp(), MainForm.PuttingHelp(), MainForm.EngineKeyHelp(),
+                MainForm.ReplayKeyHelp(), MainForm.DebugControlsHelp(),
                 MainForm.WindOverrideHelp(), MainForm.RangeCourseHelp(), MainForm.RangeOnHoleHelp(),
             };
             foreach (var help in helps)

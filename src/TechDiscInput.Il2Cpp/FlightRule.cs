@@ -38,7 +38,11 @@
 //     and leave the putts made with the game's own controls to the game;
 //   * TechDisc.ForceDisableWind is the one switch that overrides the selection about the wind and
 //     nothing else: on, the hole's wind answers calm to the game's aerodynamics and no wind term
-//     is put on a simulated path, whichever option was chosen.
+//     is put on a simulated path, whichever option was chosen;
+//   * a throw repeated with `Controls.ReplayKey` is flown by the engine selected NOW, not by the
+//     engine the original throw flew. That is what the repeat key exists for: throw with one
+//     engine, move the selection, press the key, and the same throw flies the other engine. The
+//     putt half of the rule is not overridden by it - see `Decide`, where a repeat is asked about.
 //   * and the moment the disc touches something, the borrowed engine is done with it: from the
 //     contact on, the game's unmodified engine flies the disc. A simulated path already handed
 //     back at the real ground; this widens that to anything the disc met, and gives the tuned
@@ -247,10 +251,34 @@ namespace TechDiscInput
         internal const string EngineKeyKey = "Controls.EngineKey";
         internal const string DefaultEngineKey = "P";
 
+        /// The key a throw is repeated with, and what `Controls.ReplayKey` holds when nothing names
+        /// one. `G` is the default for the same reason `P` is: the shipped game binds nothing to it
+        /// (GameKeyUse says what it does bind), and it is none of this mod's own keys either.
+        internal const string ReplayKeyKey = "Controls.ReplayKey";
+        internal const string DefaultReplayKey = "G";
+
+        /// Debug.EnableDebugControls: the one switch on the controls that exist to measure the game
+        /// rather than to play it - the three function keys and the repeat key. Its default is on,
+        /// because every one of those keys has been the way a session is driven for as long as it
+        /// has had them, and a switch whose default turned them off would take controls away from a
+        /// person who never asked for that. Off is a play session saying so on purpose: nothing but
+        /// the game's own controls then reaches the game, with one exception that is not a key -
+        /// the measurement harness's config switches (Debug.ThrowScriptFile, Debug.RecordFlight and
+        /// the rest) stay what the file names them, because they are a run's setup rather than a
+        /// control somebody presses, and a run that armed them and lost its throw key would read as
+        /// a flight nobody threw.
+        internal const string DebugControlsKey = "Debug.EnableDebugControls";
+
         /// The keys this build already gives an action: the harness's three, the side step's three
-        /// and the four arrows the aim is steered with. A cycle key that names one of them would
-        /// put two actions on one press, so the name is refused and the reason said, rather than a
-        /// swing or a step happening every time someone reaches for the engine.
+        /// and the four arrows the aim is steered with. A key that names one of them would put two
+        /// actions on one press, so the name is refused and the reason said, rather than a swing or
+        /// a step happening every time someone reaches for the engine or for the repeat.
+        ///
+        /// `P` and `G` are deliberately NOT in this list: they are this file's own two key entries'
+        /// defaults, and an entry that refused its own default would refuse the plugin's own
+        /// settings. The two entries are kept off each other by SameKeyAsSibling below, which is
+        /// the case that can actually arise - and which lets `Controls.EngineKey = G` when
+        /// `Controls.ReplayKey` names nothing, because then G does nothing to keep.
         internal static readonly string[] ReservedKeys = new[]
         {
             "f9", "f10", "f12", "z", "x", "backspace",
@@ -310,6 +338,147 @@ namespace TechDiscInput
             if (n.Length == 0) return false;
             foreach (var c in n)
                 if (!char.IsDigit(c)) return false;
+            return true;
+        }
+
+        /// <summary>
+        /// Whether two key entries were pointed at the one key. Each of the two -
+        /// `Controls.EngineKey` and `Controls.ReplayKey` - holds a name, and a press can carry only
+        /// one action, so a name the other entry already holds is refused. Spelling is ignored, so
+        /// `Left-Arrow` and `leftarrow` are the same refusal.
+        ///
+        /// It is a rule about what is configured rather than about the two defaults, which is what
+        /// lets either entry take the other's default once the other names nothing: `EngineKey = G`
+        /// with no repeat key is a key doing one thing, and the refusal is only owed to a press that
+        /// would have to do two.
+        /// </summary>
+        internal static bool SameKeyAsSibling(string name, string siblingName) =>
+            NormalizeKey(name).Length > 0 &&
+            string.Equals(NormalizeKey(name), NormalizeKey(siblingName), StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// What the shipped game binds a key to, from the gameplay map read out of the input asset
+        /// it ships (`plans\techdisc-input-feasibility.md`'s table), or null for a name the game
+        /// leaves free. `F` and `R` are in here although they are not in that asset's keyboard
+        /// column of the actions this mod reads: `F` is the arm switch, measured in game, and `R`
+        /// is the game's own hold-to-replay, which is on screen beside this mod's box.
+        ///
+        /// The repeat key refuses these names and the engine key does not, and the difference is
+        /// what a press costs: a press of the engine key changes a setting, so a key the game also
+        /// binds moves the selection and does the game's thing at the same time - untidy, nobody's
+        /// throw lost. A press of the repeat key SWINGS a disc, so the same press would throw twice
+        /// on `Space` (the game's rethrow), move the player's aim onto another disc on `A`/`D`, or
+        /// start a run-up on `Shift`. That is a throw the person did not make, so it is refused.
+        /// </summary>
+        internal static string GameKeyUse(string name)
+        {
+            switch (NormalizeKey(name))
+            {
+                case "w":
+                case "s": return "W and S change the disc the round dealt";
+                case "a":
+                case "d": return "A and D change the disc category";
+                case "e": return "E switches the game's input style, which is putt and drive";
+                case "f": return "F is the game's throwing-arm switch";
+                case "c": return "C is the overview camera";
+                case "r": return "R is the game's own hold-to-replay";
+                case "space": return "Space is the game's rethrow, so one press would throw twice";
+                case "shift": return "Shift starts the run-up";
+                case "ctrl":
+                case "leftctrl":
+                case "rightctrl": return "the Ctrl keys are the game's triggers";
+                case "escape": return "Escape is the pause menu";
+                case "n":
+                case "h": return "N and H are the game's debug jump to the next hole";
+                case "tab":
+                case "pageup":
+                case "pagedown":
+                case "home":
+                case "end":
+                case "comma":
+                case "period":
+                case "enter":
+                case "q":
+                case "1":
+                case "2":
+                case "digit1":
+                case "digit2":
+                case "numpad1":
+                case "numpad2": return "the shipped input asset binds it to navigating the menus";
+                default: return null;
+            }
+        }
+
+        /// <summary>
+        /// The one reading of a key entry's name, for both of this file's key entries: empty is no
+        /// key, a name this build already uses is refused with the action that owns it, a name the
+        /// other entry holds is refused, and a name that is only digits is refused because
+        /// `Enum.Parse` reads `1` as the key whose *value* is 1, which is Space - the digit keys are
+        /// `Digit1` to `Digit0` and the numpad's are `Numpad0` to `Numpad9`.
+        ///
+        /// What it answers is the normalized name, not a `Key`: this file is compiled into
+        /// `src\TechDiscPanelCheck`, which has no Unity in it, so the enum is looked up by
+        /// FlightEngine.cs on the other side of that line. A name this function lets through is
+        /// still not guaranteed to be a key the input system knows; that is said where the enum is
+        /// read.
+        /// </summary>
+        /// <param name="name">what the entry holds.</param>
+        /// <param name="entryKey">the entry's own config key, named in the refusal that tells a
+        /// person where to put a different name.</param>
+        /// <param name="siblingKey">the other key entry's config key, and <paramref name="siblingName">
+        /// what it holds: the two entries may not both hold one key.</param>
+        /// <param name="refuseGameKeys">whether a name the shipped game binds is refused too - the
+        /// repeat key says yes, for the reason in GameKeyUse.</param>
+        internal static bool TryKeyEntryName(string name, string entryKey, string siblingKey,
+                                            string siblingName, bool refuseGameKeys,
+                                            out string normalized, out string whyNot)
+        {
+            normalized = "";
+            whyNot = null;
+            var raw = (name ?? "").Trim();
+            if (raw.Length == 0)
+            {
+                whyNot = entryKey + " names nothing, so no key carries it in game";
+                return false;
+            }
+            if (IsReservedKey(raw))
+            {
+                whyNot = "'" + raw + "' is refused because " + (ReservedKeyUse(raw) ?? "this build already uses that key") +
+                         " - name another key in " + entryKey + " to put it on one";
+                return false;
+            }
+            if (SameKeyAsSibling(raw, siblingName))
+            {
+                whyNot = "'" + raw + "' is refused because " + siblingKey + " names that key too, and one press " +
+                         "cannot carry two actions - name another key in " + entryKey + ", or leave " +
+                         siblingKey + " empty";
+                return false;
+            }
+            var n = NormalizeKey(raw);
+            if (n.Length == 0)
+            {
+                whyNot = "'" + raw + "' holds no key name in it";
+                return false;
+            }
+            if (IsNumericKeyName(raw))
+            {
+                whyNot = "'" + raw + "' is a number, not a key name - the digit keys are Digit1 to " +
+                         "Digit0 and the numpad's Numpad0 to Numpad9, so the key is named as one of " +
+                         "those rather than as its number";
+                return false;
+            }
+            if (refuseGameKeys)
+            {
+                var use = GameKeyUse(raw);
+                if (use != null)
+                {
+                    whyNot = "'" + raw + "' is refused because " + use + ", and this key swings a disc - name a key " +
+                             "the game leaves free (G is the default; K, L, U, O and F7 are names it reads) " +
+                             "in " + entryKey;
+                    return false;
+                }
+            }
+            normalized = n;
             return true;
         }
 
@@ -487,10 +656,17 @@ namespace TechDiscInput
         /// thrown in the game's putting mode is thrown as the throw it was reported rather than as
         /// a game putt. Off is normal play, which is why it is optional: every call that does not
         /// name it asks the rule as the game ships it.</param>
+        /// <param name="replayed">This throw repeats a recorded throw - the press of
+        /// `Controls.ReplayKey` armed it - so its numbers are the numbers a disc already left with,
+        /// restated. The engine asked for is the one selected NOW and not the one that flew the
+        /// original, because moving a throw between two engines is what the key exists for. Putts
+        /// are not covered by that: they keep the rule below, which is the game's own putting mode
+        /// unless `TechDisc.PuttingUsesSelectedEngine` is on.</param>
         internal static FlightDecision Decide(FlightEngineOption option, bool forceDisableWind,
                                               bool thrownByTechDisc, bool putting,
                                               string debugModeName, bool forceAlways,
-                                              bool puttingUsesSelected = false)
+                                              bool puttingUsesSelected = false,
+                                              bool replayed = false)
         {
             var selected = KindOf(option);
             var what = OptionText(option, forceDisableWind);
@@ -517,17 +693,36 @@ namespace TechDiscInput
                 // switch, so it stays the game's either way, and with the box off the game's own
                 // putting mode keeps every putt - the putt swing throws the disc at a speed it takes
                 // from the distance to the basket, and nothing here was measured against one.
-                if (puttingUsesSelected && thrownByTechDisc)
+                if (puttingUsesSelected && (thrownByTechDisc || replayed))
                     return new FlightDecision(selected,
-                        what + " because " + PuttingKey + " is on, so a Tech Disc throw made in the game's " +
-                        "putting mode is thrown as the throw it was reported - its own numbers on the " +
-                        "disc and the selected engine flying it");
+                        what + " because " + PuttingKey + " is on, so " +
+                        (replayed ? "a repeated throw made in the game's putting mode is thrown as the throw it " +
+                                    "repeats - its own numbers on the disc and the engine selected now flying it"
+                                  : "a Tech Disc throw made in the game's " +
+                                    "putting mode is thrown as the throw it was reported - its own numbers on the " +
+                                    "disc and the selected engine flying it"));
                 return new FlightDecision(FlightEngineKind.GameUnmodified,
                     "the game's own physics engine, unmodified, because this is a putt: the game's putt swing throws " +
                     "it, and neither the fitted tuning, a simulated flight nor a speed scalar was measured against a putt" +
-                    (thrownByTechDisc ? "" : " - and this swing was made with the in-game controls, which " +
-                     PuttingKey + " does not reach"));
+                    (replayed ? " - and " + ReplayKeyKey + " throws this putt again with the numbers the throw it " +
+                               "repeats left with, which does not make it a Tech Disc throw, so putting stays " +
+                               "the game's own unless " + PuttingKey + " is on"
+                              : thrownByTechDisc ? "" : " - and this swing was made with the in-game controls, which " +
+                                     PuttingKey + " does not reach"));
             }
+
+            // The repeat key's own half of the rule, and the reason it is a half rather than a new
+            // engine: a repeated throw is a throw whose numbers are already known, which is exactly
+            // what the three corrections were fitted against, and the whole point of the key is to
+            // fly those numbers on the engine selected now. It sits after the putt branch and after
+            // the two switches above it, so a measurement run or the override box still decides
+            // first - both already fly the selection on every throw - and a putt still answers the
+            // game's own putting mode.
+            if (replayed)
+                return new FlightDecision(selected,
+                    what + " because this throw repeats a recorded throw (" + ReplayKeyKey + "), and a repeated " +
+                    "throw is flown by the engine selected now rather than by the engine the original " +
+                    "throw flew - which is what moving one throw between two engines is asked for");
 
             if (!thrownByTechDisc)
                 return new FlightDecision(FlightEngineKind.GameUnmodified,

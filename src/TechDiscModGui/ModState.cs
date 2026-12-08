@@ -187,6 +187,21 @@ namespace TechDiscModGui
         /// </summary>
         public string EngineKey = FlightRule.DefaultEngineKey;
 
+        /// <summary>
+        /// Controls.ReplayKey: the key that throws the last throw again. Read the same way as the
+        /// engine key - the plugin's default when the file says nothing, and what the file holds when
+        /// it holds a name, because a name the input system will not read is worth seeing in the box
+        /// rather than hidden behind the default.
+        /// </summary>
+        public string ReplayKey = FlightRule.DefaultReplayKey;
+
+        /// <summary>
+        /// Debug.EnableDebugControls: the switch on the keys that measure the game rather than play
+        /// it - F9, F10, F12 and the repeat key. On unless the file says off: that is the plugin's
+        /// default, and a file that never mentions the switch means the keys are read.
+        /// </summary>
+        public bool DebugControls = true;
+
         public DateTime PluginBuiltUtc;
         public DateTime LogLastWriteUtc;
         public long LogBytes;
@@ -351,6 +366,8 @@ namespace TechDiscModGui
             s.EngineKey = cfgText == null
                           ? FlightRule.DefaultEngineKey
                           : (IniFile.Read(cfgText, "Controls", "EngineKey") ?? FlightRule.DefaultEngineKey).Trim();
+            s.ReplayKey = ReplayKeyOf(cfgText);
+            s.DebugControls = DebugControlsOf(cfgText);
             s.FlightDebugMode = FlightDebugModeOf(cfgText);
             s.BaseUrl = cfgText == null ? TechDiscClient.DefaultBaseUrl : NonEmpty(IniFile.Read(cfgText, "TechDisc", "BaseUrl"), TechDiscClient.DefaultBaseUrl);
 
@@ -550,6 +567,25 @@ namespace TechDiscModGui
             : TestFlightEngine ? "Debug.TestFlightEngine"
             : !string.IsNullOrEmpty(WindOverride) ? "Debug.WindOverride"
             : "";
+
+        /// <summary>
+        /// Controls.ReplayKey as the plugin's own entry reads it: the default when the file says
+        /// nothing, and what the file holds when it holds a name - including an empty name, which is
+        /// a person asking for no repeat key rather than a blank that silently means G.
+        /// </summary>
+        internal static string ReplayKeyOf(string cfgText) =>
+            cfgText == null
+            ? FlightRule.DefaultReplayKey
+            : (IniFile.Read(cfgText, "Controls", "ReplayKey") ?? FlightRule.DefaultReplayKey).Trim();
+
+        /// <summary>
+        /// Debug.EnableDebugControls as the plugin's own entry reads it: on unless the file says off.
+        /// A file that has been loaded once names the switch, because BepInEx writes its defaults; a
+        /// file that never mentions it, or that only describes it, means the keys are read - which is
+        /// how every session before this switch existed was driven.
+        /// </summary>
+        internal static bool DebugControlsOf(string cfgText) =>
+            cfgText == null || !IsFalse(IniFile.Read(cfgText, "Debug", "EnableDebugControls"));
 
         private static string FlightDebugModeOf(string cfgText)
         {

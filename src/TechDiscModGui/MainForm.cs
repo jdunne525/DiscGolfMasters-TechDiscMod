@@ -102,6 +102,13 @@ namespace TechDiscModGui
         // A box rather than a fixed key because the game's own bindings are many, and the one key
         // free on somebody's keyboard is not the one free on another's.
         private TextBox _engineKeyBox;
+        // Controls.ReplayKey: the key that throws the last throw again, on the engine the selection
+        // holds at the moment of the press. A box for the same reason the engine key is one, with one
+        // more refusal: this press swings a disc, so a key the game binds is not offered.
+        private TextBox _replayKeyBox;
+        // Debug.EnableDebugControls: the one switch on the keys that measure the game rather than
+        // play it - F9, F10, F12 and the repeat key - beside the key it switches.
+        private CheckBox _chkDebugControls;
         // The driving range: a course that is one huge flat field with no wind. Two switches,
         // because they do two different things - one puts a card in the game's menu, the other
         // flattens the hole this session loaded. Which layout lends the range its scene is the
@@ -653,6 +660,27 @@ namespace TechDiscModGui
                               Button("Save key", async (_, _) => await SetConfigStringAsync("Controls", "EngineKey", _engineKeyBox.Text)),
                               EngineKeyHelp()));
 
+            _replayKeyBox = new TextBox
+            {
+                AutoSize = false,
+                Width = 120,
+                Height = 24,
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(0, 2, 8, 2),
+            };
+            Span(t, BoxOption(ReplayKeyLabel(), _replayKeyBox,
+                              Button("Save repeat key", async (_, _) => await SetConfigStringAsync("Controls", "ReplayKey", _replayKeyBox.Text)),
+                              ReplayKeyHelp()));
+
+            _chkDebugControls = new CheckBox
+            {
+                AutoSize = true,
+                Text = DebugControlsLabel(),
+                Margin = new Padding(0, 3, 20, 2),
+            };
+            _chkDebugControls.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("Debug", "EnableDebugControls", _chkDebugControls.Checked); };
+            Span(t, Option(_chkDebugControls, DebugControlsHelp()));
+
             _windBox = new TextBox
             {
                 AutoSize = false,
@@ -848,6 +876,8 @@ namespace TechDiscModGui
                 _chkPutting.Checked = st.PuttingUsesSelectedEngine;
                 _windBox.Text = st.WindOverride ?? "";
                 _engineKeyBox.Text = st.EngineKey ?? "";
+                _replayKeyBox.Text = st.ReplayKey ?? "";
+                _chkDebugControls.Checked = st.DebugControls;
                 _chkRange.Checked = st.DrivingRangeCourse;
                 _chkRangeOnHole.Checked = st.DrivingRangeOnHole;
 
@@ -1009,7 +1039,7 @@ namespace TechDiscModGui
         private void Revert(ModState st)
         {
             _suppress = true;
-            if (st != null) { _chkHud.Checked = st.ShowStatusHud; CheckEngineOption(st.FlightOption); _chkWindOff.Checked = st.ForceDisableWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _chkPutting.Checked = st.PuttingUsesSelectedEngine; _windBox.Text = st.WindOverride ?? ""; _engineKeyBox.Text = st.EngineKey ?? ""; _chkRange.Checked = st.DrivingRangeCourse; _chkRangeOnHole.Checked = st.DrivingRangeOnHole; }
+            if (st != null) { _chkHud.Checked = st.ShowStatusHud; CheckEngineOption(st.FlightOption); _chkWindOff.Checked = st.ForceDisableWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _chkPutting.Checked = st.PuttingUsesSelectedEngine; _windBox.Text = st.WindOverride ?? ""; _engineKeyBox.Text = st.EngineKey ?? ""; _replayKeyBox.Text = st.ReplayKey ?? ""; _chkDebugControls.Checked = st.DebugControls; _chkRange.Checked = st.DrivingRangeCourse; _chkRangeOnHole.Checked = st.DrivingRangeOnHole; }
             _suppress = false;
         }
 
@@ -1246,6 +1276,31 @@ namespace TechDiscModGui
             "One press on the tee moves the selection above to the next of the five and writes it, so the " +
             "panel, the next throw and the next launch all read that engine. A key this build already uses is " +
             "refused, and the game's log says what that key does.";
+
+        /// <summary>The repeat key's own text, named as the entry its Save button writes, with
+        /// "empty = no key" in the label for the same reason the engine key's has it: an empty box is
+        /// a choice rather than a field left half-filled.</summary>
+        internal static string ReplayKeyLabel() => "Repeat key (" + FlightRule.ReplayKeyKey + "; empty = no key):";
+
+        internal static string ReplayKeyHelp() =>
+            "One press throws the last throw again: the speed, spin, hyzer, nose, release angle above the aim and " +
+            "the arm the last disc left with - whether that throw was made with the game's own controls or with " +
+            "your Tech Disc, and whether or not the mod wrote anything onto that disc. It flies the engine the " +
+            "selection above holds at that moment, not the engine that throw flew: pick an engine, throw, move the " +
+            "selection, press this, and the same throw flies the other engine - which is how one throw is read on " +
+            "two physics engines. A key the game binds is refused, because this press swings a disc, and the " +
+            "game's log says what that key does. Debug.EnableDebugControls below is the switch on it.";
+
+        internal static string DebugControlsLabel() => "Debug controls (" + FlightRule.DebugControlsKey + ")";
+
+        internal static string DebugControlsHelp() =>
+            "The switch on the keys that exist to measure the game rather than play it: F9 (hold = one scripted " +
+            "throw), F10 (the launch-override line), F12 (the UI driver and the game's debug UI) and the repeat key " +
+            "above. On is the default, because those keys are how a session is driven unattended. Off reads none of " +
+            "them, so only the game's own controls, the arrow keys, the side step and a Tech Disc throw reach the " +
+            "game. The engine key stays live either way: moving the selection is a play control, and a repeat needs " +
+            "it. A measurement run's own switches (Debug.ThrowScriptFile, Debug.RecordFlight, Debug.NoWind) keep " +
+            "doing what a run's file asks with this off - they are a run's setup, not a press.";
 
         internal static string WindOverrideLabel() => "Wind override (Debug.WindOverride):";
 

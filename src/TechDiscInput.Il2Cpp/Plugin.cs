@@ -33,6 +33,8 @@
 //   F10   toggle logging of every power-input sample toggle the launch override
 //   F12   toggle UI driver mode (dumps every Button)  toggle the game's own debug UI
 //
+//   G     one press throws the last throw again (Controls.ReplayKey) - see below
+//
 // Ctrl+F9 also fires, for a hand pressing a real Ctrl: hardware modifiers are seen,
 // only injected ones are not. That is the demo build's key, kept so both builds
 // share it.
@@ -47,6 +49,21 @@
 // this build's InputActions bind nothing to (its gameplay map uses W A S D E F R H N C,
 // space, enter, escape, shift, ctrl and alt), so a step does not also change the disc,
 // the throw style or anything else.
+//
+// The repeat key is a third shape: one press of Controls.ReplayKey (G by default) throws the
+// last throw again - the speed, spin, hyzer, nose, release angle above the aim and the arm the
+// last disc left with, whether that throw was made with the game's own controls or with a Tech
+// Disc - on the physics engine the selection holds at the moment of the press, not the engine
+// that throw flew. ThrowReplay.cs is what is remembered and what a press arms; FlightRule is
+// where the engine rule says a repeat flies the selection, and the engine is decided at the
+// release, so "throw that throw on the other engine" is one press after moving the selection.
+// G is chosen for the same reason P was: the shipped bindings use none of the keys this needs.
+//
+// The four keys above that exist to measure or drive the game rather than play it - F9, F10, F12
+// and the repeat key - are behind one switch, Debug.EnableDebugControls, on by default because
+// those keys are how a session has been driven for as long as they existed. Off reads none of
+// them: a play session with the harness silent. The side step, the arrow-key aim and the flight
+// cycle key are play controls rather than measuring ones, and each keeps its own switch.
 //
 // In UI driver mode the plugin presses the game's own menu buttons through UGUI
 // (Button.onClick.Invoke), because injected mouse input does not reach Unity's
@@ -282,7 +299,20 @@ namespace TechDiscInput
         // A Tech Disc throw's numbers go onto LaunchOverride (memory, for the one disc that
         // flies with them), not onto the Launch.* config entries: BepInEx saves those, so a
         // throw written there outlived the session and threw every later disc - including
-        // every putt - at that throw's speed.
+        // every putt - at that throw's speed. The repeat key arms that same memory for the same
+        // reason, and what it repeats is held in memory too (ThrowReplay.Last): a throw kept in
+        // the file would be the throw the next session throws.
+
+        // Controls.ReplayKey: the key that throws the last throw again. One entry says which key
+        // carries the press and, when it is empty or its name is refused, that no key does; the
+        // press is read in the frame loop and the throw it repeats is ThrowReplay's.
+        internal static ConfigEntry<string> _replayKey;
+
+        // Debug.EnableDebugControls: the one switch on the keys that measure or drive the game
+        // rather than play it - F9, F10, F12 and the repeat key. On is the default: those keys are
+        // how a session is driven unattended and how a flight is measured, and taking them away by
+        // default would break the harness rather than tidy the settings.
+        internal static ConfigEntry<bool> _debugControls;
 
         public override void Load()
         {
@@ -393,7 +423,13 @@ namespace TechDiscInput
             _aimKeyStrength = Config.Bind("Controls", "AimKeyStrength", 0.25f,
                 "How hard an arrow key pushes that seam, 0.2 to 1. 0.2 is the game's own stick deadzone - below it it reads a key as nothing - and 1 is a stick shoved all the way over, which is a mouse flick rather than a keyboard aim. 0.25 turns the aim at roughly 25-30 degrees a second.");
             _engineKey = Config.Bind("Controls", "EngineKey", FlightRule.DefaultEngineKey,
-                "One key that changes which physics engine the tech disc flies on: press it and the flight selection moves to the next of the five options the control panel lists, and round again from the last back to the first. Each press writes TechDisc.FlightEngine - the same key the panel's radio writes - and the three switches that selection replaced, so the choice is kept: the pane's engine line reads it, the next throw flies it, and the next launch starts on it. A disc already in flight keeps the engine it left with, because the engine is decided at the release. The name is the input system's own (P, G, F7, Tab, PageUp; spaces and hyphens are ignored, so left-arrow is LeftArrow; a number is not a key name, because the digit keys are Digit1 to Digit0 and the numpad's are Numpad0 to Numpad9). Empty names no key and leaves the panel's radio as the only way to change the selection. A name this build already uses is refused rather than doubled: F9, F10, F12, Z, X, Backspace and the four arrows. P is the default because the game binds nothing to it - its shipped bindings are W A S D E C Q 1 2 Space Shift Ctrl Alt Enter Escape Tab PageUp PageDown Home End Comma Period, plus the arrows, and F switches the throwing arm - so a name outside those is a key that costs no game control.");
+                "One key that changes which physics engine the tech disc flies on: press it and the flight selection moves to the next of the five options the control panel lists, and round again from the last back to the first. Each press writes TechDisc.FlightEngine - the same key the panel's radio writes - and the three switches that selection replaced, so the choice is kept: the pane's engine line reads it, the next throw flies it, and the next launch starts on it. A disc already in flight keeps the engine it left with, because the engine is decided at the release. The name is the input system's own (P, G, F7, Tab, PageUp; spaces and hyphens are ignored, so left-arrow is LeftArrow; a number is not a key name, because the digit keys are Digit1 to Digit0 and the numpad's are Numpad0 to Numpad9). Empty names no key and leaves the panel's radio as the only way to change the selection. A name this build already uses is refused rather than doubled: F9, F10, F12, Z, X, Backspace, the four arrows and whatever Controls.ReplayKey names - one press can carry only one action. P is the default because the game binds nothing to it - its shipped bindings are W A S D E C Q 1 2 Space Shift Ctrl Alt Enter Escape Tab PageUp PageDown Home End Comma Period, plus the arrows, and F switches the throwing arm - so a name outside those is a key that costs no game control");
+
+            _replayKey = Config.Bind("Controls", "ReplayKey", FlightRule.DefaultReplayKey,
+                "One key that throws the last throw again. A press repeats the throw the last disc flew exactly as it left: its speed in mph, its spin in rpm, its hyzer, its nose angle, its release angle above the aim it was released along, and the arm and hand it was thrown with - however that throw was made, with the game's own controls or with your Tech Disc, and whether or not the mod wrote anything onto that disc. What is repeated is the release the game built, read at the throw, not a config value and not a throw pulled from the account's history. The engine it flies is the one TechDisc.FlightEngine holds at the moment of the press, not the engine the original throw flew: the engine is decided at the release, so select one engine, throw, press the cycle key to move the selection, press this key, and the same throw flies the other engine - which is how one throw is read on two physics engines. The release angle is carried as an angle above the aim rather than above the horizontal, because the next lie aims somewhere else and an absolute elevation there would throw the disc into the ground or the sky; pressed at the lie the throw was made from, where the aim has not moved, the release vector is reproduced exactly. The name is the input system's own (G is the default, and K, L, U, O and F7 are names it reads; spaces and hyphens are ignored, so left-arrow is LeftArrow; a number is not a key name, because the digit keys are Digit1 to Digit0 and the numpad's are Numpad0 to Numpad9). A key the game binds is refused, because this press swings a disc and a second action on the same press would be a throw nobody meant - the refusal line names the action that key owns, which is why Space, Shift, E, F, Tab, PageUp, Home, End and the arrows are not repeat keys. Controls.EngineKey and this entry may not name one key: a press carries one action, so when both name the same key both are refused and each line says the other entry holds it. Empty names no key. Debug.EnableDebugControls is the switch on this key: off, no press repeats anything. G is the default because the game binds nothing to it, and because it sits beside P: throw, move the engine, repeat");
+
+            _debugControls = Config.Bind("Debug", "EnableDebugControls", true,
+                "The one switch on the controls that exist to measure or drive the game rather than play it: F9 (tap = the UI pointer step in UI-driver mode, hold = one scripted throw), F10 (tap = power-sample logging, hold = the launch override), F12 (tap = the UI driver, hold = the game's own debug UI) and Controls.ReplayKey (one press throws the last throw again). On is the default, because those keys are how a session is driven unattended and how a flight is measured. Off reads none of them: the game's own controls, the arrow keys, the side step and a Tech Disc throw are the whole interface, and no press swings a disc the person did not swing. What is NOT behind this switch: Controls.SideStep, Controls.AimKeys and Controls.EngineKey, which are play controls and each has its own switch; and every Debug.* key that is a run's setup rather than a press - Debug.ThrowScriptFile, Debug.RecordFlight, Debug.NoWind, Debug.TestFlightEngine and the rest go on doing what a measurement file asks for, because a control switch should not silently disarm a run. Debug.EnableUIDriver stays the switch on F12's menu driving: this switch says whether F12 is read at all, that one says what its tap does.");
 
             SideStep.Enabled = _sideStep;
             SideStep.StepM = _sideStepM;
@@ -643,6 +679,8 @@ namespace TechDiscInput
             FlightEngine.OptionEntry = _flightEngine;
             FlightEngine.WindOffOption = _windOffAlways;
             FlightEngine.CycleKeyEntry = _engineKey;
+            FlightEngine.ReplayKeyEntry = _replayKey;
+            FlightEngine.DebugControls = _debugControls;
             FlightEngine.SimulatedFlightOption = _techSimulatedFlight;
             FlightEngine.TunedFlightOption = _tunedFlight;
             FlightEngine.PathWindOption = _techSimWind;
@@ -889,10 +927,18 @@ namespace TechDiscInput
             // switches it comes from: "this disc flew like the game's own although a flight option was
             // on" is the wrong conclusion when the rule - or the override box - is what decided it.
             Log.LogInfo("WHICH ENGINE FLIES A DISC: " + FlightEngine.StartupText());
+            // The switch on the keys that measure or drive the game rather than play it, said before
+            // the keys it governs: F9 doing nothing is the wrong conclusion to draw when this is off,
+            // and so is a harness key that someone expected a measurement file to have turned off.
+            Log.LogInfo(FlightEngine.DebugControlsText());
             // The key that moves the selection in game, said at Awake beside the selection itself:
             // a person who presses and sees the engine line stay put needs the reason in the log,
             // which is either an empty Controls.EngineKey or a name this build already uses.
             Log.LogInfo(FlightEngine.CycleKeyText());
+            // The key that throws the last throw again, said beside the key that moves the engine: a
+            // press that repeats nothing needs its reason in the log, which is an empty
+            // Controls.ReplayKey, a name the game already binds, or Debug.EnableDebugControls off.
+            Log.LogInfo(FlightEngine.ReplayKeyText());
             // Whether a disc flying a simulated path is given a wind. It is the one thing the
             // path cannot have come from the servers, so a flight that lands short of the same
             // throw's other run is the wrong conclusion if a wind term was armed and unsaid.
@@ -1174,6 +1220,20 @@ namespace TechDiscInput
                 // them, so a second disc thrown with the same numbers cannot inherit the first's
                 // landing.
                 LaunchState.NoteRelease();
+                // The throw this disc left with, kept for the key that throws it again. Read here
+                // rather than at PlayerBehaviour.ThrowDisc because this is the launch state the rigid
+                // body is about to receive - after anything the mod wrote onto it - and a repeat has
+                // to reproduce what the disc actually left with, however it was thrown. The aim it was
+                // released along goes in beside the elevation: what a repeat carries is an angle above
+                // an aim, and the next lie holds a different aim.
+                ThrowReplay.NoteThrow(LaunchState.Source, LaunchState.ThrownThrowId,
+                                      t.launchSpeed, t.launchRPM, t.initialHyzerAngle,
+                                      t.initialNoseAngle, t.throwPenalties.offAxisTorque,
+                                      ElevationDeg(t),
+                                      LaunchState.ReleaseAimKnown ? LaunchState.AimPitchDeg : float.NaN,
+                                      t.forehand, t.lefty, t.isPutt, DiscName(t),
+                                      t.direction.x, t.direction.y, t.direction.z,
+                                      t.startPosition.x, t.startPosition.y, t.startPosition.z);
                 // Option C, when it is on and a path for this throw is on hand: the disc's pose
                 // as the game left it is the start, and the path only ever moves it from there.
                 // With the option off this returns without looking at anything.
@@ -1417,6 +1477,10 @@ namespace TechDiscInput
                 float releaseAim;
                 UnityEngine.Vector3 releaseDir;
                 var hasRelease = LaunchState.TakeReleaseAim(out releaseAim, out releaseDir);
+                // Said for every throw, before any of the returns below: what the aim of this disc
+                // was, and whether a release record stood behind it at all. The repeat key reads it
+                // from the postfix, and it is the prefix that takes the record.
+                LaunchState.ReleaseAimKnown = hasRelease;
                 if (hasRelease)
                 {
                     // The box and the dash say the aim this disc left with, for as long as it is
@@ -1531,21 +1595,50 @@ namespace TechDiscInput
 
                 if (launchDeg != float.MinValue)
                 {
-                    bool replace = _launchMode != null &&
+                    // A repeated throw carries its own release angle, and it is the one number armed
+                    // in a shape other than the one it was thrown with: the angle the last disc left
+                    // with ABOVE the aim it left along (ThrowReplay), because the next lie aims
+                    // somewhere else and an absolute elevation on a different aim would throw the disc
+                    // into the ground on a downhill lie and into the sky on an uphill one. That angle
+                    // goes over the aim this release holds, so Add mode reproduces it; the hole's own
+                    // tilt is not added a second time, because the recorded angle already carries the
+                    // tilt the original disc left with. Where no aim was recorded for the throw, the
+                    // armed number is the elevation above the horizontal and Replace shape is the only
+                    // way to land on it.
+                    // Known from the id on the armed numbers rather than from a flag set at the press:
+                    // the press that armed these numbers is one throw ago, and a Tech Disc throw that
+                    // arrives after it arms its own numbers over the same memory. The id is what says
+                    // which throw the numbers on this disc came from, so it is what says whether this
+                    // disc is a repeat.
+                    var repeating = armed && LaunchOverride.ThrowId != null &&
+                                    LaunchOverride.ThrowId.StartsWith(ThrowReplay.ReplayIdPrefix,
+                                                                      StringComparison.OrdinalIgnoreCase);
+                    bool replace = !repeating && _launchMode != null &&
                                    _launchMode.Value.Trim().StartsWith("Replace", StringComparison.OrdinalIgnoreCase);
-                    // The base the Tech Disc's angle is added to: the aim the player is
-                    // holding (up positive, 0 = level), or that plus what the game adds on this
-                    // hole. The same base the panel's angle line and the dash on the view print.
-                    float base_ = float.IsNaN(aim) ? gameElev
+                    if (repeating && ThrowReplay.RepeatIsAbsolute) replace = true;
+                    // The base the armed angle meets: the aim the player is holding (up positive,
+                    // 0 = level), or that plus what the game adds on this hole. The same base the
+                    // panel's angle line and the dash on the view print - and for a repeat the aim
+                    // alone, which is what makes the number on the panel read as the throw's own.
+                    float base_ = repeating && !ThrowReplay.RepeatIsAbsolute
+                              ? (float.IsNaN(aim) ? gameElev : aim)
+                              : float.IsNaN(aim) ? gameElev
                               : (_keepCourseAngle != null && _keepCourseAngle.Value ? aim + courseMod : aim);
                     float total = replace ? launchDeg : base_ + launchDeg;
                     t.direction = WithElevation(t.direction, total);
                     LaunchState.TotalDeg = total;
                     changed += $" elev->{total:0.0}" +
-                               (replace ? $" (replace: tech {launchDeg:0.0})"
-                                        : $" (game {base_:0.0} + tech {launchDeg:0.0})") +
-                               (float.IsNaN(courseMod) ? "" : $", course tilt {courseMod:0.0} " +
-                                 (_keepCourseAngle != null && _keepCourseAngle.Value ? "kept" : "dropped"));
+                               (repeating
+                                   ? (ThrowReplay.RepeatIsAbsolute
+                                          ? $" (repeat: {launchDeg:0.0} above the horizontal - the throw it repeats was released with no aim recorded)"
+                                          : $" (repeat: aim {base_:0.0} + {launchDeg:0.0} above it)")
+                                   : replace ? $" (replace: tech {launchDeg:0.0})"
+                                             : $" (game {base_:0.0} + tech {launchDeg:0.0})") +
+                               (float.IsNaN(courseMod) ? ""
+                                    : repeating
+                                        ? $", course tilt {courseMod:0.0} not added (a repeat carries the tilt the throw it repeats left with)"
+                                        : $", course tilt {courseMod:0.0} " +
+                                          (_keepCourseAngle != null && _keepCourseAngle.Value ? "kept" : "dropped"));
                 }
                 // A measurement row may turn the throw sideways a few degrees. The aim is the
                 // mouse's and the harness cannot reach the mouse, so this is the only way a throw
@@ -1618,6 +1711,12 @@ namespace TechDiscInput
                 if (armed)
                 {
                     var tid = LaunchOverride.ThrowId ?? "?";
+                    // A repeated throw says which throw it repeats, because the numbers on the disc
+                    // are that throw's and not a Tech Disc throw's: `source=repeat 2 of techdisc throw
+                    // 1795136250` and `source=repeat 1 of game controls` are the two readings a
+                    // translated throw is checked from.
+                    if (tid.StartsWith(ThrowReplay.ReplayIdPrefix, StringComparison.OrdinalIgnoreCase))
+                        return ThrowReplay.ArmedSourceLabel ?? (ThrowReplay.RepeatSourcePrefix + tid);
                     return tid.StartsWith("script-")
                         ? "measurement script row " + tid.Substring(7)
                         : "techdisc throw " + tid;
@@ -1729,6 +1828,7 @@ namespace TechDiscInput
             // The side step's keys, edge-detected: Z left, X right, Backspace back to the lie.
             private bool _zWasDown, _xWasDown, _backWasDown;
             private bool _engineWasDown;
+            private bool _replayWasDown;
             private string _uiScene = "";
             private readonly List<UnityEngine.UI.Button> _uiButtons = new List<UnityEngine.UI.Button>();
             private readonly List<string> _uiPaths = new List<string>();
@@ -1767,19 +1867,29 @@ namespace TechDiscInput
                 var why = WhyNotReleasable();
                 if (why != null)
                 {
-                    Log.LogInfo($"techdisc throw {throwId}: {why}, so nothing was released");
+                    Log.LogInfo($"{ReleaseLabel(throwId)}: {why}, so nothing was released");
                     return;
                 }
                 if (ThrowStyle.Settling())
                 {
                     s._switchRelease = throwId;
                     s._switchReleaseAt = Time.unscaledTime;
-                    Log.LogInfo($"techdisc throw {throwId}: the game's throwing style was switched for this throw " +
+                    Log.LogInfo($"{ReleaseLabel(throwId)}: the game's throwing style was switched for this throw " +
                                 "and it will not take a power change yet, so the swing waits for that to settle");
                     return;
                 }
                 s.FireRelease(throwId);
             }
+
+            /// <summary>Which throw a release line is about. A repeated throw says so: its numbers
+            /// came from a disc that already flew, and a log line that called it a techdisc throw
+            /// would say the account sent it. `ThrowReplay.ReplayIdPrefix` is what tells the two
+            /// apart, the same id `SimulatedFlight` matches a path by.</summary>
+            private static string ReleaseLabel(string throwId) =>
+                throwId != null && throwId.StartsWith(ThrowReplay.ReplayIdPrefix,
+                                                      StringComparison.OrdinalIgnoreCase)
+                    ? "repeat " + throwId
+                    : "techdisc throw " + throwId;
 
             /// <summary>Why a Tech Disc throw cannot release the disc this moment, in the few
             /// clauses the log line has room for, or null when it can.</summary>
@@ -1800,10 +1910,90 @@ namespace TechDiscInput
             /// is the game's: the windup, the flick, the release.</summary>
             private void FireRelease(string throwId)
             {
-                Log.LogInfo($"techdisc throw {throwId}: releasing the disc in the game with these numbers");
+                Log.LogInfo($"{ReleaseLabel(throwId)}: releasing the disc in the game with these numbers");
                 _phase = Phase.Windup;
                 _t = 0f;
                 _samples = 0;
+            }
+
+            /// <summary>
+            /// Throw the last throw again, because `Controls.ReplayKey` was pressed: the numbers the
+            /// last disc left with, however that throw was made - with the game's own controls or with
+            /// a Tech Disc - armed onto the next disc and released through the same swing a Tech Disc
+            /// throw goes through. ThrowReplay is what is remembered and how the game's numbers are
+            /// restated in the Tech Disc's conventions; what this does is the part that needs the game:
+            /// ask for a path if the engine selected NOW flies one, ask for the arm the throw was made
+            /// with, and release.
+            ///
+            /// Nothing here says which engine the throw it repeats flew. `FlightEngine.DecideForThrow`
+            /// is asked at the release and reads the selection at that moment, so a press made after
+            /// the cycle key moved the selection flies the same throw on the engine it moved to - which
+            /// is the whole point of the key: one throw, two physics engines, read side by side.
+            ///
+            /// A press with no throw on record, or with the game not in a state to release a disc, says
+            /// so and touches nothing: nothing is armed, so no later disc is thrown with numbers nobody
+            /// asked for.
+            /// </summary>
+            private void RepeatLastThrow()
+            {
+                var why = WhyNotReleasable();
+                if (why != null)
+                {
+                    Log.LogInfo($"repeat: {why}, so nothing was thrown");
+                    return;
+                }
+
+                var replace = TechDiscLink.LaunchMode != null &&
+                              TechDiscLink.LaunchMode.Value.Trim().StartsWith("Replace",
+                                                                              StringComparison.OrdinalIgnoreCase);
+                string id, source, discLabel, written, said;
+                ThrowRecord record;
+                if (!ThrowReplay.TryArm(TechDiscLink.InvertHyzer != null && TechDiscLink.InvertHyzer.Value,
+                                        TechDiscLink.InvertSpin != null && TechDiscLink.InvertSpin.Value,
+                                        TechDiscLink.InvertNose == null || TechDiscLink.InvertNose.Value,
+                                        replace,
+                                        (name, v) => { LaunchOverride.Arm(name, v); return true; },
+                                        out id, out source, out discLabel, out written, out said, out record))
+                {
+                    Log.LogInfo("repeat: " + said);
+                    return;
+                }
+
+                Log.LogInfo($"repeat: {said}" +
+                            (written == "" ? " - nothing was written onto the disc" : $" - armed onto the disc:{written}"));
+
+                // A flight path belongs to the throw it was asked for, and SimulatedFlight matches a
+                // disc to its path by this id. The path is asked for exactly when the selection NOW
+                // flies one, which may be the opposite of what the throw being repeated flew: throw on
+                // the game's engine, move the selection to a path, press the key, and this disc flies
+                // the path the same release computes.
+                TechDiscLink.ArmedThrowId = id;
+                if (SimulatedFlight.OptionOn)
+                {
+                    SimulatedFlight.RequestFlight(record, id);
+                    // The release waits for the path the same way a Tech Disc throw's does, and lets go
+                    // when the path is on hand, when the request answers nothing, or when the wait runs
+                    // out - the fail-open rule the option already has.
+                    if (SimulatedFlight.HoldsRelease(id))
+                    {
+                        Log.LogInfo($"repeat: {source} - the release waits for its path");
+                        return;
+                    }
+                }
+
+                // Which arm this throw was made with, asked before the disc is released, for the same
+                // reason a Tech Disc throw asks: the game lines a player up with one arm at a time, and
+                // only numbers that are going onto a disc owe a stance to the throw they came from. The
+                // hand is the one thing the mod will not move, so a mismatch is said and left.
+                if (TechDiscThrowState.WrittenToDisc)
+                {
+                    var handWarn = TechDiscThrowState.HandMismatchLog(id, TechDiscThrowState.Lefty,
+                                                                      LeftyHarness.ReadGameLefty());
+                    if (handWarn != null) Log.LogWarning(handWarn);
+                    ThrowStyle.WantArm(TechDiscThrowState.Forehand ?? false, id, TechDiscThrowState.ThrowType);
+                }
+
+                ReleaseForTechDiscThrow(id);
             }
 
             private void Update()
@@ -1822,7 +2012,11 @@ namespace TechDiscInput
                 // throwing hand if Debug.LeftyMode names one. Both are test features; with the
                 // keys off this does nothing at all.
                 LeftyHarness.Tick(player);
-                if (kb != null)
+                // The switch on the keys that measure or drive the game rather than play it. Off, F9,
+                // F10, F12 and the repeat key are not read at all; the side step, the arrow keys and
+                // the flight cycle key are play controls and are read whatever this says.
+                var debugOn = FlightEngine.DebugControlsOn();
+                if (kb != null && debugOn)
                 {
                     // Fraps on this machine emits a bare F9 of its own, so a tap of F9
                     // outside UI mode does nothing; a hold is the deliberate throw.
@@ -1859,7 +2053,11 @@ namespace TechDiscInput
 
                     if (kb.f9Key.isPressed && (kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed) && player != null)
                         FireScripted();
+                }
 
+                // The play controls, read whether or not the harness keys are on.
+                if (kb != null)
+                {
                     // The side step. One press, one step: these are edge-detected rather than
                     // read as held, which is the whole point of the control - a Tech Disc throw
                     // arrives while nobody is holding anything, so a position you have to hold
@@ -1876,6 +2074,14 @@ namespace TechDiscInput
                     // key someone wants for something else is a config edit rather than a rebuild.
                     var cycle = FlightEngine.CycleKeyControl(kb);
                     if (cycle != null) Press(cycle, ref _engineWasDown, CycleFlightEngine);
+
+                    // The repeat key: one press, the last throw thrown again. One action per press and
+                    // nothing held, like the side step - the throw it repeats is already known, so a
+                    // press needs no second action to tell it apart from, and a key held out is one
+                    // repeat rather than a march of discs. It is read only while Debug.EnableDebugControls
+                    // is on, which is what makes FlightEngine.ReplayKeyControl answer null with it off.
+                    var replay = FlightEngine.ReplayKeyControl(kb);
+                    if (replay != null) Press(replay, ref _replayWasDown, RepeatLastThrow);
                 }
 
                 SideStep.Tick(player, Time.deltaTime);
@@ -1907,7 +2113,7 @@ namespace TechDiscInput
                     ThrowStyle.StopSettling();
                     var blocked = WhyNotReleasable();
                     if (blocked == null) FireRelease(id);
-                    else Log.LogInfo($"techdisc throw {id}: the swing waited for the style switch and then found " +
+                    else Log.LogInfo($"{ReleaseLabel(id)}: the swing waited for the style switch and then found " +
                                      $"{blocked}, so nothing was released");
                 }
 

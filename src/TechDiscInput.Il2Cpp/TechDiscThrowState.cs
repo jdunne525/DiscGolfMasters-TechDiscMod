@@ -490,23 +490,65 @@ namespace TechDiscInput
         /// names a key that does nothing: with no cycle key the engine part of the line is simply
         /// not there, and the radio in the control panel is the selection's only control.
         /// </summary>
-        internal static string KeyHintLine(string engineKeyWord)
+        internal static string KeyHintLine(string engineKeyWord) => KeyHintLine(engineKeyWord, null);
+
+        /// <summary>
+        /// The same note with the repeat key on it. `replayKeyWord` is what `Controls.ReplayKey`
+        /// names, or null/empty when nothing carries the press - no name, a refused name, or
+        /// `Debug.EnableDebugControls` off - and then the repeat half of the line is simply not
+        /// there, for the same reason the engine half is not there without a cycle key.
+        ///
+        /// What gives way when two key names and the three controls will not fit in the box's 48
+        /// characters: the repeat half first, because it names a debug control while the engine half
+        /// names the line this box prints; then the keys' own words (`backspace` to `bs`, `the lie`
+        /// to `lie`); then the name, with the box's `~`. `tools\panel-test.cmd` checks that the
+        /// defaults fit whole, and that nothing this returns is wider than the box.
+        /// </summary>
+        internal static string KeyHintLine(string engineKeyWord, string replayKeyWord)
         {
             const string keys = "arrows aim  z/x/backspace = the lie";
             const string keysShort = "arrows aim  z/x/backspace = lie";
+            const string keysTiny = "arrows aim  z/x/bs = lie";
             const string suffix = " engine";
-            if (string.IsNullOrEmpty(engineKeyWord)) return keys;
+            const string replaySuffix = " repeat";
+            const string sep = "  ";
 
-            var word = engineKeyWord.Trim();
-            if (word.Length == 0) return keys;
-            if (keys.Length + 2 + word.Length + suffix.Length <= WarnMaxChars)
-                return keys + "  " + word + suffix;
-            if (keysShort.Length + 2 + word.Length + suffix.Length <= WarnMaxChars)
-                return keysShort + "  " + word + suffix;
-            // A name longer than any single key is a hand-written config's mistake, not a key: the
-            // name gives way (with the box's own `~`) rather than the rest of the note.
-            var room = WarnMaxChars - keysShort.Length - 2 - suffix.Length;
-            return keysShort + "  " + Short(word, Math.Max(1, room)) + suffix;
+            var word = (engineKeyWord ?? "").Trim();
+            var rword = (replayKeyWord ?? "").Trim();
+            if (word.Length == 0 && rword.Length == 0) return keys;
+
+            // A repeat on the line is what makes the keys' own wording the thing that can be
+            // tightened; without one the two forms this note has always had are kept, so an old
+            // config's long engine-key name is clipped exactly where it was clipped before.
+            var forms = rword.Length == 0 ? new[] { keys, keysShort } : new[] { keys, keysShort, keysTiny };
+            int needE = word.Length == 0 ? 0 : sep.Length + word.Length + suffix.Length;
+            int needR = rword.Length == 0 ? 0 : sep.Length + rword.Length + replaySuffix.Length;
+
+            foreach (var k in forms)
+                if (WarnMaxChars - k.Length >= needE + needR)
+                    return k + (word.Length == 0 ? "" : sep + word + suffix) +
+                               (rword.Length == 0 ? "" : sep + rword + replaySuffix);
+
+            // The repeat half gives way, and the widest wording that holds what is left is the one
+            // the box keeps - the keys' words are the last thing to go, and the name before them.
+            foreach (var k in forms)
+            {
+                var room = WarnMaxChars - k.Length;
+                if (room < sep.Length + 1) continue;
+                if (word.Length > 0)
+                {
+                    if (room >= needE) return k + sep + word + suffix;
+                    if (k == forms[forms.Length - 1])
+                        return k + sep + Short(word, Math.Max(1, room - sep.Length - suffix.Length)) + suffix;
+                }
+                else
+                {
+                    if (room >= needR) return k + sep + rword + replaySuffix;
+                    if (k == forms[forms.Length - 1])
+                        return k + sep + Short(rword, Math.Max(1, room - sep.Length - replaySuffix.Length)) + replaySuffix;
+                }
+            }
+            return keysTiny;
         }
 
         /// <summary>

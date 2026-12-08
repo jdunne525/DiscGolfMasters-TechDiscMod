@@ -57,6 +57,14 @@
     <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscPayload.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscThrowState.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\LaunchOverride.cs" />
+    <!-- ThrowReplay.cs is the throw the last disc flew, and what the repeat key arms from it: the
+         game's release numbers restated in the Tech Disc's conventions so the same mapping writes
+         them, the rule that carries a release angle as an angle above the aim rather than above the
+         horizontal, and the line that says a disc flew a repeat. It is doubles, bools and words with
+         no Unity and no game type in it, so the restatement - the two sign mirrors and the angle
+         above the aim - is measured here rather than by throwing a disc and hoping the repeat was
+         the throw. -->
+    <Compile Include="..\TechDiscInput.Il2Cpp\ThrowReplay.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\AngleProjection.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\ArmStyleRule.cs" />
     <Compile Include="..\TechDiscInput.Il2Cpp\TechDiscFlight.cs" />

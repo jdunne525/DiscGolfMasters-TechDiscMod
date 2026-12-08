@@ -226,6 +226,40 @@ function Plugin-Config-Notes {
             $notes += "Controls.EngineKey is $engineKey rather than the default P: that key moves TechDisc.FlightEngine to the next of the five options on the tee, and round again from the last to the first, writing the key on every press so the pane's engine line, the next throw and the next launch all read the same choice"
         }
     }
+    # The key that throws the last throw again. It swings a disc, so the refusals are wider than the
+    # cycle key's: a name the shipped game binds would do something else on the same press. The three
+    # states worth a line are the same three - nothing named, a name refused, a name that is not the
+    # default - and the debug switch is a fourth, because off takes this key and F9, F10 and F12 out.
+    if ($t -match '(?ms)\[Controls\].*?^\s*ReplayKey[ \t]*=[ \t]*([^\r\n]*)') {
+        $replayKey = $Matches[1].Trim()
+        $rnorm = ($replayKey -replace '[^A-Za-z0-9]', '').ToLower()
+        $buildTaken = @('f9', 'f10', 'f12', 'z', 'x', 'backspace', 'uparrow', 'downarrow', 'leftarrow', 'rightarrow')
+        $gameBound = @('space', 'shift', 'ctrl', 'e', 'f', 'c', 'r', 'w', 's', 'a', 'd', 'q', 'tab', 'escape', 'enter', 'pageup', 'pagedown', 'home', 'end', 'comma', 'period', '1', '2')
+        # The two key entries cannot both hold one key: a press can carry only one action, and which
+        # of the two the plugin refuses is the sibling entry's own name, read from the same file.
+        $cycleName = ''
+        if ($t -match '(?ms)\[Controls\].*?^\s*EngineKey[ \t]*=[ \t]*([^\r\n]*)') {
+            $cycleName = ($Matches[1] -replace '[^A-Za-z0-9]', '').ToLower()
+        }
+        if ($replayKey -eq '') {
+            $notes += 'Controls.ReplayKey names nothing, so no key throws the last throw again and the only way to throw one is the game''s own swing or a Tech Disc throw. tools\mod.cmd play-normal writes it as G: one press repeats the throw the last disc left with - its speed, spin, hyzer, nose, release angle above the aim and arm - on whichever engine TechDisc.FlightEngine holds at that moment'
+        } elseif ($buildTaken -contains $rnorm) {
+            $notes += "Controls.ReplayKey is $replayKey, a key this build already uses - F9 swings or steps the pointer, F10 presses the UI driver and the launch-override line, F12 drives the menus and the game's debug UI, Z and X step the lie, Backspace walks back to it, the four arrows steer the aim and Controls.EngineKey moves the flight selection - so the name is refused and no key repeats a throw. Name another key (G, K, L, U, O, F7) or empty for no repeat key at all"
+        } elseif ($rnorm -match '^\d+$') {
+            $notes += "Controls.ReplayKey is $replayKey, a number rather than a key name, and the plugin refuses it: a key enum reads 1 as the key whose value happens to be 1, which is not the digit key anyone meant to write. Name the key the input system names it - Digit1 to Digit0 for the row of digits, Numpad0 to Numpad9 for the numpad, G, K, L, U, O for the rest - or leave it empty for no repeat key"
+        } elseif ($rnorm -eq $cycleName) {
+            $notes += "Controls.ReplayKey is $replayKey and Controls.EngineKey is the same key, and the plugin refuses both: one press can carry only one action, and a repeat key that also moves the flight selection would do both on every press. Name them apart - G for the repeat key and P for the cycle key - or leave one of the two empty"
+        } elseif ($gameBound -contains $rnorm) {
+            $notes += "Controls.ReplayKey is $replayKey, a key the shipped game binds, and the plugin refuses it because that press swings a disc: repeating a throw on a key the game also uses would throw twice, change the disc or category, or start a run-up. Name a key outside the game's own (G is the default; K, L, U, O and F7 are others)"
+        } elseif ($rnorm -ne 'g') {
+            $notes += "Controls.ReplayKey is $replayKey rather than the default G: one press throws the last throw again, at the speed, spin, hyzer, nose, release angle above the aim and arm it left with, however it was thrown, and on the engine the selection holds at that moment rather than the engine it flew"
+        }
+    }
+    if ($t -match '(?ms)\[Debug\].*?^\s*EnableDebugControls\s*=\s*(\w+)') {
+        if ($Matches[1] -eq 'false') {
+            $notes += 'Debug.EnableDebugControls is OFF: F9, F10, F12 and Controls.ReplayKey are read by nothing, so the game''s own controls, the arrow keys, the side step and Controls.EngineKey are the whole interface and no press swings a disc nobody swung. A measurement run''s own switches (Debug.ThrowScriptFile, Debug.RecordFlight, Debug.NoWind) still do what their file asks - they are a run''s setup rather than a press. tools\mod.cmd play-normal writes it back on'
+        }
+    }
     # The wind off, whichever engine is selected. It is not a sixth option, so a status that
     # names an engine and not this box can describe a windy flight where the air is calm.
     if ($t -match '(?ms)\[TechDisc\].*?^\s*ForceDisableWind\s*=\s*(\w+)') {

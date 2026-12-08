@@ -96,6 +96,13 @@ namespace TechDiscInput
         /// and go away the moment the disc is thrown, until the next lie. It is also what says
         /// whether AimPitchDeg is a live aim or the aim of the disc that flew.
         internal static bool LiningUp;
+        /// Whether AimPitchDeg holds the aim of the disc now releasing rather than the aim of the
+        /// last one the release record stood behind. `LaunchTuner.Prefix` notes it for every throw
+        /// it sees, before anything decides whether to touch the disc, because the release record is
+        /// taken there and a read after it would be the aim of some earlier disc. ThrowReplay reads
+        /// it: what a repeat carries is an angle above an aim, so an aim from a previous lie would
+        /// carry the wrong angle onto the next disc.
+        internal static bool ReleaseAimKnown;
         /// The direction the aim holder points, in world space, unit length - the azimuth the
         /// disc throws along as well as its pitch. NaN components when no player is in the scene.
         /// AngleLines draws the level twin of this and the tilt of it; the throw flies along it.
@@ -390,18 +397,21 @@ namespace TechDiscInput
         }
 
         /// <summary>
-        /// The one line that offers an action rather than a reading: the keys of the three controls
-        /// the box belongs to. The step moves the lie you throw from, the arrows turn the direction
-        /// you throw along, and one key moves the flight selection this box's `engine` line reports -
-        /// the box's answer to "how do I change that line without leaving the hole". None of the
-        /// three has a control of the game's own to point at, and the box no longer prints where a
-        /// step left you or how far the arrows turned the aim, so this note is the only place on the
-        /// screen those keys are named. It is written by TechDiscThrowState.KeyHintLine, which is
-        /// what keeps it inside the box's width at the status font and drops the engine part of the
-        /// line when `Controls.EngineKey` names no key - a note that named a key doing nothing would
-        /// be the box saying something false about itself.
+        /// The one line that offers an action rather than a reading: the keys of the controls the
+        /// box belongs to. The step moves the lie you throw from, the arrows turn the direction you
+        /// throw along, one key moves the flight selection this box's `engine` line reports, and one
+        /// key throws the last throw again on the engine that line now reports - the box's answer to
+        /// "how do I change that line, or throw this throw on the other engine, without leaving the
+        /// hole". None of them has a control of the game's own to point at, and the box no longer
+        /// prints where a step left you or how far the arrows turned the aim, so this note is the
+        /// only place on the screen those keys are named. It is written by
+        /// TechDiscThrowState.KeyHintLine, which is what keeps it inside the box's width at the
+        /// status font and drops a key's half of the line when that key names nothing - a note that
+        /// named a key doing nothing, or a key Debug.EnableDebugControls is not reading, would be the
+        /// box saying something false about itself.
         /// </summary>
-        private static string KeyHint() => TechDiscThrowState.KeyHintLine(FlightEngine.KeyWord());
+        private static string KeyHint() =>
+            TechDiscThrowState.KeyHintLine(FlightEngine.KeyWord(), FlightEngine.ReplayKeyWord());
 
         private static bool AddMode() =>
             LaunchMode == null || !LaunchMode.Value.Trim().StartsWith("Replace", StringComparison.OrdinalIgnoreCase);

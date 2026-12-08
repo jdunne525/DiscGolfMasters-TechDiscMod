@@ -124,6 +124,9 @@ namespace TechDiscPanelCheck
             TheDiscsFaceNormalOnAPath();
             TheEngineFollowsHowTheDiscWasThrown();
             ThePuttingOptionThrowsTheTechDiscThrow();
+            ARepeatedThrowFliesTheEngineSelectedNow();
+            TheKeyThatRepeatsAThrow();
+            TheRepeatCarriesWhatTheDiscLeftWith();
             TheFiveEngineOptions();
             TheKeyThatChangesTheEngine();
             TheWindOptionAndTheBoxThatOverridesIt();
@@ -1754,6 +1757,300 @@ namespace TechDiscPanelCheck
             Check("and the override box says every disc either way, putting included",
                   FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, null, true, false).Engine
                       == FlightEngineKind.SimulatedPath);
+        }
+
+        /// <summary>
+        /// The repeat key's half of the engine rule. A throw that `Controls.ReplayKey` repeats is a
+        /// throw whose numbers already exist - they are the numbers a disc left with - which is what
+        /// makes the engine selected now the engine to fly them on, however the throw it repeats was
+        /// thrown. The rule's "a swing of the in-game controls is the game's own" half is about a swing
+        /// whose numbers nobody knows; a repeat is not that. A putt keeps the game's putting mode,
+        /// because nothing here was measured against a putt swing, unless the putting box is on.
+        /// </summary>
+        private static void ARepeatedThrowFliesTheEngineSelectedNow()
+        {
+            var tuned = FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, false, false,
+                                          null, false, false, true);
+            Check("a throw repeated after moving the selection flies the engine selected now",
+                  tuned.Engine == FlightEngineKind.TunedGameEngine && tuned.Why.Contains(FlightRule.ReplayKeyKey));
+            Check("and the throw's line says a repeat is why, so a log reads the engine change",
+                  tuned.Why.Contains("repeats a recorded throw"));
+            Check("a game-controls throw repeated onto a Tech Disc path asks for that path",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, false, null, false, false, true)
+                      .Engine == FlightEngineKind.SimulatedPath);
+            Check("and onto the speed-scalar option it flies that scalar, and onto the tuned option the tuning",
+                  FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, false, false, null, false, false, true)
+                      .Engine == FlightEngineKind.SimpleTunedGameEngine &&
+                  FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, true, false, null, false, false, true)
+                      .Engine == FlightEngineKind.TunedGameEngine);
+
+            var plain = FlightRule.Decide(FlightEngineOption.BaseGameEngine, false, false, false,
+                                          null, false, false, true);
+            Check("the option that moves nothing still moves nothing, repeat or no repeat",
+                  plain.Engine == FlightEngineKind.GameUnmodified && plain.Why.Contains("moves nothing"));
+            Check("a throw that is not a repeat is still the game's own swing, so the flag is the whole difference",
+                  FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, false, false, null, false, false, false)
+                      .Engine == FlightEngineKind.GameUnmodified);
+
+            var putt = FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, false, true,
+                                         null, false, false, true);
+            Check("a repeated putt is still the game's own putt, and the reason says the repeat does not change that",
+                  putt.Engine == FlightEngineKind.GameUnmodified && putt.Why.Contains(FlightRule.ReplayKeyKey) &&
+                  putt.Why.Contains(FlightRule.PuttingKey));
+            Check("and the putting box reaches a repeated throw, because its numbers are a throw's own numbers",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, null, false, true, true)
+                      .Engine == FlightEngineKind.SimulatedPath &&
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, null, false, true, true)
+                      .Why.Contains("repeated throw"));
+            Check("a game-controls putt with the box on is still the game's, which is the rule the box never touched",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, null, false, true, false)
+                      .Engine == FlightEngineKind.GameUnmodified);
+
+            Check("a measurement run and the override box answer before the repeat does, and say their own reason",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, false, "Debug.RecordFlight",
+                                    false, false, true).Why.Contains("Debug.RecordFlight") &&
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, false, null, true, false, true)
+                      .Why.Contains("AlwaysUseSelectedEngine"));
+            Check("and the wind is the option's business and the box's, not the repeat's",
+                  FlightRule.Decide(FlightEngineOption.TechDiscWithWind, false, false, false, null, false, false, true)
+                      .Why.Contains("with the game's own wind terms put on it") &&
+                  FlightRule.Decide(FlightEngineOption.TechDiscWithWind, true, false, false, null, false, false, true)
+                      .Why.Contains(FlightRule.ForceWindOffKey));
+        }
+
+        /// <summary>
+        /// The two key entries beside each other: `Controls.EngineKey` moves a setting and
+        /// `Controls.ReplayKey` swings a disc, so only the second refuses the keys the shipped game
+        /// binds, and neither may hold the key the other holds. This is the part of the key that can
+        /// be checked without the game: the names, the refusals and what they say.
+        /// </summary>
+        private static void TheKeyThatRepeatsAThrow()
+        {
+            Check("the repeat key has its own default, and it is a key neither this build nor the game binds",
+                  FlightRule.DefaultReplayKey == "G" && !FlightRule.IsReservedKey(FlightRule.DefaultReplayKey) &&
+                  FlightRule.GameKeyUse(FlightRule.DefaultReplayKey) == null &&
+                  FlightRule.GameKeyUse(FlightRule.DefaultEngineKey) == null);
+            Check("the debug switch is one key, in the section the keys it switches are in",
+                  FlightRule.DebugControlsKey == "Debug.EnableDebugControls");
+
+            foreach (var k in new[] { "space", "shift", "e", "f", "tab", "pageUp", "Home", "end",
+                                      "enter", "w", "a", "d", "c", "r" })
+                Check("'" + k + "' the game binds is refused for the repeat key and read for the cycle key",
+                      FlightRule.GameKeyUse(k) != null &&
+                      FlightRule.TryKeyEntryName(k, FlightRule.ReplayKeyKey, FlightRule.EngineKeyKey,
+                                                 FlightRule.DefaultEngineKey, true, out _, out var whyR) == false &&
+                      whyR.Contains(FlightRule.ReplayKeyKey) &&
+                      whyR.Contains(FlightRule.GameKeyUse(k)) &&
+                      FlightRule.TryKeyEntryName(k, FlightRule.EngineKeyKey, FlightRule.ReplayKeyKey,
+                                                 FlightRule.DefaultReplayKey, false, out var norm, out _) &&
+                      norm == FlightRule.NormalizeKey(k));
+
+            Check("a press refused for swinging a disc names what that key already does, not just that it is taken",
+                  FlightRule.TryKeyEntryName("Space", FlightRule.ReplayKeyKey, FlightRule.EngineKeyKey, "P",
+                                             true, out _, out var sp) == false &&
+                  sp.Contains("throw twice"));
+            Check("a key this build already uses is refused for both entries and says who has it",
+                  FlightRule.TryKeyEntryName("F9", FlightRule.ReplayKeyKey, FlightRule.EngineKeyKey, "G",
+                                             true, out _, out var f9) == false && f9.Contains("F9") &&
+                  FlightRule.TryKeyEntryName("z", FlightRule.EngineKeyKey, FlightRule.ReplayKeyKey, "G",
+                                             false, out _, out var zz) == false && zz.Contains("Z steps"));
+            Check("the two entries cannot both hold one key, in either direction, and are told the other entry",
+                  FlightRule.TryKeyEntryName("G", FlightRule.EngineKeyKey, FlightRule.ReplayKeyKey, "G",
+                                             false, out _, out var a1) == false && a1.Contains(FlightRule.ReplayKeyKey) &&
+                  FlightRule.TryKeyEntryName("P", FlightRule.ReplayKeyKey, FlightRule.EngineKeyKey, "P",
+                                             true, out _, out var a2) == false && a2.Contains(FlightRule.EngineKeyKey));
+            Check("and either entry may take the other's default once the other names nothing",
+                  FlightRule.TryKeyEntryName("G", FlightRule.EngineKeyKey, FlightRule.ReplayKeyKey, "",
+                                             false, out var g1, out _) && g1 == "g" &&
+                  FlightRule.TryKeyEntryName("p", FlightRule.ReplayKeyKey, FlightRule.EngineKeyKey, "",
+                                             true, out var p1, out _) && p1 == "p");
+            Check("an empty name is no key, and the refusal names the entry a name should be put in",
+                  FlightRule.TryKeyEntryName("", FlightRule.ReplayKeyKey, FlightRule.EngineKeyKey, "P",
+                                             true, out _, out var e1) == false &&
+                  e1.Contains(FlightRule.ReplayKeyKey) &&
+                  FlightRule.TryKeyEntryName("   ", FlightRule.EngineKeyKey, FlightRule.ReplayKeyKey, "G",
+                                             false, out _, out var e2) == false &&
+                  e2.Contains(FlightRule.EngineKeyKey));
+            Check("a number is still not a key name for either entry",
+                  FlightRule.TryKeyEntryName("1", FlightRule.ReplayKeyKey, FlightRule.EngineKeyKey, "P",
+                                             true, out _, out var n1) == false && n1.Contains("Digit1") &&
+                  FlightRule.TryKeyEntryName("49", FlightRule.EngineKeyKey, FlightRule.ReplayKeyKey, "G",
+                                             false, out _, out var n2) == false && n2.Contains("Numpad0"));
+            Check("and a name spelled with spaces or hyphens is the same name to both entries",
+                  FlightRule.SameKeyAsSibling("Left-Arrow", "leftarrow") &&
+                  FlightRule.SameKeyAsSibling("left arrow", "LEFTARROW"));
+
+            // The box's note with the new key on it: both names at the defaults, the repeat half gone
+            // when nothing carries it, and nothing ever wider than the box.
+            var both = TechDiscThrowState.KeyHintLine(FlightRule.DefaultEngineKey, FlightRule.DefaultReplayKey);
+            Check("the note names the repeat key beside the engine key and the keys of the other controls",
+                  both.Contains("arrows aim") && both.Contains("z/x") &&
+                  both.Contains(FlightRule.DefaultEngineKey + " engine") &&
+                  both.Contains(FlightRule.DefaultReplayKey + " repeat"));
+            Check("and stays inside the width the note was read at on the box",
+                  both.Length <= TechDiscThrowState.WarnMaxChars);
+            Check("a repeat key named by nothing is no key, so the note says no key",
+                  !TechDiscThrowState.KeyHintLine("P", null).Contains("repeat") &&
+                  !TechDiscThrowState.KeyHintLine("P", "").Contains("repeat") &&
+                  !TechDiscThrowState.KeyHintLine("P", "   ").Contains("repeat"));
+            Check("and the engine half is still there when only the repeat half is gone",
+                  TechDiscThrowState.KeyHintLine("P", null).Contains("P engine") &&
+                  TechDiscThrowState.KeyHintLine(null, "G").Contains("G repeat") &&
+                  !TechDiscThrowState.KeyHintLine(null, "G").Contains("engine"));
+            foreach (var pair in new[] { "PageDown|Numpad0", "NotAKeyButHandWrittenSoLong|LeftShift",
+                                         "Tab|Escape" })
+            {
+                var parts = pair.Split('|');
+                var line = TechDiscThrowState.KeyHintLine(parts[0], parts[1]);
+                Check("two names as long as " + parts[0] + " and " + parts[1] + " cost the note a word, not the note",
+                      line.Length <= TechDiscThrowState.WarnMaxChars && line.Contains("arrows aim"));
+            }
+            Check("a name long enough for both is clipped rather than pushed past the box",
+                  TechDiscThrowState.KeyHintLine("NotAKeyAtAllButHandWrittenSoLong", "NeitherIsAKeyEither")
+                      .Length <= TechDiscThrowState.WarnMaxChars);
+        }
+
+        /// <summary>
+        /// What the repeat key carries. A throw is recorded in the game's own conventions at the
+        /// release and restated into the Tech Disc's at the press, with the three sign switches as
+        /// they are then, so the same mapping writes the numbers back - the forehand and left-hand
+        /// negation included, which is why the angle is kept as the angle on the disc. The release
+        /// angle is the one number that cannot be carried absolutely: the next lie aims elsewhere.
+        /// </summary>
+        private static void TheRepeatCarriesWhatTheDiscLeftWith()
+        {
+            ThrowReplay.Clear();
+            var nothing = ThrowReplay.HasThrow(out var none);
+            var refused = ThrowReplay.TryArm(false, false, true, false, Writer, out _, out _, out _,
+                                             out _, out var said0, out _);
+            Check("nothing is on record until a throw has flown, and a press says that rather than throwing",
+                  nothing == false && none.Contains("no throw has flown") && refused == false);
+            Check("and the refusal says what to do, because a key that does nothing needs a reason",
+                  said0.Contains("throw one first"));
+
+            // A swing of the game's own controls, at Canon Park 1's numbers: 53.1 mph, 1079.3 rpm,
+            // no hyzer on the disc, nose +2 in the game's nose-down-positive sign, released at +5.0
+            // degrees above an aim of -0.2 - the hole's own tilt over the aim, and it is the pair a
+            // repeat carries rather than the +5.0 on its own.
+            var drive = ThrowReplay.NoteThrow("game controls", null, 53.1, 1079.3, 0.0, 2.0, 0.0, 5.0, -0.2,
+                                              false, false, false, "Explorer", 0, 0, 1, 0, 1, 0);
+            Check("a swing of the game's own controls is on record as the game's own throw",
+                  drive != null && ThrowReplay.HasThrow(out _) && drive.Source == "game controls" &&
+                  drive.ThrowId == null && drive.Disc == "Explorer");
+            Check("the release angle is carried as an angle above the aim it was released along",
+                  drive.HasAngleAboveAim && Math.Abs(drive.AngleAboveAimDeg - 5.2) < 1e-9);
+
+            Written.Clear();
+            var ok = ThrowReplay.TryArm(false, false, true, false, Writer, out var id, out var source,
+                                        out var discLabel, out var written, out var said, out var record);
+            Check("pressing the key restates the throw as a record and arms it through the mapping the panel prints",
+                  ok && record != null && record.SpeedMph == 53.1 && record.SpinRpm == 1079.3);
+            Check("the game's nose-down-positive angle becomes the Tech Disc's nose-up-positive one",
+                  Math.Abs(record.NoseDeg.Value + 2.0) < 1e-9);
+            Check("the spin is the magnitude the disc left with, in the sign the switch says",
+                  Math.Abs(record.SpinRpm.Value - 1079.3) < 1e-6 &&
+                  Math.Abs(Written["spinRpm"] - 1079.3) < 1e-4);
+            Check("the throw's elevation is what a path is asked for, above the horizontal",
+                  Math.Abs(record.LaunchDeg.Value - 5.0) < 1e-9);
+            Check("and the angle ARMED on the disc is the angle above the aim, not that elevation",
+                  Math.Abs(ThrowReplay.ArmedAngleDeg - 5.2f) < 1e-4f &&
+                  Math.Abs(LaunchOverride.LaunchAngle - 5.2f) < 1e-4f &&
+                  ThrowReplay.Repeating && ThrowReplay.RepeatIsAbsolute == false);
+            Check("it is keyed as a repeat, so the flight matches a disc to its path by that id",
+                  id == ThrowReplay.ReplayIdPrefix + drive.Seq + "-1" &&
+                  source == ThrowReplay.RepeatSourcePrefix + "1 of game controls" &&
+                  LaunchOverride.ThrowId == id && ThrowReplay.IsRepeatSource(source) &&
+                  discLabel.Contains("Explorer"));
+            Check("a throw thrown with the game's controls is not restated as a putt or as a Tech Disc throw",
+                  record.PrimaryType == "RHBH" && TechDiscThrowState.IsPutt == false && record.IsLowSpeed == false);
+            Check("the log line says which throw is being thrown again, with its numbers",
+                  said.Contains("repeat 1 of game controls") && said.Contains("53.1 mph"));
+            Check("and the numbers written onto the disc are the throw's own, with no wobble invented",
+                  Math.Abs(Written["speedMph"] - 53.1f) < 1e-4f &&
+                  Math.Abs(Written["launchAngle"] - 5.0f) < 1e-4f &&
+                  !Written.ContainsKey("wobble"));
+
+            // The throw being repeated stays the thing on record, so a second press repeats the same
+            // throw and says "repeat 2 of ..." rather than repeating a copy.
+            var after = ThrowReplay.NoteThrow(source, id, 53.1, 1079.3, 0.0, 2.0, 0.0, 5.0, -0.2,
+                                              false, false, false, "Explorer", 0, 0, 1, 0, 1, 0);
+            Check("a disc thrown with a repeat's numbers does not become the throw on record",
+                  after == drive && drive.Repeats == 1 && ThrowReplay.Last == drive);
+            Written.Clear();
+            ThrowReplay.TryArm(false, false, true, false, Writer, out var id2, out var source2,
+                               out _, out _, out var said2, out _);
+            Check("a second press repeats the same throw and says which press it is",
+                  id2 == ThrowReplay.ReplayIdPrefix + drive.Seq + "-2" &&
+                  source2 == ThrowReplay.RepeatSourcePrefix + "2 of game controls" &&
+                  said2.Contains("repeat 2 of"));
+
+            // The arm the throw was made with is carried through the same negation the disc's own
+            // flags turn over at the release, so a forehand throw repeats its disc angle rather than
+            // its mirror.
+            ThrowReplay.Clear();
+            var fh = ThrowReplay.NoteThrow("techdisc throw 1795136250", "1795136250", 55, 1100, 6.0, 0.0, 0.0,
+                                           9.0, 1.0, true, true, false, "Firebird", 0, 0, 1, 0, 1, 0);
+            Written.Clear();
+            ThrowReplay.TryArm(false, false, true, false, Writer, out _, out var fhSource, out _, out _, out _, out var fhRecord);
+            Check("a forehand, left-hand throw is restated as that arm and hand, so the stance switch asks for it",
+                  fhRecord.PrimaryType == "LHFH" && fhRecord.Forehand == true && fhRecord.Lefty == true);
+            Check("its disc angle is turned back over, because the release turns it over again",
+                  Math.Abs(fhRecord.HyzerDeg.Value + 6.0) < 1e-9 &&
+                  Math.Abs(TechDiscThrowState.HyzerForDisc((float)fhRecord.HyzerDeg.Value, true, true) - 6.0f) < 1e-4f);
+            Check("and the throw it repeats is named in the source, techdisc throw and all",
+                  fhSource == ThrowReplay.RepeatSourcePrefix + "1 of techdisc throw 1795136250" &&
+                  fh.DiscHyzerDeg == 6.0);
+            Check("with the hyzer switch flipped, the angle the mapping writes is the mirror of that",
+                  ThrowReplay.TryArm(true, false, true, false, Writer, out _, out _, out _, out _, out _, out var flipRecord) &&
+                  Math.Abs(flipRecord.HyzerDeg.Value - 6.0) < 1e-9);
+
+            Check("a putt repeats as a putt, which is what lets its numbers onto a putt swing and only one",
+                  ThrowReplay.NoteThrow("game controls", null, 22, 400, 0, 0, 0, 4, 0, false, false, true,
+                                        "Guru", 0, 0, 1, 0, 1, 0).Putt &&
+                  ThrowReplay.PrimaryTypeOf(ThrowReplay.Last) == "putt");
+            Written.Clear();
+            ThrowReplay.TryArm(false, false, true, false, Writer, out _, out _, out _, out _, out var puttSaid, out var puttRecord);
+            Check("and it is restated as a putt rather than as a drive, so its numbers reach a putt swing",
+                  TechDiscThrowState.IsPutt && puttRecord.PrimaryType == "putt");
+            Check("the arm a putt was thrown with is still said in the log line",
+                  puttSaid.Contains("putt") && puttSaid.Contains("right-hand"));
+            Check("a below-10 mph throw is on record as one, which is what the flight endpoint refuses",
+                  ThrowReplay.NoteThrow("game controls", null, 6, 200, 0, 0, 0, 3, 0, false, false, false,
+                                        "Disc", 0, 0, 1, 0, 1, 0).Mph == 6 &&
+                  ThrowReplay.TryArm(false, false, true, false, Writer, out _, out _, out _, out _, out _, out var lowRecord) &&
+                  lowRecord.IsLowSpeed);
+
+            Check("the spin's sign is said when the switch in force writes the other one",
+                  ThrowReplay.SpinSignNote(ThrowReplay.NoteThrow("game controls", null, 30, 900, 0, 0, 0, 4, 2,
+                                                                 false, false, false, "Disc", 0, 0, 1, 0, 1, 0), false) == null &&
+                  ThrowReplay.SpinSignNote(ThrowReplay.Last, true).Contains("InvertSpin"));
+            Check("and a throw that carried no spin says nothing about a sign",
+                  ThrowReplay.SpinSignNote(ThrowReplay.NoteThrow("game controls", null, 30, 0, 0, 0, 0, 4, 0,
+                                                                 false, false, false, "Disc", 0, 0, 1, 0, 1, 0), true) == null);
+
+            // A throw recorded with no aim can only carry its elevation absolutely, and one whose
+            // elevation was never read carries no angle at all. The override is cleared first: what
+            // a press does not arm must be the game's own angle standing, not the last press's.
+            ThrowReplay.Clear();
+            LaunchOverride.Clear();
+            Check("a throw with no aim recorded carries no angle above an aim",
+                  ThrowReplay.NoteThrow("game controls", null, 40, 800, 0, 0, 0, 8.0, double.NaN,
+                                        false, false, false, "Disc", 0, 0, 1, 0, 1, 0).HasAngleAboveAim == false);
+            Written.Clear();
+            ThrowReplay.TryArm(false, false, true, false, Writer, out _, out _, out _, out _, out _, out _);
+            Check("with no aim recorded the armed angle is the elevation itself, and says it is absolute",
+                  Math.Abs(LaunchOverride.LaunchAngle - 8.0f) < 1e-4f && ThrowReplay.RepeatIsAbsolute);
+            ThrowReplay.Clear();
+            LaunchOverride.Clear();
+            ThrowReplay.NoteThrow("game controls", null, 50, 1000, 0, 0, 0, double.NaN, double.NaN,
+                                  false, false, false, "Disc", 0, 0, 1, 0, 1, 0);
+            Written.Clear();
+            ThrowReplay.TryArm(false, false, true, false, Writer, out _, out _, out _, out _, out _, out _);
+            Check("a throw whose elevation was never read arms no launch angle rather than a made-up one",
+                  LaunchOverride.LaunchAngle == float.MinValue);
+            ThrowReplay.Clear();
+            Check("clearing forgets the throw, which is what a run that wants a clean slate asks for",
+                  ThrowReplay.Last == null && !ThrowReplay.Repeating);
         }
 
         private static void TheFiveEngineOptions()

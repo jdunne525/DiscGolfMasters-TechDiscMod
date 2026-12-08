@@ -84,9 +84,10 @@ the link's state, which physics engine the mod is loaded with (`engine  game phy
 Disc recorded them — `speed 58.3 mph`, `spin -1120.0 rpm`, `hyzer +10.0°`, `nose +4.0°`,
 `launch +7.0°` — with the distance the game scored for that disc under them once it has landed
 (`distance  53.7 m (176.0 ft)`). The small line at the bottom names the keys:
-`arrows aim  z/x/backspace = the lie  P engine` — the last two words name the key that changes
-which engine the next throw flies ([below](#the-key-that-changes-the-engine)), and they are the
-key your config names, so a config that names no key prints no key. What those numbers were
+`arrows aim  z/x/backspace = lie  P engine  G repeat` — `P engine` names the key that changes which
+engine the next throw flies ([below](#the-key-that-changes-the-engine)) and `G repeat` the key that
+throws the last throw again on that engine ([below](#the-key-that-throws-the-last-throw-again)).
+Both words are the keys your config names, so a config that names no key prints no key. What those numbers were
 turned into on the way to the disc — a spin's magnitude, a flipped sign, an aim added to the
 launch angle — is not on the box; it is in the throw's line in `BepInEx\LogOutput.log`.
 
@@ -368,6 +369,57 @@ what one press does, or `ENGINE KEY OFF` with the reason the config's name named
 `tools\mod.cmd status` says the same three things about the key in the file: that it names nothing,
 that its name is refused, or that it is a key other than the default.
 
+
+#### The key that throws the last throw again
+
+One key throws the last throw again: `Controls.ReplayKey`, **G** by default. A press repeats the
+throw the last disc left with — its speed in mph, its spin in rpm, its hyzer, its nose angle, its
+release angle, and the arm and hand it was thrown with — and it repeats it however that throw was
+made: with the game's own mouse swing, with your Tech Disc, or by a measurement row. What is
+repeated is the release the game built, read off the disc as it left, not a config value and not a
+throw pulled from your Tech Disc history; a swing the mod wrote nothing onto repeats exactly as a
+throw it wrote onto does.
+
+The engine it flies is the one `TechDisc.FlightEngine` holds **at the moment of the press**, not the
+engine the original throw flew: every engine asks which one it is at the release. Select one engine,
+throw, press `P` to move the selection, press **G**, and the same throw flies the other engine —
+which is how one throw is read on two physics engines. A repeated putt is the exception, and it is
+the game's rule rather than this key's: putting keeps the game's own engine unless
+**"No in-game putting mode"** (`TechDisc.PuttingUsesSelectedEngine`) is ticked.
+
+The release angle is carried as an angle **above the aim** rather than above the horizontal, because
+the next lie aims somewhere else and an absolute elevation on that aim would throw the disc into the
+ground on a downhill lie or into the sky on an uphill one. Pressed at the lie the throw was made
+from, where the aim has not moved, the release vector is reproduced exactly; pressed further down the
+fairway, the throw leaves at the same angle above the aim you are holding. What is not repeated is
+the disc's wobble: the game derives off-axis torque from the accuracy of the swing, and there is no
+swing to repeat.
+
+The name is the input system's own, and is read the same way `Controls.EngineKey` is read. A key the
+shipped game binds is refused here, because this press swings a disc and a second action on the same
+press would be a throw nobody meant — `Space`, `Shift`, `E`, `F`, `R`, `Tab`, `PageUp`, `Home`, `End`,
+`Enter` and the arrows are refused, and the refusal line names the action that key owns. The two key
+entries cannot both hold one key. Empty names no key, and the box drops its `repeat` word.
+`Debug.EnableDebugControls` is the switch on this key: off, no press repeats anything. Startup logs
+`REPEAT KEY:` with the key and what a press does, or `REPEAT KEY OFF` with the reason — an empty
+name, a name the game already binds, or the debug switch off — and `tools\mod.cmd status` says the
+same about the key in the file.
+
+#### The switch on the debug controls
+
+`Debug.EnableDebugControls` is one box on the panel and one key in the file, and it is on by default.
+It governs the keys that exist to measure or drive the game rather than play it: **F9** (tap = the UI
+pointer step in UI-driver mode, hold = one scripted throw), **F10** (tap = power-sample logging,
+hold = the launch override), **F12** (tap = the UI driver, hold = the game's own debug UI) and the
+repeat key. Off reads none of them, which is a play session with the harness silent: nothing swings
+a disc that you did not swing.
+
+What it does not switch is deliberate. `Controls.SideStep`, `Controls.AimKeys` and `Controls.EngineKey`
+are play controls rather than measuring ones, and each keeps its own switch. And every `Debug.*` key
+that is a run's setup rather than a press — `Debug.ThrowScriptFile`, `Debug.RecordFlight`,
+`Debug.NoWind`, `Debug.TestFlightEngine` — goes on doing what a measurement file asks for, because a
+control switch should not silently disarm a run. Startup logs `DEBUG CONTROLS:` with the state and
+the keys it covers.
 
 ### The simple tune of the base game
 
