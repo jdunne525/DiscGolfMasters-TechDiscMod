@@ -696,23 +696,30 @@ namespace TechDiscInput
                     Key(option) + " and that option moves nothing");
 
             // A path is the one engine that cannot be handed to a disc holding no numbers of its own,
-            // and it is answered before the two boxes and the measurement run because none of them can
-            // make a throw the servers can be asked about: the request is keyed by a throw id and a
-            // swing of the game's own controls arms none. A putt is left to the putting branch below,
-            // whose reason says the truer thing about a putt. Such a disc flies the game's aerodynamics
-            // either way - what changes here is that the ruling says so, in the throw's own log line
-            // and in the panel's `disc flight` line, instead of naming an engine the release then
-            // declines to fly on and leaves to a second sentence further down the log.
-            if (selected == FlightEngineKind.SimulatedPath && !putting && !canAskForPath &&
-                !thrownByTechDisc && !replayed)
+            // and it is answered before the two boxes and the measurement run because neither of them,
+            // and no `Debug.TestFlightEngine`, can make the throw the servers are asked about: the
+            // request is keyed by a throw id. A swing of the game's own controls arms none - it reports
+            // its speed to this build only after the disc has left - and a putt is the same case, since
+            // the game's putt swing takes its speed from the distance to the basket and a Tech Disc
+            // throw made in putting mode keeps its numbers only when `TechDisc.PuttingUsesSelectedEngine`
+            // is on. A launch armed from the config with no throw behind it is the third. Such a disc
+            // flies the game's aerodynamics either way; what changes is that the ruling says so, in the
+            // throw's own log line and in the panel's `disc flight` line, instead of naming an engine
+            // the release then declines to fly on.
+            if (selected == FlightEngineKind.SimulatedPath && !canAskForPath)
                 return new FlightDecision(FlightEngineKind.GameUnmodified,
                     "the game's own physics engine, unmodified, because the selection is a simulated path and " +
                     "this disc carries no throw to ask the servers about: a path is made from a throw's own " +
-                    "speed, spin, hyzer, nose and launch and the request is keyed by that throw, which a swing " +
-                    "of the in-game controls does not report until the disc has left. " + AlwaysKey +
-                    " still puts the game's engine and its tuning on such a swing; " + ReplayKeyKey + " throws " +
-                    "the last throw again on the engine selected now, and a repeated throw does carry numbers, " +
-                    "so that one asks for a path");
+                    "speed, spin, hyzer, nose and launch and the request is keyed by that throw" +
+                    (putting ? ", and a putt swung with the game's own controls takes its speed from the " +
+                              "distance to the basket - a Tech Disc throw made in putting mode carries " +
+                              "numbers only when " + PuttingKey + " is on"
+                     : thrownByTechDisc ? ", and the numbers on this disc were armed without a throw id " +
+                              "behind them, so nothing was asked of the servers"
+                     : ", which a swing of the in-game controls does not report until the disc has left") +
+                    ". " + AlwaysKey + " still puts the game's engine and its tuning on such a disc; " +
+                    ReplayKeyKey + " throws the last throw again on the engine selected now, and a " +
+                    "repeated throw does carry numbers, so that one asks for a path");
 
             if (forceAlways)
                 return new FlightDecision(selected,
@@ -918,10 +925,18 @@ namespace TechDiscInput
             var tech = Decide(o, forceDisableWind, true, false, null, forceAlways, puttingUsesSelected, false, true);
             var swing = Decide(o, forceDisableWind, false, false, null, forceAlways, puttingUsesSelected, false, false);
             var putt = Decide(o, forceDisableWind, false, true, null, forceAlways, puttingUsesSelected, false, false);
+            // A putt is two things: the game's own putt swing, which carries no throw whatever the
+            // boxes say, and a Tech Disc throw made while the game is putting, which the putting box
+            // keeps its own numbers on. The line names the first, because it is the one a person
+            // swings, and adds the second only when the box makes it a Tech Disc throw.
+            var techPutt = Decide(o, forceDisableWind, true, true, null, forceAlways,
+                                  puttingUsesSelected, false, puttingUsesSelected);
             var sb = new System.Text.StringBuilder();
             sb.Append("what flies what from the next throw on: your Tech Disc throw - ").Append(Name(tech.Engine))
               .Append("; a swing of the in-game controls - ").Append(Name(swing.Engine))
               .Append("; a putt - ").Append(Name(putt.Engine))
+              .Append(forceAlways || puttingUsesSelected ? "; a Tech Disc throw made in putting mode - "
+                      + Name(techPutt.Engine) : "")
               .Append(" (").Append(AlwaysKey).Append(forceAlways ? " is on, so the selection is put on " +
                       "every disc it can be" : " is off, so the selection is put on your Tech Disc throws " +
                       "and putts thrown with them, not on a swing made with the game's own controls")

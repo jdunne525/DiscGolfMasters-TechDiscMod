@@ -707,8 +707,12 @@ namespace TechDiscModGui
                                           AlwaysUseSelectedEngine, PuttingUsesSelectedEngine, false, false);
             var putt = FlightRule.Decide(option, ForceDisableWind, false, true, FlightDebugModeName(),
                                          AlwaysUseSelectedEngine, PuttingUsesSelectedEngine, false, false);
+            // A Tech Disc throw made in putting mode carries a throw the servers can be asked about
+            // only when the putting box keeps its numbers on the disc; off, the game's putt swing
+            // throws it and nothing is armed, which is the case the path branch answers.
             var techPutt = FlightRule.Decide(option, ForceDisableWind, true, true, FlightDebugModeName(),
-                                             AlwaysUseSelectedEngine, PuttingUsesSelectedEngine);
+                                             AlwaysUseSelectedEngine, PuttingUsesSelectedEngine, false,
+                                             PuttingUsesSelectedEngine);
             var t = new System.Text.StringBuilder();
             t.Append("which engine flies which disc: your Tech Disc throw - ").Append(FlightRule.Name(tech.Engine));
             t.Append("; a throw made with the in-game controls - ").Append(FlightRule.Name(swing.Engine));

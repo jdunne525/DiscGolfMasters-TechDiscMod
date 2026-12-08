@@ -286,24 +286,32 @@ panel is what the installer is for".
     sixty measured paths (`FlightPath.AssessDiscAxis`). The other half has not been tried: whether
     the game's release pose should be moved onto the simulator's attitude instead, and what that
     costs the hyzer the game reports.
-14. **The always box's one exception is said rather than honoured, and it is unsaid in game.**
-    `TechDisc.AlwaysUseSelectedEngine` cannot put a simulated path on a swing made with the game's own
-    controls: `POST /v2/flights` is built from a throw's own speed, spin, hyzer, nose and launch and is
-    keyed by that throw, and a mouse swing reports none of them until the disc has left
-    (`FlightRule.Decide`'s `canAskForPath`, read from `LaunchState.ThrownThrowId`). That is why four of
-    the five selections give one flight for such a swing - `BaseGameEngine`, `TunedBaseGameEngine` with
-    no `tuned-flight.cfg` read, and both path options - which is the "the disc flew the same whatever I
-    picked" report of task `9_yMW_XRH6wA` came from; only `SimpleTunedBaseGame` moves such a disc, by
-    the release scalar. What the task changed is that the panel's engine line, the engine key's press
-    line and the throw's own log line now say which disc flies what and why, and
-    `WindHarness.TickHoleWind` writes `WIND HERE:` at the tee, so "no wind" and "this hole is calm" are
-    told apart - the Driving Range's own condition is Calm 0 m/s, and its card is the default, so a wind
-    test there shows nothing on any engine. Not measured in game: this machine's desktop held no
-    foreground window (`GetForegroundWindow()` 0, `shot.ps1` throws), so no injected key reached the game
-    and the walk to a tee could not run; the built dll loaded in `_sandbox\game-full` with the frame loop,
-    the link and no errors. `_sandbox\run-engine-says.sh` with `_sandbox\cfg\ES-says.cfg` (scratch) is
-    that run whenever the desktop answers input again: Canon Park 1, box on, path selected, one F9-hold
-    swing, and the four press lines the engine key writes.
+14. **A swing of the game's own controls cannot be put on a simulated path, and the alternative -
+    asking the servers after the disc has left - is untried.**
+    `TechDisc.AlwaysUseSelectedEngine` cannot put a simulated path on a disc that carries no throw:
+    `POST /v2/flights` is built from a throw's own speed, spin, hyzer, nose and launch and is keyed by
+    that throw, and a mouse swing reports none of them until the disc has left, a game-control putt
+    takes its speed from the distance to the basket, and a launch armed from `Launch.Enabled` arms no
+    throw id at all (`FlightRule.Decide`'s `canAskForPath`, read from `LaunchState.ThrownThrowId`). That
+    is why four of the five selections give one flight for such a swing - `BaseGameEngine`,
+    `TunedBaseGameEngine` with no `tuned-flight.cfg` read, and both path options - which is where the
+    "the disc flew the same whatever I picked" report of task `9_yMW_XRH6wA` came from; only
+    `SimpleTunedBaseGame` moves such a disc, by the release scalar. What the task changed is that the
+    panel's engine line, the engine key's press line and the throw's own log line now say which disc
+    flies what and why, and `WindHarness.TickHoleWind` writes `WIND HERE:` at the tee, so "no wind" and
+    "this hole is calm" are told apart - the Driving Range's own condition is Calm 0 m/s and its card is
+    the default, so a wind test there shows nothing on any engine. Measured in the shipped build on
+    Canon Park 1 with the box on (`_sandbox\run-always-says.sh` with `_sandbox\cfg\AS-says.cfg`,
+    scratch): `WIND HERE: Gentle Breeze 5.0 m/s` at the tee, so wind is on for the game's engine there;
+    one swing at 53.1 mph flew 71.2 m on `TechDiscNoWind` (which is the game's engine, the ruling line
+    saying so) and 94.9 m on the tuned engine with `tuned-flight.cfg` in place - the same release,
+    23.7 m apart; with that file moved aside the press read `engine  game physics, no tuning file`;
+    pressing `Controls.ReplayKey` after the swing armed `replay-1-1`, asked the servers and flew a
+    311-sample path, handed back at the real ground at 101.8 m - the box plus the repeat key is the way
+    such a throw reaches a path. What is still open is the other answer: the numbers a swing left with are
+    readable after the release, so a path could be asked then and the disc handed onto it mid-flight,
+    which nobody has tried and which would change what "the engine flies this throw" means partway
+    through a flight - it is not what the box says today.
 15. **The driving range's three wind layouts are offered and not yet thrown.** The course now carries
     four layouts over the one flat field - Calm 0.0 m/s, Light Breeze 4.0, Moderate Breeze 8.0, Strong
     Breeze 12.0 (`plans\driving-range-course.md`, "The layouts") - and the shipped build accepted all four

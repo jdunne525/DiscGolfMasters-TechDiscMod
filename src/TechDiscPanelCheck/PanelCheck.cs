@@ -2276,15 +2276,40 @@ namespace TechDiscPanelCheck
             Check("a Tech Disc throw carries one by being a Tech Disc throw, with nothing else asked",
                   FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, true, false, null,
                                     false, false, false, true).Engine == FlightEngineKind.SimulatedPath);
-            Check("and a throw repeated onto a path asks for that path, which is what the repeat key is for",
+            Check("and a throw repeated onto a path asks for that path, which is what the repeat key is " +
+                  "for - a repeat arms a throw id, so it carries numbers",
                   FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, false, null,
-                                    false, false, true, false).Engine == FlightEngineKind.SimulatedPath);
-            Check("a putt with no throw is the game's own either way, and still names the putt rather " +
-                  "than the missing path, which is the truer thing about a putt",
+                                    false, false, true, true).Engine == FlightEngineKind.SimulatedPath);
+            Check("and a repeat that somehow carries no throw id is not promised a path either, because " +
+                  "there would be nothing to ask the servers with",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, false, null,
+                                    false, false, true, false).Engine == FlightEngineKind.GameUnmodified);
+            Check("nor is a Tech Disc throw that armed no throw id - the numbers are on the disc and " +
+                  "the request is keyed by nothing, and the sentence says that rather than the swing's",
+                  FlightRule.Decide(FlightEngineOption.TechDiscWithWind, false, true, false, null,
+                                    false, false, false, false).Engine == FlightEngineKind.GameUnmodified &&
+                  FlightRule.Decide(FlightEngineOption.TechDiscWithWind, false, true, false, null,
+                                    false, false, false, false).Why.Contains("armed without a throw id") &&
+                  !FlightRule.Decide(FlightEngineOption.TechDiscWithWind, false, true, false, null,
+                                     false, false, false, false).Why.Contains("in-game controls"));
+            Check("a putt with no throw is the game's own, and says both what is missing and what would " +
+                  "put a Tech Disc throw's numbers on a putt",
                   FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, null,
                                     false, false, false, false).Engine == FlightEngineKind.GameUnmodified &&
                   FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, null,
-                                    false, false, false, false).Why.Contains("putt"));
+                                    false, false, false, false).Why.Contains("putt") &&
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, null,
+                                    false, false, false, false).Why.Contains("no throw to ask") &&
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, null,
+                                    false, false, false, false).Why.Contains(FlightRule.PuttingKey));
+            Check("the override box promises a path on a putt no more than it promises one on a swing - " +
+                  "a putt swung with the game's own controls carries no throw either",
+                  FlightRule.Decide(FlightEngineOption.TechDiscWithWind, false, false, true, null,
+                                    true, false, false, false).Engine == FlightEngineKind.GameUnmodified);
+            Check("and a Tech Disc throw made in the game's putting mode, with the putting box on, does " +
+                  "carry one and flies the path it was asked on",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, true, true, null,
+                                    false, true, false, true).Engine == FlightEngineKind.SimulatedPath);
             Check("and the three game-engine options ignore the flag, because none of them needs a throw " +
                   "to lay something on a disc",
                   FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, true, false, null,
@@ -2354,6 +2379,19 @@ namespace TechDiscPanelCheck
                   pathOn.Contains("your Tech Disc throw - a Tech Disc simulated flight path") &&
                   pathOn.Contains("a swing of the in-game controls - the game's own physics engine, unmodified") &&
                   pathOn.Contains("A path is made from a throw's own numbers"));
+            Check("and a putt is kept off it too, because a putt swung with the game's own controls carries " +
+                  "no throw either - the box cannot promise a path onto one",
+                  pathOn.Contains("a putt - the game's own physics engine, unmodified"));
+            Check("while the putting box on adds the Tech Disc throw made in putting mode, which does " +
+                  "carry numbers and flies the path",
+                  FlightRule.PressedReachText(FlightEngineOption.TechDiscWithWind, false, false, true, true)
+                      .Contains("a Tech Disc throw made in putting mode - a Tech Disc simulated flight path") &&
+                  FlightRule.PressedReachText(FlightEngineOption.TechDiscWithWind, false, false, true, true)
+                      .Contains("a putt - the game's own physics engine, unmodified"));
+            Check("and a press with neither box says only the game's own putt, because no press of a " +
+                  "Tech Disc is being asked about",
+                  !FlightRule.PressedReachText(FlightEngineOption.TechDiscWithWind, false, false, false, true)
+                      .Contains("made in putting mode"));
             var simpleOn = FlightRule.PressedReachText(FlightEngineOption.SimpleTunedBaseGame, false, true, false, true);
             Check("a press onto the speed scalar with the box on says the scalar reaches a swing of their own",
                   simpleOn.Contains("a swing of the in-game controls - the game's own physics engine with its " +
