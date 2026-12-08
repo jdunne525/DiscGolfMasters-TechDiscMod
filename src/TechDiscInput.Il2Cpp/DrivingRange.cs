@@ -114,11 +114,192 @@ namespace TechDiscInput
         internal const string Description =
             "One huge flat field, nothing on it, no wind. The course the flight engines are " +
             "tested on: the game's own aerodynamics, the tuned engine, the simple tune or a " +
-            "TechDisc path, flown over ground at one height and air that does not move.";
+            "TechDisc path, flown over ground at one height and air that does not move, with its " +
+            "basket 1000 m (3281 ft) out so a hole is many throws rather than two.";
+
+        // ---- the layouts of the range ----
+        //
+        // A course in this game carries several layouts and the solo screen offers them as the
+        // options you play that course at: Canon Park ships Bronze, Silver and Gold, Minoka Springs
+        // Black, Blue, Red and Yellow, read out of the shipped layout assets
+        // (`Canon_Bronze_CourseLayout.asset`, `Summer_YellowLayout.asset`, ...). The Driving Range
+        // carries four layouts over the one field, and the air over the field is all that differs
+        // between them. That is the whole of the choice: a layout can carry a scene, a hole, a
+        // par, a length, a difficulty and one weather record, and of those only the weather -
+        // `CourseCondition.windSpeed`, an average wind speed in m/s over a 0..25 range - moves a
+        // disc without moving the field. So the layouts are degrees of wind, and the ground, the
+        // cleared play area, the one height and the basket a kilometre out are the same under all
+        // four, which is what makes a throw at one of them comparable with a throw at another.
+        //
+        // The wind names are the game's own, and so are the speeds they belong to.
+        // `CourseCondition.windSpeed` is an average speed over `Range(0f, 25f)`, and
+        // `_sandbox\decomp2\all\Dgm\CourseCondition.cs:26`'s `UpdateWindName` names a speed:
+        // under 3 `Calm`, 3 to under 5 `Light Breeze`, 5 to under 7 `Gentle breeze`, 7 to under 10
+        // `Moderate Breeze`, 10 and above `Strong Breeze`. The speeds below are the middle of three
+        // of those bands - 4.0, 8.0 and 12.0 m/s - so a layout's own `windSpeedName` is the word the
+        // game would write for that speed, and the HUD's label, the condition's number and the
+        // mod's log say one wind rather than two. `Gentle breeze` is left unheld: it is a band a
+        // degree wide, and a range that offered four winds four metres apart would be read as the
+        // difference between its layouts being a gust.
+
+        /// One of the range's layouts: the same flat field and the same borrowed hole, with a
+        /// different amount of air moving over it. `ConditionName` and `WindSpeed` are what the
+        /// weather record says - and `ConditionWindName` is the name the game's own `UpdateWindName`
+        /// writes for that speed, so the label on the screen and the number on the record are one
+        /// wind - `DisplayName` what the option is called where the game lists them, `Difficulty` the
+        /// card's own slider: the same field is a harder round the more air moves.
+        internal struct LayoutOption
+        {
+            /// Its place in the course, which is the order the game lists the layouts in.
+            internal int Index = 0;
+            /// `CourseLayout.layoutID`, matched by hand-edited files and by the game's look-ups.
+            internal string LayoutId = "";
+            /// The name the option is listed under.
+            internal string DisplayName = "";
+            /// `CourseCondition.id`, the id the round's weather is looked up by.
+            internal string ConditionId = "";
+            /// `CourseCondition.conditionName`, the weather's name.
+            internal string ConditionName = "";
+            /// `CourseCondition.windSpeedName`, what the HUD's wind label reads.
+            internal string ConditionWindName = "";
+            /// `CourseCondition.windSpeed`, the average wind speed in m/s. 0 is calm.
+            internal float WindSpeed = 0f;
+            /// `CourseLayout.difficulty`, 1..5, the card's slider.
+            internal int Difficulty = 1;
+            /// The card's and the intro screen's text for this option.
+            internal string Description = "";
+            /// The round-setup panel's sentence for this option's weather.
+            internal string ConditionDescriptor = "";
+
+            /// Written out because a struct with field initializers has to declare a constructor,
+            /// and because the panel and the checks compile this file without the world half.
+            public LayoutOption()
+            {
+            }
+        }
+
+        /// The four layouts, in the order a range wants them offered: the calm field first, because
+        /// that is the course every flight comparison and every fit of this repo was thrown on and
+        /// what a round that names no layout gets, then the three winds. Their ids keep the calm
+        /// layout's own `driving_range` as the first, so a config or a saved solo progress line
+        /// written before these layouts existed still names the same course and the same field.
+        internal static readonly LayoutOption[] LayoutOptions =
+        {
+            new LayoutOption
+            {
+                Index = 0,
+                LayoutId = LayoutId,
+                DisplayName = LayoutDisplayName,
+                ConditionId = ConditionId,
+                ConditionName = ConditionName,
+                ConditionWindName = ConditionWindName,
+                WindSpeed = ConditionWindSpeed,
+                Difficulty = Difficulty,
+                Description = Description,
+                ConditionDescriptor = ConditionDescriptor,
+            },
+            new LayoutOption
+            {
+                Index = 1,
+                LayoutId = "driving_range_light",
+                DisplayName = "Driving Range Light Breeze",
+                ConditionId = "driving_range_wind_light",
+                ConditionName = "Light Breeze",
+                ConditionWindName = "Light Breeze",
+                WindSpeed = 4.0f,
+                Difficulty = 2,
+                Description =
+                    "One huge flat field, nothing on it, with a light breeze over it - 4.0 m/s " +
+                    "(8.9 mph), the speed the game itself calls a light breeze. The same ground as " +
+                    "the calm Driving Range, cleared to the same line and with its basket the same " +
+                    "1000 m out, so what a throw does here that it does not do on the calm field is " +
+                    "the air's doing and not the ground's.",
+                ConditionDescriptor =
+                    "The driving range's light-breeze layout: windSpeed 4.0 m/s over flat ground, " +
+                    "the hole's own weather rather than a patch in front of GetWindAtPos, so the " +
+                    "game's aerodynamics are handed it every step and the HUD reads it. The shipped " +
+                    "step gusts and swings a condition's wind, so two throws at this layout are not " +
+                    "one flight - Debug.WindOverride is the wind that repeats.",
+            },
+            new LayoutOption
+            {
+                Index = 2,
+                LayoutId = "driving_range_moderate",
+                DisplayName = "Driving Range Moderate Breeze",
+                ConditionId = "driving_range_wind_moderate",
+                ConditionName = "Moderate Breeze",
+                ConditionWindName = "Moderate Breeze",
+                WindSpeed = 8.0f,
+                Difficulty = 3,
+                Description =
+                    "One huge flat field, nothing on it, with a moderate breeze over it - 8.0 m/s " +
+                    "(17.9 mph), the speed the game itself calls a moderate breeze, and near the " +
+                    "wind the hole this field borrows came in with. The same ground, cleared to the " +
+                    "same line and with its basket the same 1000 m (3281 ft) out as the calm field, " +
+                    "so the difference between two throws on the two layouts is the air and nothing " +
+                    "else.",
+                ConditionDescriptor =
+                    "The driving range's moderate-breeze layout: windSpeed 8.0 m/s over flat " +
+                    "ground, the hole's own weather rather than a patch in front of GetWindAtPos, " +
+                    "so the game's aerodynamics are handed it every step and the HUD reads it. The " +
+                    "shipped step gusts and swings a condition's wind, so two throws at this layout " +
+                    "are not one flight - Debug.WindOverride is the wind that repeats.",
+            },
+            new LayoutOption
+            {
+                Index = 3,
+                LayoutId = "driving_range_strong",
+                DisplayName = "Driving Range Strong Breeze",
+                ConditionId = "driving_range_wind_strong",
+                ConditionName = "Strong Breeze",
+                ConditionWindName = "Strong Breeze",
+                WindSpeed = 12.0f,
+                Difficulty = 4,
+                Description =
+                    "One huge flat field, nothing on it, with a strong breeze over it - 12.0 m/s " +
+                    "(26.8 mph), a wind a drive turns over into. The same ground, cleared to the " +
+                    "same line and with its basket the same 1000 m (3281 ft) out as the calm field: " +
+                    "this is the layout that says how much a wind moves a disc when the ground cannot " +
+                    "be blamed for any of it.",
+                ConditionDescriptor =
+                    "The driving range's strong-breeze layout: windSpeed 12.0 m/s over flat " +
+                    "ground, the hole's own weather rather than a patch in front of GetWindAtPos, " +
+                    "so the game's aerodynamics are handed it every step and the HUD reads it. The " +
+                    "shipped step gusts and swings a condition's wind, so two throws at this layout " +
+                    "are not one flight - Debug.WindOverride is the wind that repeats.",
+            },
+        };
+
+        /// The layout the range is played at when nothing names one: the calm field. A measurement
+        /// run of this repo - `Debug.DrivingRangeOnHole`, a scripted throw - is thrown on it, so a
+        /// row written before these layouts existed and a row written after are the same air.
+        internal const int DefaultLayoutIndex = 0;
+
+        /// What the course's card says about it: the field, and the four options over it. The
+        /// layout's own `Description` is what a pressed option's screen reads; this is the course's
+        /// line in the list.
+        internal static readonly string CourseDescription =
+            "One huge flat field, nothing on it, offered in " + LayoutOptions.Length + " layouts " +
+            "that differ only in the air over it: " + LayoutListText() + ". The course the flight " +
+            "engines are tested on - the game's own aerodynamics, the tuned engine, the simple tune " +
+            "or a TechDisc path, flown over ground at one height, with the calm layout's still air " +
+            "and with three layouts that have wind on it.";
+
+        /// The four options as one list of names with their wind, the way the course line and the
+        /// startup line read them.
+        internal static string LayoutListText()
+        {
+            var s = "";
+            for (int i = 0; i < LayoutOptions.Length; i++)
+                s += (i > 0 ? ", " : "") + LayoutOptions[i].DisplayName + " (" + WindText(i) + ")";
+            return s;
+        }
 
         /// The hole the range plays is the borrowed scene's own, apart from its distance: the target
         /// is moved out to `TargetDistanceM`, so the card's length says that rather than the borrowed
-        /// hole's 2949 ft. Par stays a par-3's number because a range is not scored.
+        /// hole's 2949 ft. Par stays a par-3's number because a range is not scored. `Difficulty` is
+        /// the calm layout's number, and each wind layout raises it - the same field is a harder
+        /// round the more air moves over it, which is what the card's slider is for.
         internal const int CoursePar = 3;
         internal const int CourseLengthM = 1000;
         internal const int Difficulty = 1;
@@ -447,15 +628,144 @@ namespace TechDiscInput
             return IsUsableHeight(terrainPivotY) ? terrainPivotY : 0f;
         }
 
+        // ---- the layouts, and which one's air the field carries ----
+
+        /// A layout by index, with the calm field answering an index out of range: a reading that
+        /// named nothing is the calm field, and a line that said index 7's wind would be a number
+        /// this course does not have.
+        internal static LayoutOption LayoutAt(int index)
+        {
+            return index >= 0 && index < LayoutOptions.Length ? LayoutOptions[index]
+                                                              : LayoutOptions[DefaultLayoutIndex];
+        }
+
+        /// "Moderate Breeze 8.0 m/s" - the air of one layout, in the words a log line, the panel
+        /// and the HUD's own wind label share.
+        internal static string WindText(int index)
+        {
+            var o = LayoutAt(index);
+            return o.ConditionName + " " + o.WindSpeed.ToString("0.0") + " m/s";
+        }
+
+        /// A wind speed as the mph the HUD prints beside it. The shipped label converts the
+        /// condition's metres per second; this is the same conversion, so a log line and the screen
+        /// cannot name two different winds.
+        internal static double WindMph(float metresPerSecond)
+        {
+            return (double)metresPerSecond * 2.2369363;
+        }
+
+        /// Whether a layout's field has air moving over it at all.
+        internal static bool WindFlies(int index)
+        {
+            return LayoutAt(index).WindSpeed > 0f;
+        }
+
+        /// The wind line the game draws over the tee for a layout, in mph: `13 - 27 mph`. It is not
+        /// the layout's own number, and saying the average as though it were the screen is how a log
+        /// line and a screenshot end up naming two winds. `WindAndElevationSection.UpdateWind` prints
+        /// `GetWindMinSpeed()` to `GetWindMaxSpeed()`, and `WeatherManager` answers the max as the
+        /// condition's `windSpeed` and the min as `CeilToInt(windSpeed * 0.5)`, each converted to mph
+        /// and printed to a whole number - so a 12.0 m/s layout is 12.0 m/s over the field and reads
+        /// `13 - 27 mph` on the tee. Calm reads `0 - 0 mph`.
+        internal static string HudWindBandText(int index)
+        {
+            var o = LayoutAt(index);
+            float lo = (float)Math.Ceiling((double)o.WindSpeed * 0.5);
+            return WindMph(lo).ToString("0") + " - " + WindMph(o.WindSpeed).ToString("0") + " mph";
+        }
+
+        /// Which layout a layout record is, by its id or by the name its card shows, and -1 when it
+        /// is none of the range's. The id answers first: a layout this session built carries it, and
+        /// a layout the game loaded from the lists this session wrote carries the same one.
+        internal static int LayoutIndexOf(string layoutId, string displayName)
+        {
+            for (int i = 0; i < LayoutOptions.Length; i++)
+            {
+                if (Matches(layoutId, LayoutOptions[i].LayoutId)) return i;
+                if (Matches(displayName, LayoutOptions[i].DisplayName)) return i;
+            }
+            return -1;
+        }
+
+        /// Whether a name says this course at all: one of this course's own layout names, or
+        /// anything that begins "Driving Range". A layout added to the course list by hand still
+        /// names the course, and a field must not be withheld from a hole whose round says it is
+        /// the range.
+        internal static bool IsRangeLayoutName(string displayName)
+        {
+            var n = Normalize(displayName);
+            return n.StartsWith("drivingrange", StringComparison.Ordinal);
+        }
+
+        /// Whether a config key names one of the range's layouts, matched loosely the way the
+        /// base-layout key is: the layout's own id, the name its card shows, its condition's id or
+        /// its condition's name. `light`, `moderate`, `strong`, `strong breeze`,
+        /// `driving_range_strong` and `calm` each name one layout. A key written whole answers first,
+        /// because a key spelling a layout's own name must not be settled by the shortest id sitting
+        /// inside it - `Driving Range Moderate Breeze` contains `driving_range`, which is another
+        /// layout. After that the first layout the word reaches answers, so `breeze` is the lightest
+        /// of the three rather than a coin toss. -1 when the key names nothing.
+        internal static int LayoutIndexFromKey(string wanted)
+        {
+            if (string.IsNullOrWhiteSpace(wanted)) return -1;
+            var w = Wanted(wanted);
+            if (w.Length == 0) return -1;
+            for (int i = 0; i < LayoutOptions.Length; i++)
+            {
+                var o = LayoutOptions[i];
+                if (Normalize(o.LayoutId) == w || Normalize(o.DisplayName) == w ||
+                    Normalize(o.ConditionId) == w || Normalize(o.ConditionName) == w) return i;
+            }
+            for (int i = 0; i < LayoutOptions.Length; i++)
+            {
+                var o = LayoutOptions[i];
+                if (BaseMatches(wanted, o.LayoutId) || BaseMatches(wanted, o.DisplayName) ||
+                    BaseMatches(wanted, o.ConditionId) || BaseMatches(wanted, o.ConditionName)) return i;
+            }
+            return -1;
+        }
+
+        /// Which layout's air the field carries. The layout the round is being played at answers
+        /// first - that is the option a person pressed - and a config key names one only where no
+        /// layout was named: the harness route, or a round that says it is the range without saying
+        /// which layout of it it is. Neither, the calm field, which is the air every measurement of
+        /// this repo was thrown on and the one a row written before these layouts existed flew.
+        internal static int WeatherLayoutIndex(int playedFromRound, string wantedKey)
+        {
+            if (playedFromRound >= 0) return playedFromRound;
+            int k = LayoutIndexFromKey(wantedKey);
+            return k >= 0 ? k : DefaultLayoutIndex;
+        }
+
+        /// Why that layout's air is the field's air, in the words the build line prints. A field
+        /// whose wind came from somewhere nobody chose is the failure this sentence exists to rule out.
+        internal static string WeatherLayoutReason(int playedFromRound, string wantedKey)
+        {
+            if (playedFromRound >= 0)
+                return "the layout this round is played at: " + LayoutAt(playedFromRound).DisplayName;
+            int k = LayoutIndexFromKey(wantedKey);
+            if (k >= 0)
+                return "TechDisc.DrivingRangeLayout names " + (wantedKey ?? "").Trim() + ", and no layout " +
+                       "of the range was named by the round";
+            return "nothing named a layout, so the field is the calm one";
+        }
+
+        /// The weather one layout carries, said as the sentence a round-setup panel prints for it.
+        internal static string ConditionDescriptorFor(int index)
+        {
+            return LayoutAt(index).ConditionDescriptor;
+        }
+
         // ---- what counts as this course ----
 
-        /// Whether a layout is the driving range. The id is the answer; a layout somebody made
-        /// by hand with the range's name is accepted too, because the world half looks at the
-        /// layout the round loaded rather than at the one it built.
+        /// Whether a layout is the driving range: any of this course's own layouts by id or by the
+        /// name its card shows, or a name that begins "Driving Range" - the world half looks at the
+        /// layout the round loaded rather than at the ones it built.
         internal static bool IsRangeLayout(string layoutId, string displayName)
         {
-            if (Matches(layoutId, LayoutId)) return true;
-            return Matches(displayName, DisplayName);
+            if (LayoutIndexOf(layoutId, displayName) >= 0) return true;
+            return IsRangeLayoutName(displayName);
         }
 
         /// Whether a solo course's id and name are this course's. The solo list keys a course by
@@ -475,6 +785,24 @@ namespace TechDiscInput
             return windSpeed <= 0f;
         }
 
+        /// Which of this course's weather records a condition id is, and -1 when it is some other
+        /// course's breeze. The pointer answers first in the world half, because a condition read
+        /// back from a round is the same asset under a different wrapper.
+        internal static int ConditionIndexOf(string conditionId)
+        {
+            for (int i = 0; i < LayoutOptions.Length; i++)
+                if (Matches(conditionId, LayoutOptions[i].ConditionId)) return i;
+            return -1;
+        }
+
+        /// Whether a condition is one of this course's own - the calm one or any of the three winds.
+        /// A hole that came in carrying one of these is a hole of this course, and handing it back
+        /// its own weather means handing back the field's air rather than somebody's fairway breeze.
+        internal static bool IsRangeCondition(string conditionId)
+        {
+            return ConditionIndexOf(conditionId) >= 0;
+        }
+
         // ---- what the game says the round is playing ----
 
         /// What the game says a round is playing, read from every place it says so.
@@ -492,8 +820,10 @@ namespace TechDiscInput
         ///     with, which is the entry this mod added to the solo list when its card was picked;
         ///   * the course-introduction screen carries the layout of the card that was chosen, and
         ///     it is that screen which loads the hole's scene;
-        ///   * the condition a round carries is this course's own calm asset only when the round
-        ///     came from this course's card.
+        ///   * the condition a round carries is one of this course's own weather records only when
+        ///     the round came from this course's card - and which of them it is says which layout of
+        ///     the course the round is played at, which matters because the solo front end can build
+        ///     a round from a `SoloCourse` and hand no layout at all.
         ///
         /// So the range is the course being played when any of them names it. `Explain` says what
         /// each one answered: when the field is not built, the reason has to be in the log rather
@@ -515,6 +845,15 @@ namespace TechDiscInput
             internal string CourseIntro = "";
             /// The weather the round carries.
             internal string Condition = "";
+            /// Which of this course's own layouts the round is being played at, read out of the
+            /// three readings that can hold a layout, or -1 when none of them names one. This is the
+            /// answer the field's air comes from: the same field under every layout, so the only
+            /// thing a played layout decides is how much air moves over it.
+            internal int RangeLayoutIndex = -1;
+            /// That layout as a person reads it, for the line that says what a round answered.
+            internal string RangeLayout = "";
+            /// And its air, `Moderate Breeze 8.0 m/s`, said beside it.
+            internal string RangeLayoutWind = "";
             /// The round manager the game built, by its own name: `SoloRoundManager`,
             /// `OfflineRoundManager`, `HotseatRoundManager`. Said because which one it is decides
             /// which of the readings below can hold anything at all, and because no round at all
@@ -531,6 +870,9 @@ namespace TechDiscInput
             internal bool CourseIntroIsRange;
             /// The round's condition is the calm asset this course ships with.
             internal bool ConditionIsCalm;
+            /// The round's condition is one of this course's other layouts' weather - a wind the
+            /// course itself carries, which says this round is the range as surely as its calm does.
+            internal bool ConditionIsRangeWind;
 
             /// Every place answers `nothing` until the world half fills one in. A struct written
             /// with initializers needs its own constructor, and a reading nobody filled is the
@@ -546,12 +888,16 @@ namespace TechDiscInput
                 Condition = "";
                 RoundKind = "";
                 ManagerFound = false;
+                RangeLayoutIndex = -1;
+                RangeLayout = "";
+                RangeLayoutWind = "";
                 RoundLayoutIsRange = false;
                 OfflineLayoutIsRange = false;
                 SoloCourseIsRange = false;
                 LayoutToPlayIsRange = false;
                 CourseIntroIsRange = false;
                 ConditionIsCalm = false;
+                ConditionIsRangeWind = false;
             }
 
             /// None of these is the whole answer on its own, so one naming the range is enough.
@@ -560,7 +906,8 @@ namespace TechDiscInput
                 get
                 {
                     return RoundLayoutIsRange || OfflineLayoutIsRange || SoloCourseIsRange ||
-                           LayoutToPlayIsRange || CourseIntroIsRange || ConditionIsCalm;
+                           LayoutToPlayIsRange || CourseIntroIsRange || ConditionIsCalm ||
+                           ConditionIsRangeWind;
                 }
             }
 
@@ -574,6 +921,9 @@ namespace TechDiscInput
                 if (LayoutToPlayIsRange) s = Add(s, "the layout the game is set to play");
                 if (CourseIntroIsRange) s = Add(s, "the course screen that loaded this hole");
                 if (ConditionIsCalm) s = Add(s, "the round's calm weather");
+                if (ConditionIsRangeWind)
+                    s = Add(s, "the round's weather, which is this course's own"
+                              + (string.IsNullOrEmpty(RangeLayoutWind) ? "" : " (" + RangeLayoutWind + ")"));
                 return s.Length == 0 ? "nothing" : s;
             }
 
@@ -588,6 +938,7 @@ namespace TechDiscInput
                        "; the layout the game is set to play " + Or(LayoutToPlay) +
                        "; the course screen " + Or(CourseIntro) +
                        "; the round's weather " + Or(Condition) +
+                       "; the range's own layout " + Or(RangeLayout) +
                        "; the round is " + Or(RoundKind) +
                        "; the course manager " + (ManagerFound ? "in the scene" : "none");
             }
@@ -671,8 +1022,8 @@ namespace TechDiscInput
         internal static string Sentence()
         {
             return "a course of one flat field " + FieldSpanM.ToString("0") + " m across at one " +
-                   "height, with nothing on it and no wind (" + ConditionName + " " +
-                   ConditionWindSpeed.ToString("0.0") + " m/s), and its basket " +
+                   "height, with nothing on it, offered in " + LayoutOptions.Length + " layouts that " +
+                   "differ only in the air over them (" + LayoutListText() + "), and its basket " +
                    TargetDistanceM.ToString("0") + " m (" + MetresToFeet(TargetDistanceM) + " ft) out so a " +
                    "hole is many throws rather than two. The ground is a plane, the game's three height " +
                    "reads are answered with that one height, one surface texture is under every landing " +
@@ -698,17 +1049,37 @@ namespace TechDiscInput
                    "SurfaceMapper.GetMainTexture all answering that one plane";
         }
 
-        /// The wind half of it. It is the course's own weather, so `Debug.NoWind` stays the
-        /// harness switch it is and a named wind is still answerable at the range.
-        internal static string WindSentence()
+        /// The wind half of it, for one layout. It is the layout's own weather, so `Debug.NoWind`
+        /// stays the harness switch it is and a named wind is still answerable at the range.
+        internal static string WindSentence(int index = DefaultLayoutIndex)
         {
-            return "no wind by default: the course's own CourseCondition says " + ConditionName + " " +
-                   ConditionWindSpeed.ToString("0.0") + " m/s, and that condition is put into WeatherManager as " +
-                   "well - the copy the aerodynamics sample every step, not only the label on the HUD - so " +
-                   "GetWindAtPos answers calm because the hole is calm. The shipped step keeps a 0.001 m/s " +
-                   "floor on a still hole, which is the most any sample answers here. Debug.NoWind and " +
-                   "Debug.WindOverride are untouched - a tune test that wants a headwind names one at the " +
-                   "range and gets it";
+            var o = LayoutAt(index);
+            if (o.WindSpeed <= 0f)
+                return "no wind by default: the course's own CourseCondition says " + o.ConditionName + " " +
+                       o.WindSpeed.ToString("0.0") + " m/s, and that condition is put into WeatherManager as " +
+                       "well - the copy the aerodynamics sample every step, not only the label on the HUD - so " +
+                       "GetWindAtPos answers calm because the hole is calm. The shipped step keeps a 0.001 m/s " +
+                       "floor on a still hole, which is the most any sample answers here. Debug.NoWind and " +
+                       "Debug.WindOverride are untouched - a tune test that wants a headwind names one at the " +
+                       "range and gets it";
+            return "air moving over a flat field: the layout's own CourseCondition says " + o.ConditionName +
+                   " " + o.WindSpeed.ToString("0.0") + " m/s (" + WindMph(o.WindSpeed).ToString("0.0") +
+                   " mph as its average; the wind line over the tee prints the band the shipped step " +
+                   "works in, " + HudWindBandText(index) + "), and that condition is put into " +
+                   "WeatherManager as well - the copy the aerodynamics sample every step, not only the " +
+                   "label - so GetWindAtPos answers that wind because the hole blows it. The direction " +
+                   "is the borrowed hole's own wind zone, which the field does not move. The shipped " +
+                   "step gusts and swings a condition's wind - plans\\game-physics-vs-techdisc.md's R4 " +
+                   "measured the gust factor between about 0.56 and 1.75 times the average and the " +
+                   "direction swung 53 degrees - so two throws at this layout are not one flight, and " +
+                   "Debug.WindOverride is the wind that repeats when a flight has to be compared twice";
+        }
+
+        /// The air of one layout, in as few words as say it: `no wind` or `Moderate Breeze 8.0 m/s`.
+        /// For the HUD and the log lines that name a field rather than a course.
+        internal static string FieldAirText(int index)
+        {
+            return WindFlies(index) ? WindText(index) : "no wind";
         }
 
         /// What is taken off the field, and what is deliberately left.
@@ -724,13 +1095,18 @@ namespace TechDiscInput
 
         /// Say the range once at startup, the way `WindHarness.StartupText` says the wind: a
         /// session whose holes are flat fields is the wrong conclusion if the key that made them
-        /// that way was never said.
-        internal static string StartupText(bool offerCourse, bool forceOnHole, string wantedBase)
+        /// that way was never said, and a session whose range flew in a wind it never picked is the
+        /// wrong conclusion if the layouts and the key that names one were never said.
+        internal static string StartupText(bool offerCourse, bool forceOnHole, string wantedBase,
+                                           string wantedLayout = "")
         {
             if (forceOnHole)
+                // The air said here is the air that hole will be flown in, which for a hole made into a
+                // field is the layout the key names - nothing was played, so the key is the whole answer.
                 return "DRIVING RANGE ON THIS HOLE - " + Sentence() + ". Debug.DrivingRangeOnHole is on, so " +
                        "the hole you load is made into the range whatever course it belongs to. " +
-                       ClearedSentence() + ". " + WindSentence() + ". " +
+                       ClearedSentence() + ". " + LayoutsSentence(wantedLayout) + ". " +
+                       WindSentence(WeatherLayoutIndex(-1, wantedLayout)) + ". " +
                        (offerCourse ? "TechDisc.DrivingRangeCourse also puts the Driving Range card in the " +
                                       "game's course lists."
                                     : "TechDisc.DrivingRangeCourse is off, so no Driving Range card is added - " +
@@ -742,7 +1118,7 @@ namespace TechDiscInput
                        "own layout, the layout or solo course the round was built with, the course screen that " +
                        "loaded the hole, and the round's weather - because none of them says it on its own, and a " +
                        "hole whose round names another course is left alone with what it said in the log. " +
-                       ClearedSentence() + ". " + WindSentence() + "." +
+                       ClearedSentence() + ". " + LayoutsSentence(wantedLayout) + "." +
                        (string.IsNullOrWhiteSpace(wantedBase)
                             ? " The scene and the hole it borrows are chosen from the layouts the game loaded, " +
                               "preferring " + BuiltInCourseScenes[0] + " because that is the scene this repo has " +
@@ -754,14 +1130,40 @@ namespace TechDiscInput
                    "course it is";
         }
 
+        /// The layouts and the air they carry, said once. A range with several winds is only
+        /// comparable run to run if the run says which wind it threw into, so the line names the
+        /// options, the key that picks one where nothing is played, and the order the answer comes
+        /// from - the layout being played first, the key only where no layout was named.
+        internal static string LayoutsSentence(string wantedLayout = "")
+        {
+            var s = "The course is offered in " + LayoutOptions.Length + " layouts over the one field, " +
+                    "and the air over it is all that differs: " + LayoutListText() + ". A wind is the " +
+                    "layout's own CourseCondition, put on the hole and into WeatherManager when the " +
+                    "field is built, so the HUD's wind label, the round's weather line and the wind " +
+                    "column of a flight read the same air. The layout played answers first; " +
+                    "TechDisc.DrivingRangeLayout";
+            if (string.IsNullOrWhiteSpace(wantedLayout))
+                return s + " is empty, so a hole made into a field without a layout named - a " +
+                           "Debug.DrivingRangeOnHole run - is flown in " +
+                           WindText(DefaultLayoutIndex) + ", the calm field every measurement of " +
+                           "this repo was thrown on";
+            int k = LayoutIndexFromKey(wantedLayout);
+            return k >= 0
+                ? s + " names " + wantedLayout.Trim() + ", so such a hole is flown in " + WindText(k) +
+                  " (" + LayoutAt(k).DisplayName + ")"
+                : s + " names " + wantedLayout.Trim() + ", which is none of the layouts, so such a " +
+                  "hole is flown in " + WindText(DefaultLayoutIndex) + " and the key is said in the log";
+        }
+
         /// What the panel reports for the range, from the config alone: the panel cannot see the
         /// scene, so it says what the keys ask for.
-        internal static string PanelSentence(bool offerCourse, bool forceOnHole, string wantedBase)
+        internal static string PanelSentence(bool offerCourse, bool forceOnHole, string wantedBase,
+                                             string wantedLayout = "")
         {
             var s = offerCourse
-                ? "The Driving Range card is added to the game's course lists, and playing it plays a flat field " +
-                  FieldSpanM.ToString("0") + " m across with no wind (" + ConditionName + " " +
-                  ConditionWindSpeed.ToString("0.0") + " m/s), cleared of everything within " +
+                ? "The Driving Range card is added to the game's course lists with " + LayoutOptions.Length +
+                  " layouts over one flat field " + FieldSpanM.ToString("0") + " m across, differing only in " +
+                  "the air over it (" + LayoutListText() + "), cleared of everything within " +
                   ClearRadiusM.ToString("0") + " m of the line it throws down and with its basket " +
                   TargetDistanceM.ToString("0") + " m (" + MetresToFeet(TargetDistanceM) + " ft) out."
                 : "No Driving Range card is added; the game's course lists are the courses it ships with.";
@@ -776,11 +1178,24 @@ namespace TechDiscInput
                   BuiltInCourseScenes[0] + "."
                 : " The scene and hole it borrows are the layout named by TechDisc.DrivingRangeBaseLayout: " +
                   wantedBase + ".";
+            s += string.IsNullOrWhiteSpace(wantedLayout)
+                ? " No layout is named by TechDisc.DrivingRangeLayout, so a hole made into a field without " +
+                  "one named is flown in " + WindText(DefaultLayoutIndex) + "; a layout picked on the " +
+                  "Driving Range card brings its own air with it."
+                : " TechDisc.DrivingRangeLayout names " + wantedLayout.Trim() + ": " +
+                  (LayoutIndexFromKey(wantedLayout) >= 0
+                       ? LayoutAt(LayoutIndexFromKey(wantedLayout)).DisplayName + ", " +
+                         WindText(LayoutIndexFromKey(wantedLayout)) + ", for a hole made into a field " +
+                         "without a layout named"
+                       : "none of the " + LayoutOptions.Length + " layouts, so such a hole is flown in " +
+                         WindText(DefaultLayoutIndex) + " and the key is said in the log") + ".";
             return s;
         }
 
         /// The stage the range is at, for the HUD and the log: nothing offered, offered, the
-        /// range being played, or the field put onto somebody else's hole.
+        /// range being played, or the field put onto somebody else's hole. The wind said with the
+        /// field is the air that field is flown in, so a HUD line naming a calm field over a hole
+        /// blowing in a breeze is the mistake this argument exists to rule out.
         internal enum Stage
         {
             Off,
@@ -789,15 +1204,17 @@ namespace TechDiscInput
             ForcedOnHole,
         }
 
-        internal static string StageText(Stage stage, string sceneName)
+        internal static string StageText(Stage stage, string sceneName, int layoutIndex = DefaultLayoutIndex)
         {
+            var air = FieldAirText(layoutIndex);
             switch (stage)
             {
-                case Stage.Offered: return "driving range offered (card added); no range hole loaded yet";
-                case Stage.Played: return "driving range hole flown - flat field, no wind" +
+                case Stage.Offered: return "driving range offered (" + LayoutOptions.Length + " layouts, " +
+                                           LayoutListText() + "); no range hole loaded yet";
+                case Stage.Played: return "driving range hole flown - flat field, " + air +
                                           (string.IsNullOrEmpty(sceneName) ? "" : " (scene " + sceneName + ")");
-                case Stage.ForcedOnHole: return "the loaded hole is the driving range - flat field, no wind, " +
-                                                "nothing in its way" +
+                case Stage.ForcedOnHole: return "the loaded hole is the driving range - flat field, " + air +
+                                                ", nothing in its way" +
                                                 (string.IsNullOrEmpty(sceneName) ? "" : " (scene " + sceneName + ")");
                 default: return "no driving range: nothing offered and no hole made into a field";
             }

@@ -1073,13 +1073,14 @@ namespace TechDiscModGui
         }
 
         /// <summary>
-        /// The driving range as the panel reads it: two switches in two sections of the file and a
-        /// layout name in a third place. The card is offered by default - the flat field and its
-        /// still air are what a flight here is measured against - and the harness key that flattens
-        /// the loaded hole is off by default. The report's course line is DrivingRange.PanelSentence
-        /// - the plugin's own words, the same it logs at startup - so what these check is that a
-        /// config with nothing in it offers the card and flattens no hole, and that each switch says
-        /// the thing only it does.
+        /// The driving range as the panel reads it: two switches in two sections of the file, a base
+        /// layout name and a layout name in the play section. The card is offered by default - the flat
+        /// field and its still air are what a flight here is measured against - and the harness key that
+        /// flattens the loaded hole is off by default. The report's course line is
+        /// DrivingRange.PanelSentence - the plugin's own words, the same it logs at startup - so what
+        /// these check is that a config with nothing in it offers the card and flattens no hole, that
+        /// each switch says the thing only it does, and that the winds the layouts carry are said in
+        /// the words the course itself uses for them.
         /// </summary>
         private static void DrivingRangeState()
         {
@@ -1098,6 +1099,17 @@ namespace TechDiscModGui
             Check("a base layout name is text, and an empty one is empty rather than a word",
                   IniFile.Read("[TechDisc]\nDrivingRangeBaseLayout = Canon\n", "TechDisc", "DrivingRangeBaseLayout") == "Canon" &&
                   IniFile.Read("[TechDisc]\nDrivingRangeBaseLayout = \n", "TechDisc", "DrivingRangeBaseLayout") == "");
+            // The layout key is text in the same section as the card's switch, and it is a different
+            // key from the base layout: one names the scene the field borrows, the other the air over
+            // it, and a reader of the file must be able to tell them apart.
+            Check("a range layout is text, and an empty one is empty rather than a word",
+                  IniFile.Read("[TechDisc]\nDrivingRangeLayout = moderate\n", "TechDisc", "DrivingRangeLayout") == "moderate" &&
+                  IniFile.Read("[TechDisc]\nDrivingRangeLayout = \n", "TechDisc", "DrivingRangeLayout") == "" &&
+                  IniFile.Read("[TechDisc]\nDrivingRangeLayout = moderate\n", "TechDisc", "DrivingRangeBaseLayout") == null);
+            Check("writing a layout reads back the same word, and the card switch under it is left alone",
+                  IniFile.Read(IniFile.Set(described, "TechDisc", "DrivingRangeLayout", "strong"),
+                               "TechDisc", "DrivingRangeLayout") == "strong" &&
+                  IniFile.Read(described, "TechDisc", "DrivingRangeLayout") == null);
 
             // On is what a config that never mentions the course says, and it says the card is
             // offered: playing it is a choice, and the only hole it makes flat is the one that card
@@ -1122,10 +1134,38 @@ namespace TechDiscModGui
                       .Report().Contains("TechDisc.DrivingRangeBaseLayout: canon"));
             Check("the calm is reported as the course's weather, at 0 m/s",
                   new ModState { DrivingRangeCourse = true }.Report().Contains("Calm 0.0 m/s"));
+            // The course is offered in several layouts, so the report says they exist and what each
+            // one's air is: a panel that said "no wind" while the game offered a strong breeze would
+            // say the course is one thing when it is four.
+            Check("and it says the card is offered in layouts and names the wind each carries",
+                  none.Report().Contains(DrivingRange.LayoutOptions.Length + " layouts") &&
+                  none.Report().Contains(DrivingRange.WindText(1)) &&
+                  none.Report().Contains(DrivingRange.WindText(2)) &&
+                  none.Report().Contains(DrivingRange.WindText(3)));
+            Check("with no layout named it says the calm field is what a hole without one flies in",
+                  none.DrivingRangeLayout == "" &&
+                  none.Report().Contains("No layout is named by TechDisc.DrivingRangeLayout") &&
+                  none.Report().Contains("Calm 0.0 m/s"));
+            Check("a layout named in the file is reported by the name the card shows and its wind",
+                  new ModState { DrivingRangeCourse = true, DrivingRangeLayout = "strong" }
+                      .Report().Contains(DrivingRange.LayoutAt(3).DisplayName) &&
+                  new ModState { DrivingRangeCourse = true, DrivingRangeLayout = "strong" }
+                      .Report().Contains(DrivingRange.WindText(3)) &&
+                  new ModState { DrivingRangeCourse = true, DrivingRangeLayout = "strong" }
+                      .Report().Contains("a hole made into a field without a layout named"));
+            Check("and a word that names none of them is said as naming none, with the calm field named",
+                  new ModState { DrivingRangeCourse = true, DrivingRangeLayout = "hurricane" }
+                      .Report().Contains("none of the " + DrivingRange.LayoutOptions.Length + " layouts") &&
+                  new ModState { DrivingRangeCourse = true, DrivingRangeLayout = "hurricane" }
+                      .Report().Contains("flown in Calm 0.0 m/s"));
+            Check("a layout key alone, with the card off, still says no card is added",
+                  new ModState { DrivingRangeCourse = false, DrivingRangeLayout = "light" }
+                      .Report().Contains("No Driving Range card"));
         }
 
-        /// <summary>The two checkboxes' own text, each naming the key its click writes - the same
-        /// rule the engine labels are held to, so a box cannot say one key and write another. What
+        /// <summary>The range's two checkboxes and its layout box, each naming the key its click
+        /// writes - the same rule the engine labels are held to, so a box cannot say one key and
+        /// write another. What
         /// the box is on is one line; what it does is the line under it, which is where the course's
         /// own numbers are said.</summary>
         private static void DrivingRangeLabels()
@@ -1148,6 +1188,25 @@ namespace TechDiscModGui
                   onHoleHelp.Contains("hole you loaded") && onHoleHelp.Contains("whatever course"));
             Check("and the two boxes say two different things",
                   card != onHole && !card.Contains("loaded hole") && !onHole.Contains("Driving Range course"));
+            Check("the card's line says the field is offered in layouts and names the wind each carries",
+                  cardHelp.Contains("layouts") && cardHelp.Contains(DrivingRange.WindText(1)) &&
+                  cardHelp.Contains(DrivingRange.WindText(3)) && cardHelp.Contains("no wind at all"));
+            var layout = MainForm.RangeLayoutLabel();
+            var layoutHelp = MainForm.RangeLayoutHelp();
+            var layouts = MainForm.RangeLayoutsNote();
+            Check("the layout box names TechDisc.DrivingRangeLayout, and not the base layout's key",
+                  layout.Contains("TechDisc.DrivingRangeLayout") && !layout.Contains("DrivingRangeBaseLayout") &&
+                  !layout.Contains("DrivingRangeOnHole"));
+            Check("and the line under it says which holes it reaches and which it cannot overwrite",
+                  layoutHelp.Contains("Debug.DrivingRangeOnHole") &&
+                  layoutHelp.Contains("does not overwrite") && layoutHelp.Contains("Driving Range card") &&
+                  layoutHelp.Contains(DrivingRange.WindText(DrivingRange.DefaultLayoutIndex)));
+            Check("and the line under the group says what the game offers when the card is played",
+                  layouts.Contains(DrivingRange.LayoutOptions.Length + " layouts") &&
+                  layouts.Contains(DrivingRange.WindText(2)) && layouts.Contains("Debug.WindOverride"));
+            Check("the layout box's label and the two checkboxes' say three different things",
+                  layout != card && layout != onHole && !layout.Contains("loaded hole") &&
+                  !card.Contains("DrivingRangeLayout):"));
         }
 
         /// <summary>
@@ -1170,6 +1229,7 @@ namespace TechDiscModGui
                     MainForm.AlwaysEngineLabel(), MainForm.PuttingLabel(), MainForm.EngineKeyLabel(),
                     MainForm.ReplayKeyLabel(), MainForm.DebugControlsLabel(),
                     MainForm.WindOverrideLabel(), MainForm.RangeCourseLabel(), MainForm.RangeOnHoleLabel(),
+                    MainForm.RangeLayoutLabel(),
                 };
                 texts.AddRange(FlightRule.Options.Select(o => MainForm.EngineOptionLabel(o)));
                 foreach (var text in texts)

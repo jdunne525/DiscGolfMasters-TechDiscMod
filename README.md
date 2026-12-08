@@ -485,38 +485,52 @@ aerodynamics alone and says so in the log.
 whole of it - the ten numbers, what each does, what the fit was fitted on and what it still gets
 wrong.
 
-### The Driving Range: one huge flat field, no wind
+### The Driving Range: one huge flat field, offered in four winds
 
 A course that is nothing but a field: **3000 m of ground at one height, nothing standing in the way
-of a throw, no air moving in it**, with its basket **1000 m (3281 ft) out** so a hole is a dozen
-throws rather than two. It exists because every engine comparison in this repo is read against a
+of a throw**, with its basket **1000 m (3281 ft) out** so a hole is a dozen throws rather than two,
+and offered in **four layouts over that one field that differ only in the air over it** —
+`Driving Range (Calm 0.0 m/s)`, `Driving Range Light Breeze (4.0 m/s, 8.9 mph)`,
+`Driving Range Moderate Breeze (8.0 m/s, 17.9 mph)` and `Driving Range Strong Breeze
+(12.0 m/s, 26.8 mph)`. It exists because every engine comparison in this repo is read against a
 flight with nothing in it but the disc and the air — on a real hole the fairway tilts, the wind
-gusts and swings, and a drive that clips a tree is thrown away as a hit rather than measured. On
-by default, which only offers the card: nothing about a hole you play moves until that card is
-picked, and `TechDisc.DrivingRangeCourse` off puts the course lists back to what the game ships.
+gusts and swings, and a drive that clips a tree is thrown away as a hit rather than measured. The
+calm layout is that field, and it is what every flight record here was thrown in; the three winds
+are the same ground to throw into, where a wind can be measured and the ground cannot be blamed for
+any of it. On by default, which only offers the cards: nothing about a hole you play moves until one
+of them is picked, and `TechDisc.DrivingRangeCourse` off puts the course lists back to what the game
+ships.
 
-The panel's **Offer the Driving Range course** box (`TechDisc.DrivingRangeCourse`) adds the card
-to the game's course lists — the offline mode's list included — and touches nothing else: play
-that card and the hole is the field, play any other course and the game is as installed. The
-panel's **"Loaded hole becomes that field"** box (`Debug.DrivingRangeOnHole`) is the
+The panel's **Offer the Driving Range course** box (`TechDisc.DrivingRangeCourse`) adds the course and
+its four layouts to the game's course lists — the offline mode's list included, where each layout is a
+row of its own — and touches nothing else: play a layout and the hole is the field with that layout's
+air, play any other course and the game is as installed. The panel's **"Loaded hole becomes that
+field"** box (`Debug.DrivingRangeOnHole`) is the
 measurement run's version of the same field, put onto whichever hole is loaded, because the solo
 front end is the game's own and a mod can ask it for a card but not insist; it flattens somebody's
 hole, so `tools\mod.cmd play-normal` writes it off. `TechDisc.DrivingRangeBaseLayout` names which layout lends the range
 its scene and its hole — this build ships three course scenes and no new scene can be added to a
 shipped IL2CPP build, so the field is always put over a hole the game can load; empty prefers
-`Canon_Park`, and a name matching nothing is said in the log with the card not added. What the
+`Canon_Park`, and a name matching nothing is said in the log with the card not added. `TechDisc.DrivingRangeLayout`
+names which layout the air over a field comes from **where the round names none** — a
+`Debug.DrivingRangeOnHole` run, which never presses a card — and it never overwrites a layout you
+picked in the menu: empty is the calm field, `light`, `moderate` and `strong` name the three winds,
+and a word naming none of them is said in the log with the calm field flown. What the
 loaded scene actually holds — each root object's layer, its renderer and collider counts, its
 distance from the tee, its components — is `Debug.RangeWorldProbe`, off by default: the field clears
 a course down to an empty flat play area, and that clearing rule is written against what a course
 really contains rather than against a guess about its layers.
 
-Which course a round is playing is read from the game rather than assumed — the round's own layout,
-the layout or solo course the round was built from, the course screen that loaded the hole, and the
-round's own calm weather. Any one of them naming the range makes the loaded hole the field; a hole
+Which course a round is playing, and which layout of it, is read from the game rather than assumed —
+the round's own layout, the layout or solo course the round was built from, the course screen that
+loaded the hole, and the round's own weather, which is one of this course's own four records only
+when the round came from its cards. Any one of them naming the range makes the loaded hole the field,
+and the layout named there decides how much air moves over it; a hole
 whose round names another course is left exactly as the game loaded it, with what each of those
-answered written in the log. Pressing **Driving Range** in the offline course list and Play is the
-way to fly it, and `driving range: field built in scene …` is the line that says the tee you are
-standing on is the field.
+answered written in the log. Pressing **Driving Range** — one of its four rows — in the offline course
+list and Play is the way to fly it, and `driving range: field built in scene …` is the line that says
+the tee you are standing on is the field; it ends with the layout and the air it carries and where
+that reading came from.
 
 What the field does to the game, and why each piece is there, is
 [plans/driving-range-course.md](plans/driving-range-course.md). The short version: the course's
@@ -532,10 +546,12 @@ a layer list cannot clear them without clearing the thrower; what stays is the p
 the disc, the basket and its chains, the tee pad and the game's own interface. The basket is put
 `DrivingRange.TargetDistanceM` — 1000 m, 3281 ft — out along the line the borrowed hole throws at,
 so a hole on the range is a dozen throws rather than two and the distance on the screen is the
-distance to that basket; nothing is out of bounds; and the calm is the **course's own weather** — a
-`CourseCondition` at `Calm 0.0 m/s`, put into the weather manager the aerodynamics sample every
-step — so `Debug.NoWind` and `Debug.WindOverride` stay the switches they are and a tune test that
-wants a headwind at a flat field still names one and gets it. Recorded flights say which ground
+distance to that basket; nothing is out of bounds; and each layout's wind is the **course's own
+weather** — its own `CourseCondition`, from `Calm 0.0 m/s` to `Strong Breeze 12.0 m/s`, put into the
+weather manager the aerodynamics sample every step — so the wind on the screen, the round's weather
+line and a flight record's wind column all say the air that layout carries, the game's own gust and
+swing run on it, and `Debug.NoWind` and `Debug.WindOverride` stay the switches they are: a test that
+wants a wind that repeats names one, and that wind outranks the layout's. Recorded flights say which ground
 they were thrown over: the telemetry CSV gained `range` and `range_field_y`, and the flight line
 says `ground: the driving range's flat field at y …`.
 
@@ -574,7 +590,8 @@ the game folder clean.
 | the disc flies nothing like your Tech Disc throw, and the panel's line says the tuned base game engine is selected | that engine is the game's own physics with fitted numbers, not the server's flight: it is closer, not identical, and it knows drive-shaped throws. Choose the `Base game engine` radio for the game as installed |
 | the disc flies as though the hole has no breeze | the panel's **"Wind off for the selected engine"** box is ticked (`TechDisc.ForceDisableWind`): the game's wind samples answer calm for whichever engine is selected, and the option that asks for a wind is left without one. `Debug.NoWind` is the harness's own version of the same calm |
 | a throw carries further than the last session's, with nothing else changed | the selected engine is the simple tune - the game's own flight with the release speed times 1.1. The release line says `simple tune: mph ... -> ... (x1.1)`, and `Base game engine` flies the speed the game gave |
-| the ground under you is a flat green plane, and the log says `driving range: field built in scene …` | the Driving Range is what is loaded - `TechDisc.DrivingRangeCourse` playing its card, or `Debug.DrivingRangeOnHole` putting the field on whichever hole is loaded. That plane is the ground the tunes are measured on; leave the hole and its own terrain comes back |
+| the ground under you is a flat green plane, and the log says `driving range: field built in scene …` | the Driving Range is what is loaded - `TechDisc.DrivingRangeCourse` playing one of its four layout cards, or `Debug.DrivingRangeOnHole` putting the field on whichever hole is loaded. That plane is the ground the tunes are measured on, and the line ends with the layout and its air - `the air over the field is Moderate Breeze 8.0 m/s of layout Driving Range Moderate Breeze, from …`; leave the hole and its own terrain comes back |
+| a wind layout was picked and the screen still says no wind | the harness is answering the wind samples, not the hole: `Debug.NoWind` or `TechDisc.ForceDisableWind` answers calm in front of `GetWindAtPos`, and the field's build line says so - `Debug.NoWind or TechDisc.ForceDisableWind is on, so the wind samples are answered calm by the harness rather than by this hole's weather`. A layout's wind is the hole's weather and those two switches outrank it, which is what makes a wind testable on any engine |
 | the Driving Range card was picked and the hole still looks like the course it borrowed | the log says why: `a hole is loaded in scene … but the round does not say it is the range - …` writes out what each place the game says its course answered. The field is put on a hole only when one of those readings names this course, and `Debug.DrivingRangeOnHole` is the switch that puts it on whichever hole is loaded without the card |
 
 **Open log file** in the panel's "Where it is" group opens the mod's own log, which says what
@@ -620,7 +637,7 @@ number only ever goes up. A build made with edits that are not committed says so
 | [plans/techdisc-api-v2.md](plans/techdisc-api-v2.md) | the TechDisc V2 API as published: the release numbers, the server-time rules that say a throw is new, rate limits, where the play token is kept |
 | [plans/techdisc-input-feasibility.md](plans/techdisc-input-feasibility.md) | everything about modding this game, and the proof a mod can reach the throw code |
 | [plans/game-physics-vs-techdisc.md](plans/game-physics-vs-techdisc.md) | the game's flight physics read out of the decompiled game: why a disc can fly shorter in game than the TechDisc simulation says, what the two sides do not share, and what it would take to have the game fly a simulated path |
-| [plans/driving-range-course.md](plans/driving-range-course.md) | the Driving Range: the course of one huge flat field with no wind that the tunes are measured on, how a course is added to a shipped IL2CPP build at runtime, which scene it borrows, the three ground reads it answers, what is cleared off the field, and what a run has to check in the game |
+| [plans/driving-range-course.md](plans/driving-range-course.md) | the Driving Range: the course of one huge flat field that the tunes are measured on, offered in four layouts over that field that differ only in the wind, how a course and its layouts are added to a shipped IL2CPP build at runtime, which scene it borrows, the three ground reads it answers, what is cleared off the field, which layout a round is played at and how that is read, and what a run has to check in the game |
 | [plans/wind-refit-on-a-path.md](plans/wind-refit-on-a-path.md) | why the wind on a simulated path is currently halved rather than fitted, what the Minoka rows say each direction needs, and the measurement, the fitted curve and the gate that would replace the half |
 | [analysis/flight-comparison/README.md](analysis/flight-comparison/README.md) | the same releases flown on both engines and measured: the throw matrix, the wind off, 80-plus telemetry columns per throw, and `flight-comparison-report.md` saying how far the two engines disagree and how far a repeat throw repeats |
 | [analysis/tuned-physics/README.md](analysis/tuned-physics/README.md) | the tuned flight engine's other half: the ten numbers it puts on the game's aerodynamics, how they were fitted against the saved Tech Disc flights with the wind off, what that leaves wrong, and how to re-fit |

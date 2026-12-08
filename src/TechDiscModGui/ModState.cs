@@ -236,11 +236,12 @@ namespace TechDiscModGui
         /// default; said in the report because a flight read against another run's is the wrong
         /// conclusion if a named wind was armed and nobody said it.
         public string WindOverride = "";
-        /// TechDisc.DrivingRangeCourse: the Driving Range course - one huge flat field, no wind -
-        /// offered in the game's course lists. On by default, because that field and its still air are
-        /// what this mod's flights are measured against. It is offered rather than forced: playing the
-        /// card is the only thing the key does, no other hole is touched, and off puts the course lists
-        /// back to exactly what the game ships.
+        /// TechDisc.DrivingRangeCourse: the Driving Range course - one huge flat field, offered in
+        /// layouts that differ only in the air over it - offered in the game's course lists. On by
+        /// default, because that field and its still air are what this mod's flights are measured
+        /// against. It is offered rather than forced: playing the card is the only thing the key
+        /// does, no other hole is touched, and off puts the course lists back to exactly what the
+        /// game ships.
         public bool DrivingRangeCourse = true;
         /// Debug.DrivingRangeOnHole: the harness's version of the same field, put onto whatever hole
         /// is loaded. Off by default, because it flattens a hole of another course, which is a
@@ -251,6 +252,12 @@ namespace TechDiscModGui
         /// this build can load, Canon Park first. A name that matches nothing is why a card is not
         /// added, and the log says it.
         public string DrivingRangeBaseLayout = "";
+        /// TechDisc.DrivingRangeLayout: which of the range's layouts the air over a field comes from
+        /// when the round names none - a Debug.DrivingRangeOnHole run, or a round that says it is the
+        /// range without saying which layout of it. Empty, the default, is the calm field, so a
+        /// measurement run flies the air every flight record in this repo was thrown in. The layout
+        /// pressed on the card brings its own wind and this key does not overwrite that pick.
+        public string DrivingRangeLayout = "";
         /// <summary>
         /// Controls.EngineKey: the key that moves the flight selection to its next option in game.
         /// The plugin's default ("P") when the file names nothing, because that is what the next
@@ -419,6 +426,12 @@ namespace TechDiscModGui
             s.DrivingRangeBaseLayout = cfgText == null
                                        ? ""
                                        : (IniFile.Read(cfgText, "TechDisc", "DrivingRangeBaseLayout") ?? "").Trim();
+            // Empty unless the file names one, like the base layout above: a config that never
+            // mentions a layout flies the calm field, which is the air every flight record in this
+            // repo was thrown in, and a layout pressed on the card answers over this key anyway.
+            s.DrivingRangeLayout = cfgText == null
+                                   ? ""
+                                   : (IniFile.Read(cfgText, "TechDisc", "DrivingRangeLayout") ?? "").Trim();
             // The one key whose plugin default is false: no config file at all means no driven disc,
             // not a simulated path on every throw.
             s.SimulatedFlight = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "SimulatedFlight"));
@@ -596,9 +609,11 @@ namespace TechDiscModGui
 
         /// Which course the next launch offers and plays, in the plugin's own words. It is
         /// DrivingRange.PanelSentence - the same code the plugin logs at startup - so the panel
-        /// cannot offer a course the game does not build.
+        /// cannot offer a course the game does not build, and cannot name an air the layouts do not
+        /// carry.
         private string s_Course() =>
-            DrivingRange.PanelSentence(DrivingRangeCourse, DrivingRangeOnHole, DrivingRangeBaseLayout ?? "");
+            DrivingRange.PanelSentence(DrivingRangeCourse, DrivingRangeOnHole, DrivingRangeBaseLayout ?? "",
+                                       DrivingRangeLayout ?? "");
 
         /// Which engine the next launch flies a disc on, in the plugin's own words. The selection is
         /// one key, TechDisc.FlightEngine; a file that holds none of it and holds one of the three

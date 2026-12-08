@@ -309,24 +309,30 @@ function Plugin-Config-Notes {
             $notes += 'Debug.TestFlightEngine is ON: this session is measuring a flight engine, so the selected engine flies every throw however it was thrown. Debug.NoWind, Debug.WindOverride, Debug.RecordFlight, Debug.ThrowScriptFile and Debug.FixDisc say the same thing. tools\mod.cmd play-normal writes them off'
         }
     }
-    # The driving range: a course this mod builds at runtime, and a harness key that flattens the
-    # loaded hole. The card is offered by default - the flat field and its still air are what a
-    # flight here is measured against - while flattening a hole of another course is a measurement
-    # run's decision, so only the ON case of that key and a base layout named by hand are worth a line.
+    # The driving range: a course this mod builds at runtime, offered in layouts that differ only in
+    # the air over it, and a harness key that flattens the loaded hole. The card is offered by
+    # default - the flat field and its still air are what a flight here is measured against - while
+    # flattening a hole of another course is a measurement run's decision, so only the ON case of that
+    # key, a base layout named by hand and a layout named by hand are worth a line.
     if ($t -match '(?ms)\[TechDisc\].*?^\s*DrivingRangeCourse\s*=\s*(\w+)') {
         if ($Matches[1] -eq 'true') {
-            $notes += 'TechDisc.DrivingRangeCourse is ON (the default): the Driving Range - one huge flat field with nothing on it and Calm 0 m/s air, built at runtime over the scene and hole of another layout - is offered in the game''s course lists. Playing that card is the only thing it does, and every course the game ships stays in the list beside it; write it off to put the course lists back to exactly what the game ships'
+            $notes += 'TechDisc.DrivingRangeCourse is ON (the default): the Driving Range - one huge flat field with nothing on it, built at runtime over the scene and hole of another layout, and offered in four layouts that differ only in the air over it (Calm 0.0 m/s, Light Breeze 4.0 m/s, Moderate Breeze 8.0 m/s, Strong Breeze 12.0 m/s) - is offered in the game''s course lists. Playing that card and one of its layouts is the only thing it does, and every course the game ships stays in the list beside it; write it off to put the course lists back to exactly what the game ships'
         } else {
             $notes += 'TechDisc.DrivingRangeCourse is off: the Driving Range card is not in the game''s course lists, so the course lists are exactly what the game ships. The default is on, because the field''s one-height ground and still air are what this mod''s flights are measured against'
         }
     }
     if ($t -match '(?ms)\[Debug\].*?^\s*DrivingRangeOnHole\s*=\s*(\w+)') {
         if ($Matches[1] -eq 'true') {
-            $notes += 'Debug.DrivingRangeOnHole is ON: the hole that is loaded becomes the driving range whatever course it belongs to - its terrain off as ground and as paint, a flat plane in its place, its trees, ground detail and props cleared, nothing out of bounds, its weather Calm at 0 m/s. That is a measurement run''s field, not a hole to play: tools\mod.cmd play-normal writes it off'
+            $notes += 'Debug.DrivingRangeOnHole is ON: the hole that is loaded becomes the driving range whatever course it belongs to - its terrain off as ground and as paint, a flat plane in its place, its trees, ground detail and props cleared, nothing out of bounds, its weather the layout TechDisc.DrivingRangeLayout names (Calm at 0 m/s with that key empty). That is a measurement run''s field, not a hole to play: tools\mod.cmd play-normal writes it off'
         }
     }
     if ($t -match '(?ms)\[TechDisc\].*?^\s*DrivingRangeBaseLayout[ \t]*=[ \t]*([^\r\n]*)') {
         if ($Matches[1].Trim().Length -gt 0) { $notes += "TechDisc.DrivingRangeBaseLayout is " + $Matches[1].Trim() + " - the layout the Driving Range borrows its scene and hole from, matched loosely; empty takes the first loaded layout whose scene this build can load, preferring Canon_Park, and a name matching nothing leaves the card unadded with the reason in the log" }
+    }
+    if ($t -match '(?ms)\[TechDisc\].*?^\s*DrivingRangeLayout[ \t]*=[ \t]*([^\r\n]*)') {
+        # Empty is the calm field, which is the first of the four layouts the DrivingRangeCourse line
+        # above already names; an empty key is no line, as with the base layout and the tuning file.
+        if ($Matches[1].Trim().Length -gt 0) { $notes += "TechDisc.DrivingRangeLayout is " + $Matches[1].Trim() + " - which of the Driving Range's layouts the air over the field comes from where the round names none (a Debug.DrivingRangeOnHole run); the layout pressed on the card brings its own wind and answers over this key, and a word naming none of them is said in the log with the calm field flown" }
     }
     if ($t -match '(?ms)\[TechDisc\].*?^\s*TunedFlightFile[ \t]*=[ \t]*([^\r\n]*)') {
         if ($Matches[1].Trim().Length -gt 0) { $notes += "TechDisc.TunedFlightFile is " + $Matches[1].Trim() + " - a tuning file named by hand; an empty value looks next to the mod, then in the game's data folder, then in analysis\tuned-physics\tuned-flight.cfg" }

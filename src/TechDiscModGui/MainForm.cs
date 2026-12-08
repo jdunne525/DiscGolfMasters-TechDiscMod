@@ -115,6 +115,11 @@ namespace TechDiscModGui
         // file's own key and no longer a box here: an empty value is the plugin's own preference
         // and a name is a thing to type in a cfg, not a choice to make on a panel.
         private CheckBox _chkRange, _chkRangeOnHole;
+        // TechDisc.DrivingRangeLayout: which of the range's layouts the air over a field comes from
+        // when the round names none. A box rather than four boxes because the layout a card is
+        // pressed for brings its own wind and this key only answers the hole that no layout was
+        // named for.
+        private TextBox _rangeLayoutBox;
 
         public MainForm()
         {
@@ -645,6 +650,23 @@ namespace TechDiscModGui
             _chkRangeOnHole.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("Debug", "DrivingRangeOnHole", _chkRangeOnHole.Checked); };
             Span(t, Option(_chkRangeOnHole, RangeOnHoleHelp()));
 
+            // Which air a field flies in when nothing named a layout. The layout pressed on the card
+            // brings its own wind with it and this box never overwrites that press: it is the
+            // fallback for the hole a measurement run flattens with Debug.DrivingRangeOnHole, which
+            // reaches a field without ever pressing a card.
+            _rangeLayoutBox = new TextBox
+            {
+                AutoSize = false,
+                Width = 160,
+                Height = 24,
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(0, 2, 8, 2),
+            };
+            Span(t, BoxOption(RangeLayoutLabel(), _rangeLayoutBox,
+                              Button("Save range wind", async (_, _) => await SetConfigStringAsync("TechDisc", "DrivingRangeLayout", _rangeLayoutBox.Text)),
+                              RangeLayoutHelp()));
+            Span(t, Note(RangeLayoutsNote()));
+
             // The key that changes the selection without leaving the hole, and the wind a test run
             // throws: a named box with its save button under it, so a narrow window drops the
             // button to a second row instead of cutting the name off.
@@ -880,6 +902,7 @@ namespace TechDiscModGui
                 _chkDebugControls.Checked = st.DebugControls;
                 _chkRange.Checked = st.DrivingRangeCourse;
                 _chkRangeOnHole.Checked = st.DrivingRangeOnHole;
+                _rangeLayoutBox.Text = st.DrivingRangeLayout ?? "";
 
                 _lKeyState.Text = st.TokenPresent
                     ? $"{st.TokenDescribe} from {st.TokenSource}" +
@@ -1039,7 +1062,7 @@ namespace TechDiscModGui
         private void Revert(ModState st)
         {
             _suppress = true;
-            if (st != null) { _chkHud.Checked = st.ShowStatusHud; CheckEngineOption(st.FlightOption); _chkWindOff.Checked = st.ForceDisableWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _chkPutting.Checked = st.PuttingUsesSelectedEngine; _windBox.Text = st.WindOverride ?? ""; _engineKeyBox.Text = st.EngineKey ?? ""; _replayKeyBox.Text = st.ReplayKey ?? ""; _chkDebugControls.Checked = st.DebugControls; _chkRange.Checked = st.DrivingRangeCourse; _chkRangeOnHole.Checked = st.DrivingRangeOnHole; }
+            if (st != null) { _chkHud.Checked = st.ShowStatusHud; CheckEngineOption(st.FlightOption); _chkWindOff.Checked = st.ForceDisableWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _chkPutting.Checked = st.PuttingUsesSelectedEngine; _windBox.Text = st.WindOverride ?? ""; _engineKeyBox.Text = st.EngineKey ?? ""; _replayKeyBox.Text = st.ReplayKey ?? ""; _chkDebugControls.Checked = st.DebugControls; _chkRange.Checked = st.DrivingRangeCourse; _chkRangeOnHole.Checked = st.DrivingRangeOnHole; _rangeLayoutBox.Text = st.DrivingRangeLayout ?? ""; }
             _suppress = false;
         }
 
@@ -1322,18 +1345,46 @@ namespace TechDiscModGui
 
         internal static string RangeCourseHelp() =>
             "One flat field of " + DrivingRange.FieldSpanM.ToString("0") + " m, cleared of what stands in its " +
-            "way, basket " + DrivingRange.MetresToFeet(DrivingRange.TargetDistanceM).ToString() + " ft out, no " +
-            "wind (" + DrivingRange.ConditionName + " " + DrivingRange.ConditionWindSpeed.ToString("0.0") +
-            " m/s): the ground and the air every engine here is measured against. On by default, and it only " +
-            "adds a card to the game's course lists - playing that card is your choice, and no hole is touched. " +
-            "Off leaves the menus exactly as the game ships them.";
+            "way and basket " + DrivingRange.MetresToFeet(DrivingRange.TargetDistanceM).ToString() + " ft out, " +
+            "offered in " + DrivingRange.LayoutOptions.Length + " layouts over that one field that differ only " +
+            "in the air over it: " + DrivingRange.LayoutListText() + ", the first of them with no wind at all. " +
+            "The ground every engine here is measured against, and the winds to throw into it. On by " +
+            "default, and it only adds a card to the game's course lists - playing that card and its layout " +
+            "is your choice, and no hole is touched. Off leaves the menus exactly as the game ships them.";
 
         internal static string RangeOnHoleLabel() => "Loaded hole becomes that field (Debug.DrivingRangeOnHole)";
 
         internal static string RangeOnHoleHelp() =>
             "The harness's version of the same field: the hole you loaded becomes it, whatever course it " +
-            "belongs to - its terrain off, its air calm, its trees and props gone. A measurement run's field, " +
-            "not a hole to play.";
+            "belongs to - its terrain off, its trees and props gone, its air the one the box below names. " +
+            "A measurement run's field, not a hole to play.";
+
+        /// <summary>The layout box's own text, naming the key its button writes. It says what the box
+        /// does not do - overwrite a layout pressed on the card - because a box under the card's own
+        /// checkbox reads as a choice of course otherwise.</summary>
+        internal static string RangeLayoutLabel() =>
+            "Range wind, no layout named (TechDisc.DrivingRangeLayout):";
+
+        internal static string RangeLayoutHelp() =>
+            "One of the course's layouts, matched loosely: " + DrivingRange.LayoutListText() + ", named by " +
+            "id, by card name or by the wind it carries - calm, light, moderate, strong all answer. It only " +
+            "reaches a hole whose round names no layout, which in practice is a Debug.DrivingRangeOnHole " +
+            "run flattening somebody else's hole; a layout pressed on the Driving Range card brings its own " +
+            "air with it and this key does not overwrite that press. Empty is " +
+            DrivingRange.WindText(DrivingRange.DefaultLayoutIndex) + ", the calm field every flight record " +
+            "here was thrown in, and a word that names none of them is said in the log.";
+
+        /// <summary>The line under the range's boxes: what the game offers when the card is played.
+        /// Said on the page rather than left to the plugin's log, because the layouts are pressed in
+        /// the game's own menu and a person choosing one there should know what choosing it asks for.</summary>
+        internal static string RangeLayoutsNote() =>
+            "Play the Driving Range card and the game offers " + DrivingRange.LayoutOptions.Length +
+            " layouts of it over the one field, differing only in the air over it: " +
+            DrivingRange.LayoutListText() + ". The wind is the layout's own weather, put on the hole and " +
+            "into the game's weather manager, so the wind on the screen, the round's weather line and a " +
+            "flight record's wind column all say the same air - and the game's own gust and swing run on " +
+            "it, so two throws into a wind are not one flight unless Debug.WindOverride names the wind " +
+            "that repeats.";
 
         /// <summary>The line under the whole group: what the page writes, and the two settings it no
         /// longer offers. Said on the page rather than left out, because a person who used to find

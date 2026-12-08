@@ -1,8 +1,9 @@
-# The Driving Range: one huge flat field, no wind, for the tune tests
+# The Driving Range: one huge flat field, offered in four winds, for the tune tests
 
 The task: a new course that is just a huge field, called the Driving Range, with terrain
 perfectly flat and no wind by default, and used as the course the physics-engine tunes are
-tested on.
+tested on. It is now offered in four layouts over that one field, differing only in how much
+air moves over it, so a wind can be thrown into the same ground.
 
 Everything the task left open is decided here and implemented in
 `src\TechDiscInput.Il2Cpp\DrivingRange.cs` (the course as numbers and words) and
@@ -134,7 +135,89 @@ physics step, so the calm is pushed there as well, with the round's own seed so 
 its randomisation moves. The shipped step keeps a 0.001 m/s floor on a still hole, which is the
 most any sample answers here. `Debug.NoWind` and `Debug.WindOverride` are untouched: a tune test
 that wants a headwind at a flat field names one and gets it, and the field's build line says which
-of the three is answering the samples.
+of the three is answering the samples. Each of the four layouts carries its own condition, so this
+is one weather record per layout rather than one per course — see "The layouts" below.
+
+## The layouts: one field, four amounts of air
+
+The ask was several layouts of the Driving Range with the others carrying wind. A layout of this
+course carries a scene, a hole, a par, a length, a difficulty and one weather record — of those,
+only the weather moves a disc, so the layouts are the same field with a different amount of air
+over it rather than four fields. One flat field, one borrowed hole, four winds:
+
+| # | `layoutID` | the name it is listed under | `CourseCondition.id` | wind | `difficulty` |
+|---|---|---|---|---|---|
+| 0 | `driving_range` | Driving Range | `driving_range_calm` | Calm 0.0 m/s | 1 |
+| 1 | `driving_range_light` | Driving Range Light Breeze | `driving_range_wind_light` | Light Breeze 4.0 m/s (8.9 mph) | 2 |
+| 2 | `driving_range_moderate` | Driving Range Moderate Breeze | `driving_range_wind_moderate` | Moderate Breeze 8.0 m/s (17.9 mph) | 3 |
+| 3 | `driving_range_strong` | Driving Range Strong Breeze | `driving_range_wind_strong` | Strong Breeze 12.0 m/s (26.8 mph) | 4 |
+
+The four are one `LayoutOption[]` in `DrivingRange.cs`, and the calm one *is* the option the course
+shipped with — same `layoutID`, same condition id, same 0 m/s, first in the list — so a config or a
+saved solo-progress line written before the layouts existed still names the same course and the same
+field, and a measurement run flies the air every row in `analysis\flight-comparison` was thrown in.
+
+**The speeds are the game's own bands, taken in the middle.** `CourseCondition.UpdateWindName`
+names a speed, and the HUD label and the telemetry's wind column read that name: under 3 m/s is
+`Calm`, 3 to under 5 `Light Breeze`, 5 to under 7 `Gentle breeze`, 7 to under 10 `Moderate Breeze`,
+10 and over `Strong Breeze`. A layout's own `windSpeedName` is only honest if the game's step
+would say the same word for `windSpeed`, so each wind speed sits in the middle of a band — 4.0, 8.0,
+12.0 — rather than at a boundary. `Gentle breeze` is deliberately unheld: it is a two-metre-wide band
+whose name the mod would have to spell differently from the game's lower-case `breeze`, and a layout
+between two named bands is a label about to disagree with the number beside it. `PanelCheck` carries
+a copy of `UpdateWindName` (`ShippedWindNameFor`) and checks each layout's name against it, so a
+band that moves in a later game build fails a check here instead of shipping a card that lies.
+
+**The difficulty goes up with the wind** — 1, 2, 3, 4 — because the card's slider is the game's way
+of saying how hard a round of a course is, and the same field is a harder round the more air moves
+over it. Par stays 3 and the length stays 1000 m under every layout, because a range is not scored
+and the basket is the same basket.
+
+**One course id, four layouts.** `CourseLayout.LayoutOrder` holds one entry for `CourseID` 90 whose
+array is all four layout ids — writing only the calm one would offer a course of one layout and
+leave three winds in no list at all. The solo entry is one `SoloConfiguration.SoloCourse` holding
+four `SoloLayout` rows, each with `challengeScore = 0`, because a wind behind a score to unlock is a
+wind nobody can reach from a card. All four go into `layout_dict`, `layout_list` and
+`CourseManager.courseLayouts`, and all four conditions into `CourseCondition.condition_list` and
+`condition_dict` — the round-setup panel looks conditions up by id, so a condition a layout carries
+has to be in the list the panel reads. In the offline front end this reads as one row per layout on
+the course-picker page, which is how a wind is picked.
+
+**Each layout's card says the wind it flies.** `curiosaText` is the only text field a layout carries
+in this build, and it is what the card and the intro screen read, so each option's own text names
+its speed and repeats what is unchanged: the same ground, cleared to the same line, its basket the
+same 1000 m out. Two throws on two layouts differ by the air and by nothing else, and the card says
+so where the choice is made.
+
+**Which air a field flies in.** The layout a round is played at answers first, because that is the
+option a person pressed; `TechDisc.DrivingRangeLayout` answers only where no layout was named — a
+`Debug.DrivingRangeOnHole` run flattening somebody's hole, or a round that says it is the range
+without saying which layout of it — and neither names one, the calm field. A file must not overwrite
+a pick. `DrivingRange.WeatherLayoutIndex(playedFromRound, wantedKey)` is that rule in one function,
+and `WeatherLayoutReason` returns the sentence the log prints beside it, so a run says which of the
+three the air came from. The readings already carried for the course question say the layout too:
+`CourseReadings.RangeLayoutIndex` is filled by the first reading that names one of this course's
+layouts — the round's layout, then the offline round's layout, then the round's condition, then the
+course-introduction screen, and `CourseManager.layoutToPlay` last because in a running round it
+answers the borrowed scene rather than the pick — and a round carrying `driving_range_wind_strong`
+says the range as surely as its calm does (`ConditionIsRangeWind`), which matters because the solo
+front end can build a round out of a `SoloCourse` and hand no layout at all.
+
+**The wind reaches the three places a round keeps a weather**, as the calm did: `courseConditionToPlay`,
+`round.roundProperties.conditions`, and `WeatherManager.SetCourseConditions(condition, seed)` with the
+round's own seed — the last being the write that moves the air. So the HUD's wind label, the round's
+weather line, the telemetry row's `wind` column and the aerodynamics all sample the layout's own
+condition. What follows from that is said on the panel and in the build line rather than left
+implicit: the shipped step gusts and swings a condition's wind around its average, so two throws into
+a wind layout are not one flight, and `Debug.WindOverride` stays the wind that repeats. A named
+override outranks a layout's wind in the log's air note — a run that wants a headwind at a flat field
+names one, and the layout's wind is not meant to silence it.
+
+**`TechDisc.DrivingRangeLayout`** is the new key: matched loosely the way the base-layout key is, so
+`calm`, `light`, `moderate`, `strong`, `strong breeze` and `driving_range_strong` each name one
+layout. A key written whole answers before a loose one, because `Driving Range Moderate Breeze`
+contains `driving_range`, which is another layout. Empty is the default and is the calm field. A word
+naming none of them is said once in the log, with the list and with what was flown instead.
 
 **The target is a thousand metres out.** A borrowed par-3's basket sits 90 m from its tee, which is
 two throws and an end — not a range. `MoveTargetFar` puts `hole.ActiveBasket` at
@@ -154,7 +237,8 @@ there any more.
 
 **Offered, not forced.** `TechDisc.DrivingRangeCourse` puts the card in the game's lists
 (`layout_dict`, `layout_list`, `CourseLayout.LayoutOrder` under `CourseID` 90 — no shipped layout
-holds it — `CourseManager.courseLayouts`, and `SoloConfiguration.courses` read through
+holds it — whose one entry now lists all four layout ids, `CourseManager.courseLayouts`, and
+`SoloConfiguration.courses` read through
 `ServiceResourceManager.Instance`, which is where the offline front end reads its own list). Off,
 nothing is added and no hole is touched. `Debug.DrivingRangeOnHole` is the harness's version: the
 loaded hole becomes the field whatever course it belongs to, which is how a measurement run reaches
@@ -163,7 +247,8 @@ can ask it for a card but not insist. Both default to `false`, and `tools\mod.cm
 writes both off. The field is rebuilt when it has gone (a hole load, a round restart) and taken
 out when the scene changes: the plane destroyed, the terrain back as ground and paint, foliage
 drawing again, the props that were switched off switched back, and the hole's own condition handed
-back to `WeatherManager`.
+back to `WeatherManager` — a hole whose round carried one of this course's four weathers hands back
+that weather, not a borrowed fairway's.
 
 ## Which course the round says it is playing
 
@@ -180,7 +265,14 @@ unmodified. `DrivingRange.CourseReadings` holds the answers and says what each o
 | `SoloRoundManager.selectedCourse` | the solo entry a solo round was built with, and the layouts under it | `nothing` |
 | `CourseManager.layoutToPlay` | what the loaded scene was authored to play | `Canon_gold (Gold)` - the borrowed course, whatever was picked |
 | `CourseIntroduction.courseLayout` | the layout the course-introduction screen showed while it was up | `sc_blue (Blue)` - that screen carries a *tier* layout, so it names a tier rather than a course |
-| the round's `CourseCondition` | the weather the round carries | `driving_range_calm at 0.0 m/s` - believed only when it is the same object as this course's own calm asset, because a shipped hole at 0 m/s is calm and is not the range |
+| the round's `CourseCondition` | the weather the round carries | `driving_range_calm at 0.0 m/s` - believed only when it is one of this course's own four weather records (the same object it built, or one of its four ids), because a shipped hole at 0 m/s is calm and is not the range |
+
+A round that names a layout of this course also names *which* layout, and that is where a field's
+air comes from: `CourseReadings.RangeLayoutIndex` is the first reading that names one, asked in the
+order a person's pick outranks a scene's default (the round's layout, the offline round's layout,
+the round's condition, the course screen, `layoutToPlay` last), and `Explain` prints it beside what
+it flies — `the range's own layout driving_range_strong (Driving Range Strong Breeze)`. See "The
+layouts" above for what that index decides.
 
 Two rules came out of the same measurement:
 
@@ -225,7 +317,7 @@ be read as a row from a field a course declared. The flight line says
 `DrivingRange.cs` holds no Unity types, so the control panel and `src\TechDiscPanelCheck` compile
 it and read the same course the game builds:
 
-* `src\TechDiscPanelCheck` — 644 checks, 0 failures: the field's size, plane scale, layer name and
+* `src\TechDiscPanelCheck` — 858 checks, 0 failures: the field's size, plane scale, layer name and
   colour, and the paint drawn for it (`FieldTextureTilingFor`, the two stripe greens,
   `FieldSmoothness`); `PickFieldHeight`, `IsUsableHeight`, `NormalizedHeightFor`; the calm condition
   and `IsCalmCondition`; the play area (`DistanceToSegmentM`, `InsidePlayArea` at the ends and the
@@ -239,11 +331,25 @@ it and read the same course the game builds:
   (asset names, scene names, one- and two-letter names refused); `IsRangeLayout`; the readings a
   round gives - nothing is nothing, a hole that says the borrowed course everywhere is not the
   range, each single reading naming the range being enough, two naming it said as both, `Explain`
-  readable in full, `IsRangeCourse`; the startup, panel, terrain, wind, cleared and stage
-  sentences.
-* `src\TechDiscModGui --selftest` — 284 checks, 0 failures: the panel reads and writes
-  `TechDisc.DrivingRangeCourse`, `Debug.DrivingRangeOnHole` (from `[Debug]`, not `[TechDisc]`) and
-  `TechDisc.DrivingRangeBaseLayout`, and each checkbox's label names the key it writes.
+  readable in full, `IsRangeCourse`, a round carrying one of the course's winds recognized as the
+  range; the four layouts (count and calm-first order, an out-of-range index falling back to calm,
+  unique ids, condition ids and card names, winds rising, each wind name matching a copy of the
+  game's own `UpdateWindName`, the m/s-to-mph words, difficulty rising with the wind, every
+  description saying the same flat field and the same 1000 m basket, every wind's descriptor saying
+  the hole blows it rather than a patch in front of `GetWindAtPos`); layout-key matching (a key
+  written whole beating a key that is part of another layout's id, `calm`/`light`/`moderate`/`strong`
+  /`strong breeze`/`driving_range_strong` each naming one layout, `canon` naming none); which air a
+  field flies (a played layout beating a config key, the key answering only where nothing was named,
+  neither naming one being the calm field); the startup, panel, terrain, wind, cleared and stage
+  sentences, including a harness hole with a layout keyed being said as flown in that layout's wind
+  and not in the calm it never picked.
+* `src\TechDiscModGui --selftest` — 376 checks, 0 failures: the panel reads and writes
+  `TechDisc.DrivingRangeCourse`, `Debug.DrivingRangeOnHole` (from `[Debug]`, not `[TechDisc]`,
+  `TechDisc.DrivingRangeBaseLayout` and the new `TechDisc.DrivingRangeLayout`, the last as its own
+  box whose value is read and written separately from the base layout's; the course line the page
+  reports names all four layouts and their winds, names a keyed layout by its card name and its
+  wind, and says a key naming none names none; each checkbox's label names the key it writes, and
+  every label fits the narrow page.
 * `tests\TechDiscPhysics.Tests` — 70 passing; the new CSV columns are read by header, so the saved
   flights written before this course exist still parse.
 
@@ -351,6 +457,55 @@ and `_sandbox\throw-loop.sh` for the throws. Two things it learned:
 * The field was reached on the hole the game was already playing (`Canon_Park`), so a session that
   has once been driven onto a hole can be re-run without walking the front end again.
 
+## The four layouts, measured in the shipped game
+
+`_sandbox\game-full`, IL2CPP build, `_sandbox\cfg\RW-strong.cfg` (scratch: `TechDisc.DrivingRangeCourse = true`,
+`Debug.DrivingRangeOnHole = true`, `TechDisc.DrivingRangeLayout = strong`). The part of this change that
+could fail quietly is the interop half — four `CourseLayout` objects and four `CourseCondition` objects
+pushed into the game's own dictionaries, lists, `LayoutOrder` array, `courseLayouts` array and solo
+course list — and that half runs at startup, in the menu, with no hole and no keyboard needed:
+
+```
+Harmony patches applied: 24
+driving range: card added as Driving Range (CourseID 90) with 4 layouts over one field
+  (Driving Range (Calm 0.0 m/s), Driving Range Light Breeze (Light Breeze 4.0 m/s), Driving
+  Range Moderate Breeze (Moderate Breeze 8.0 m/s), Driving Range Strong Breeze (Strong Breeze
+  12.0 m/s)), borrowing canon_bronze's scene Canon_Park and its hole; the layout played brings
+  its air with it
+driving range: the solo course list now holds Driving Range with 4 layouts, which is how the
+  offline game's own front end reaches the card and the wind it is played at
+driving range: driving range offered (4 layouts, Driving Range (Calm 0.0 m/s), …); no range
+  hole loaded yet; …
+COURSE: DRIVING RANGE ON THIS HOLE - … offered in 4 layouts that differ only in the air over
+  them (Driving Range (Calm 0.0 m/s), …). … The layout played answers first;
+  TechDisc.DrivingRangeLayout names strong, so such a hole is flown in Strong Breeze 12.0 m/s
+  (Driving Range Strong Breeze). air moving over a flat field: the layout's own CourseCondition
+  says Strong Breeze 12.0 m/s (26.8 mph as its average; the wind line over the tee prints the
+  band the shipped step works in, 13 - 27 mph) … so GetWindAtPos answers that wind because the
+  hole blows it. … so two throws at this layout are not one flight, and Debug.WindOverride is
+  the wind that repeats
+```
+
+so the four layouts and their four weather records went in, the patched count is the 24 the last
+build reported (nothing here adds a patch), and the log holds no error and no
+"could not be added" line — the one warning in it is the pre-existing
+`AccessTools.Field: Could not find field for type Dgm.DiscFlightBehaviour and name disc`. The startup
+line is the whole decision read back in the game's own process: the key names `strong`, the field is
+said as flown in Strong Breeze 12.0 m/s, and the calm sentence is not there. The mph it prints is the
+condition's average; `WindAndElevationSection.UpdateWind` over the tee prints the band
+`WeatherManager` answers — `CeilToInt(windSpeed * 0.5)` to `windSpeed`, each in mph to a whole number —
+so this layout reads `13 - 27 mph` on screen, and `DrivingRange.HudWindBandText` says that band rather
+than the average.
+
+What was not reached is the hole. This machine's desktop answered no input —
+`GetForegroundWindow()` returned 0 with `LogonUI.exe` running, so `F12` produced no
+`UI driver mode: on` line and no injected key reached Unity — which means the walk to a card and to
+PLAY could not run, so no `field built` line and no `this hole's weather is Strong Breeze 12.0 m/s`
+line were written, and the four rows on the course-picker page were not seen on screen. Those are the
+lines `_sandbox\dr-card.sh <cfg> <prefix> <needle>` writes when the desktop answers input again: press
+a Driving Range row, PLAY, and read `the air over the field is <wind> of layout <name>, from <reason>`
+and `WeatherManager now reports <speed> m/s`.
+
 ## Limits worth knowing
 
 * The field is a `Plane` primitive on the `Terrain` layer. The player's footing reads that layer,
@@ -369,8 +524,22 @@ and `_sandbox\throw-loop.sh` for the throws. Two things it learned:
 * `Terrain.drawTreesAndFoliage` has no getter in this build's metadata, so leaving the range hands
   back "foliage drawn" rather than the value the course had.
 * A round started before the field was built keeps the weather it started with until the field is
-  applied; the field pushes its calm into `WeatherManager` when it is built, which is the write
-  that actually stills the air.
+  applied; the field pushes its layout's weather into `WeatherManager` when it is built, which is the
+  write that actually stills the air - or moves it, for a wind layout.
+* Four layouts borrow one hole. Every option carries the same scene, the same `holePinVariants`, the
+  same par and the same 1000 m, so any of the four loads the same gameplay scene and the same tee -
+  the only thing a layout of this course changes is the weather record it hands the hole, which is
+  why the field is built the same way under every option and why two throws on two layouts are
+  comparable. Picking one is a wind, not another hole.
+* A wind layout's air is the game's own, so it gusts and swings: `CourseCondition.UpdateWindName`
+  and the shipped `WeatherManager` step run on the layout's `windSpeed` as they do on a shipped
+  hole's. Two throws into `Driving Range Strong Breeze` are not one flight. A run that wants a wind
+  that repeats names it in `Debug.WindOverride`, which outranks a layout's air and is said in the
+  build line's air note; the layouts are for throwing into a wind, `WindOverride` is for measuring one.
+* The calm layout keeps the id the course shipped with (`driving_range`), so anything written before
+  the layouts existed - a config, a saved solo-progress line, a flight row's `course` column - names
+  the same course. A row written before the layouts existed was flown in calm air and still is, so no
+  flight comparison of this repo moves with this change.
 * The card borrows one hole: par and pin variants are that hole's, and its basket is moved out to
   `TargetDistanceM`, so the range is a field with one distant target on it rather than a 18-hole
   course. Par stays 3 because a range is not scored, and `CourseLengthM` says the 1000 m the basket

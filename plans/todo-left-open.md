@@ -304,3 +304,17 @@ panel is what the installer is for".
     the link and no errors. `_sandbox\run-engine-says.sh` with `_sandbox\cfg\ES-says.cfg` (scratch) is
     that run whenever the desktop answers input again: Canon Park 1, box on, path selected, one F9-hold
     swing, and the four press lines the engine key writes.
+15. **The driving range's three wind layouts are offered and not yet thrown.** The course now carries
+    four layouts over the one flat field - Calm 0.0 m/s, Light Breeze 4.0, Moderate Breeze 8.0, Strong
+    Breeze 12.0 (`plans\driving-range-course.md`, "The layouts") - and the shipped build accepted all four
+    at startup (`card added as Driving Range (CourseID 90) with 4 layouts over one field`, `the solo
+    course list now holds Driving Range with 4 layouts`, no error line). What has no measurement behind it
+    is a round played at a wind layout: this machine's desktop answered no input while the task ran
+    (`GetForegroundWindow()` 0 with `LogonUI.exe` up), so no `field built` line naming a wind, no
+    `WeatherManager now reports 12.0 m/s` line, and no sight of what the four rows look like on the
+    course-picker page. `_sandbox\dr-card.sh <cfg> <prefix> <needle>` with `_sandbox\cfg\RW-strong.cfg`
+    (scratch) is that walk when the desktop answers input again. It matters for the tuning work because
+    item 10's flat-field transfer number was read on the calm layout: a wind layout is the same ground
+    with air moving over it, which is where a `--game-bias` number and a wind term can be told apart,
+    and where the acceptance rows of `analysis\tuned-physics\acceptance.md` could be thrown into a wind
+    the ground cannot be blamed for.

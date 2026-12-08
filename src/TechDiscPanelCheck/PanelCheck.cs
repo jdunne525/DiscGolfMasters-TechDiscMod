@@ -139,6 +139,7 @@ namespace TechDiscPanelCheck
             AContactEndsABorrowedEngine();
             TheDiscNumbersAskedForAreTheFlyingDiscs();
             TheDrivingRangeCourse();
+            TheDrivingRangeLayoutsAndTheirWind();
             WhatTheRoundSaysItIsPlaying();
 
             // --print: what the pane's body holds, for reading against a screenshot of the panel
@@ -3771,6 +3772,265 @@ namespace TechDiscPanelCheck
                   Has(DrivingRange.TerrainSentence(), "shows the terrain through it"));
             Check("the course's own description says flat field and no wind",
                   Has(DrivingRange.Description, "flat field") && Has(DrivingRange.Description, "no wind"));
+        }
+
+        // ---- the layouts of the range, and the air over each of them -------------------
+        //
+        // The course is offered in several layouts and the other options carry wind. What is held
+        // here is that they are one field with different air and nothing else moving: ids that
+        // cannot collide, speeds inside the range a `CourseCondition` can hold, wind named in the
+        // words the game itself writes for that speed, and an answer to "which layout is this hole
+        // flown at" that comes from the round first and from the config key only where the round
+        // named nothing - because a flight read against a wind nobody chose is the mistake these
+        // hold against.
+
+        /// The shipped naming rule for a wind speed, copied from
+        /// `_sandbox\decomp2\all\Dgm\CourseCondition.cs:26` (`UpdateWindName`). The check below
+        /// holds each layout's wind name to it, so a layout cannot put a number on a hole and a
+        /// different word beside it.
+        private static string ShippedWindNameFor(float speed)
+        {
+            if (speed < 7f)
+            {
+                if (speed < 3f) return "Calm";
+                return speed < 5f ? "Light Breeze" : "Gentle breeze ";
+            }
+            return speed < 10f ? "Moderate Breeze" : "Strong Breeze";
+        }
+
+        private static void TheDrivingRangeLayoutsAndTheirWind()
+        {
+            var o = DrivingRange.LayoutOptions;
+            Check("the course is offered in several layouts, and the calm field is the first of them",
+                  o.Length == 4 && DrivingRange.DefaultLayoutIndex == 0 &&
+                  o[0].LayoutId == DrivingRange.LayoutId &&
+                  o[0].DisplayName == DrivingRange.LayoutDisplayName &&
+                  o[0].ConditionId == DrivingRange.ConditionId &&
+                  o[0].ConditionName == DrivingRange.ConditionName &&
+                  o[0].WindSpeed == DrivingRange.ConditionWindSpeed &&
+                  DrivingRange.LayoutAt(0).LayoutId == DrivingRange.LayoutId);
+            Check("an index out of range answers the calm field, not nothing",
+                  DrivingRange.LayoutAt(-1).WindSpeed == 0f &&
+                  DrivingRange.LayoutAt(o.Length + 4).WindSpeed == 0f &&
+                  DrivingRange.WindText(-1) == DrivingRange.WindText(0));
+
+            // The ids and names a course list and a look-up read.
+            var ids = new string[o.Length];
+            var cids = new string[o.Length];
+            var names = new string[o.Length];
+            for (int i = 0; i < o.Length; i++) { ids[i] = o[i].LayoutId; cids[i] = o[i].ConditionId; names[i] = o[i].DisplayName; }
+            Check("every layout is the range's own, by an id a hand-written file can carry",
+                  o[1].LayoutId == "driving_range_light" && o[2].LayoutId == "driving_range_moderate" &&
+                  o[3].LayoutId == "driving_range_strong" &&
+                  DrivingRange.IsRangeCondition("driving_range_wind_light") &&
+                  DrivingRange.IsRangeCondition("driving_range_wind_moderate") &&
+                  DrivingRange.IsRangeCondition("driving_range_wind_strong") &&
+                  !DrivingRange.IsRangeCondition("gentle_breeze") &&
+                  DrivingRange.ConditionIndexOf("driving_range_calm") == 0 &&
+                  DrivingRange.ConditionIndexOf("gentle_breeze") == -1);
+            Check("no two layouts share an id, a condition id or a card name",
+                  Distinct(ids) && Distinct(cids) && Distinct(names));
+            Check("and each is called a Driving Range, so the course line reads as one course",
+                  names.All(n => n.StartsWith("Driving Range", StringComparison.Ordinal)) &&
+                  names[0] == "Driving Range");
+
+            // The air, which is the only thing between them.
+            Check("the first layout is still and the rest blow, more and more of it",
+                  !DrivingRange.WindFlies(0) && DrivingRange.WindFlies(1) && DrivingRange.WindFlies(2) &&
+                  DrivingRange.WindFlies(3) &&
+                  o[1].WindSpeed < o[2].WindSpeed && o[2].WindSpeed < o[3].WindSpeed);
+            Check("the winds are the speeds the game itself names - the words on the layout are the " +
+                  "words UpdateWindName writes for that number",
+                  o[1].ConditionWindName == ShippedWindNameFor(o[1].WindSpeed) &&
+                  o[2].ConditionWindName == ShippedWindNameFor(o[2].WindSpeed) &&
+                  o[3].ConditionWindName == ShippedWindNameFor(o[3].WindSpeed) &&
+                  o[1].ConditionName == "Light Breeze" && o[2].ConditionName == "Moderate Breeze" &&
+                  o[3].ConditionName == "Strong Breeze" &&
+                  Near(o[1].WindSpeed, 4.0f, 1e-4) && Near(o[2].WindSpeed, 8.0f, 1e-4) &&
+                  Near(o[3].WindSpeed, 12.0f, 1e-4));
+            Check("and each speed is inside the range a CourseCondition holds, so the slider cannot be written out",
+                  o.All(x => x.WindSpeed >= 0f && x.WindSpeed <= 25f));
+            Check("the mph beside it is the label's own conversion, so two numbers are not two winds",
+                  Near((float)DrivingRange.WindMph(0f), 0f, 1e-4) &&
+                  Near((float)DrivingRange.WindMph(4f), 8.95f, 0.02f) &&
+                  Near((float)DrivingRange.WindMph(12f), 26.84f, 0.02f));
+            Check("a wind is said the way the HUD and the log say it, and the calm as no wind",
+                  DrivingRange.WindText(2) == "Moderate Breeze 8.0 m/s" &&
+                  DrivingRange.FieldAirText(0) == "no wind" &&
+                  DrivingRange.FieldAirText(3) == DrivingRange.WindText(3));
+            Check("the card's slider rises with the wind, on the same field",
+                  o[0].Difficulty < o[1].Difficulty && o[1].Difficulty < o[2].Difficulty &&
+                  o[2].Difficulty < o[3].Difficulty && o.All(x => x.Difficulty >= 1 && x.Difficulty <= 5) &&
+                  o[0].Difficulty == DrivingRange.Difficulty);
+            Check("every layout says the same field: the flat ground, what is cleared and the basket a kilometre out",
+                  o.All(x => Has(x.Description, "flat field") && Has(x.Description, "1000 m")) &&
+                  o[0].Description == DrivingRange.Description &&
+                  Has(o[3].Description, "strong breeze"));
+            Check("and each weather record says its own speed, and a wind's says that the hole - " +
+                  "not a patch in front of the sample - blows it",
+                  o.All(x => Has(x.ConditionDescriptor, "windSpeed")) &&
+                  DrivingRange.ConditionDescriptorFor(0) == DrivingRange.ConditionDescriptor &&
+                  Has(DrivingRange.ConditionDescriptorFor(0), "windSpeed 0") &&
+                  System.Linq.Enumerable.Skip(o, 1).All(x => Has(x.ConditionDescriptor, "GetWindAtPos") &&
+                                                             Has(x.ConditionDescriptor, "Debug.WindOverride")) &&
+                  DrivingRange.ConditionDescriptorFor(2) == o[2].ConditionDescriptor &&
+                  Has(DrivingRange.ConditionDescriptorFor(3), "12.0 m/s") &&
+                  Has(DrivingRange.ConditionDescriptorFor(1), "4.0 m/s"));
+            Check("the course's own line names the layouts and the field they share",
+                  Has(DrivingRange.CourseDescription, "flat field") &&
+                  Has(DrivingRange.CourseDescription, o.Length + " layouts") &&
+                  Has(DrivingRange.CourseDescription, DrivingRange.WindText(3)) &&
+                  Has(DrivingRange.CourseDescription, "calm layout"));
+            Check("the list of them names all four winds in order",
+                  Has(DrivingRange.LayoutListText(), DrivingRange.WindText(0)) &&
+                  Has(DrivingRange.LayoutListText(), DrivingRange.WindText(1)) &&
+                  Has(DrivingRange.LayoutListText(), DrivingRange.WindText(2)) &&
+                  Has(DrivingRange.LayoutListText(), DrivingRange.WindText(3)) &&
+                  DrivingRange.LayoutListText().Split(',').Length == o.Length);
+
+            // Which layout a record or a key is.
+            Check("a layout record is read back as the layout it is, by id and by card name",
+                  DrivingRange.LayoutIndexOf("driving_range", "Whatever") == 0 &&
+                  DrivingRange.LayoutIndexOf("driving_range_moderate", "") == 2 &&
+                  DrivingRange.LayoutIndexOf("x", "Driving Range Light Breeze") == 1 &&
+                  DrivingRange.LayoutIndexOf("canon_bronze", "Canon Park") == -1 &&
+                  DrivingRange.LayoutIndexOf(null, null) == -1);
+            Check("a name that only begins Driving Range is the course, and is the calm field",
+                  DrivingRange.IsRangeLayoutName("Driving Range Windy") &&
+                  !DrivingRange.IsRangeLayoutName("Canon Park") &&
+                  DrivingRange.IsRangeLayout("driving_range_windy", "Driving Range Windy") &&
+                  DrivingRange.LayoutIndexOf("driving_range_windy", "Driving Range Windy") == -1);
+            Check("a config key names a layout loosely, by id, by card name or by the wind",
+                  DrivingRange.LayoutIndexFromKey("") == -1 &&
+                  DrivingRange.LayoutIndexFromKey("calm") == 0 &&
+                  DrivingRange.LayoutIndexFromKey("light") == 1 &&
+                  DrivingRange.LayoutIndexFromKey("moderate") == 2 &&
+                  DrivingRange.LayoutIndexFromKey("strong") == 3 &&
+                  DrivingRange.LayoutIndexFromKey("strong breeze") == 3 &&
+                  DrivingRange.LayoutIndexFromKey("DRIVING_RANGE_STRONG") == 3 &&
+                  DrivingRange.LayoutIndexFromKey("Driving Range Moderate Breeze") == 2);
+            Check("and a loose word settles on the first layout it reaches, not on a coin toss",
+                  DrivingRange.LayoutIndexFromKey("breeze") == 1 &&
+                  DrivingRange.LayoutIndexFromKey("wind") == 1 &&
+                  DrivingRange.LayoutIndexFromKey("range") == 0);
+            Check("a word that names no layout is refused rather than flown in some wind",
+                  DrivingRange.LayoutIndexFromKey("hurricane") == -1 &&
+                  DrivingRange.LayoutIndexFromKey("canon") == -1);
+
+            // Where the field's air comes from.
+            Check("the layout being played decides the air, over any key in the file",
+                  DrivingRange.WeatherLayoutIndex(3, "light") == 3 &&
+                  DrivingRange.WeatherLayoutIndex(1, "strong") == 1 &&
+                  DrivingRange.WeatherLayoutIndex(2, "") == 2);
+            Check("a key decides only where the round named no layout",
+                  DrivingRange.WeatherLayoutIndex(-1, "strong") == 3 &&
+                  DrivingRange.WeatherLayoutIndex(-1, "moderate") == 2);
+            Check("and with neither, the calm field every measurement here was thrown on",
+                  DrivingRange.WeatherLayoutIndex(-1, "") == DrivingRange.DefaultLayoutIndex &&
+                  DrivingRange.WeatherLayoutIndex(-1, "hurricane") == DrivingRange.DefaultLayoutIndex);
+            Check("the reason says which of the three it was, in words a log line can be read from",
+                  Has(DrivingRange.WeatherLayoutReason(2, "light"), "the layout this round is played at") &&
+                  Has(DrivingRange.WeatherLayoutReason(2, "light"), o[2].DisplayName) &&
+                  Has(DrivingRange.WeatherLayoutReason(-1, "strong"), "TechDisc.DrivingRangeLayout") &&
+                  Has(DrivingRange.WeatherLayoutReason(-1, "strong"), "no layout of the range was named") &&
+                  Has(DrivingRange.WeatherLayoutReason(-1, ""), "nothing named a layout") &&
+                  Has(DrivingRange.WeatherLayoutReason(-1, "hurricane"), "the calm one"));
+
+            // What a wind's sentence says, and what it must not say.
+            Check("the calm sentence is still the calm sentence: the hole is the calm thing",
+                  Has(DrivingRange.WindSentence(), "the hole is calm") &&
+                  Has(DrivingRange.WindSentence(), "Debug.NoWind") &&
+                  Has(DrivingRange.WindSentence(0), "0.0 m/s"));
+            Check("a wind's sentence says the layout's own condition, the mph the HUD prints, and " +
+                  "that the gust is what makes two throws differ",
+                  Has(DrivingRange.WindSentence(3), "Strong Breeze 12.0 m/s") &&
+                  Has(DrivingRange.WindSentence(3), "26.8 mph") &&
+                  Has(DrivingRange.WindSentence(3), "GetWindAtPos") &&
+                  Has(DrivingRange.WindSentence(3), "WeatherManager") &&
+                  Has(DrivingRange.WindSentence(3), "not one flight") &&
+                  Has(DrivingRange.WindSentence(3), "Debug.WindOverride") &&
+                  Has(DrivingRange.WindSentence(3), "0.56"));
+            Check("and it does not promise a still hole on a windy layout",
+                  !DrivingRange.WindSentence(2).Contains("the hole is calm"));
+            Check("the wind line over the tee is the band the shipped step prints, not the layout's average",
+                  DrivingRange.HudWindBandText(0) == "0 - 0 mph" &&
+                  DrivingRange.HudWindBandText(1) == "4 - 9 mph" &&
+                  DrivingRange.HudWindBandText(2) == "9 - 18 mph" &&
+                  DrivingRange.HudWindBandText(3) == "13 - 27 mph" &&
+                  Has(DrivingRange.WindSentence(3), "13 - 27 mph") &&
+                  Has(DrivingRange.WindSentence(3), "26.8 mph as its average"));
+            Check("the startup line says the layouts are offered and which key names one",
+                  Has(DrivingRange.StartupText(true, false, ""), o.Length + " layouts") &&
+                  Has(DrivingRange.StartupText(true, false, ""), DrivingRange.WindText(1)) &&
+                  Has(DrivingRange.StartupText(true, false, ""), "TechDisc.DrivingRangeLayout") &&
+                  Has(DrivingRange.StartupText(true, true, ""), "TechDisc.DrivingRangeLayout") &&
+                  Has(DrivingRange.StartupText(true, false, ""), "calm field every measurement"));
+            Check("a layout named in the config is said as the air a hole without one flies in",
+                  Has(DrivingRange.StartupText(true, false, "", "moderate"), "Moderate Breeze 8.0 m/s") &&
+                  Has(DrivingRange.StartupText(true, false, "", "moderate"), o[2].DisplayName) &&
+                  Has(DrivingRange.PanelSentence(true, false, "", "light"), "Light Breeze 4.0 m/s"));
+            Check("and a hole made into a field by the harness key is said as flown in that layout, " +
+                  "not in the calm it did not pick",
+                  Has(DrivingRange.StartupText(true, true, "", "strong"), "Strong Breeze 12.0 m/s") &&
+                  !Has(DrivingRange.StartupText(true, true, "", "strong"), "the hole is calm") &&
+                  Has(DrivingRange.StartupText(true, true, "", ""), "the hole is calm") &&
+                  Has(DrivingRange.StartupText(true, true, "", ""), "Calm 0.0 m/s"));
+            Check("and a key naming none of them is said as naming none, with the calm field named",
+                  Has(DrivingRange.StartupText(true, false, "", "hurricane"), "none of the layouts") &&
+                  Has(DrivingRange.StartupText(true, false, "", "hurricane"), "Calm 0.0 m/s") &&
+                  Has(DrivingRange.PanelSentence(true, false, "", "hurricane"),
+                      "none of the " + o.Length + " layouts") &&
+                  Has(DrivingRange.PanelSentence(true, false, "", "hurricane"), "flown in Calm 0.0 m/s"));
+            Check("the panel's sentence says the card is offered in layouts, and still says a card " +
+                  "is added only when the switch is on",
+                  Has(DrivingRange.PanelSentence(true, false, ""), o.Length + " layouts") &&
+                  Has(DrivingRange.PanelSentence(false, false, ""), "No Driving Range card is added") &&
+                  !Has(DrivingRange.PanelSentence(false, false, ""), "layouts over one flat field"));
+            Check("the stage lines say the air the field is flown in, not always the calm",
+                  Has(DrivingRange.StageText(DrivingRange.Stage.Played, "Canon_Park", 3),
+                      "Strong Breeze 12.0 m/s") &&
+                  DrivingRange.StageText(DrivingRange.Stage.Played, "", 0).Contains("no wind") &&
+                  DrivingRange.StageText(DrivingRange.Stage.Played, "", 2).Contains("Moderate Breeze 8.0 m/s") &&
+                  Has(DrivingRange.StageText(DrivingRange.Stage.ForcedOnHole, "", 1),
+                      "the loaded hole is the driving range") &&
+                  Has(DrivingRange.StageText(DrivingRange.Stage.ForcedOnHole, "", 1), "Light Breeze 4.0 m/s") &&
+                  Has(DrivingRange.StageText(DrivingRange.Stage.Offered, ""), "no range hole loaded yet") &&
+                  DrivingRange.StageText(DrivingRange.Stage.Played, "") ==
+                      DrivingRange.StageText(DrivingRange.Stage.Played, "", DrivingRange.DefaultLayoutIndex));
+
+            // A round that carries one of this course's winds says which layout it plays.
+            var wind = new DrivingRange.CourseReadings
+            {
+                Scene = "Canon_Park",
+                Condition = "driving_range_wind_strong at 12.0 m/s",
+                ConditionIsRangeWind = true,
+                RangeLayoutIndex = 3,
+                RangeLayout = "driving_range_strong (Driving Range Strong Breeze)",
+                RangeLayoutWind = DrivingRange.WindText(3),
+            };
+            Check("a round carrying the course's own wind is read as the range without a layout on it",
+                  wind.SaysRange && !wind.ConditionIsCalm &&
+                  Has(wind.NamedBy(), "the round's weather, which is this course's own") &&
+                  Has(wind.NamedBy(), DrivingRange.WindText(3)) &&
+                  Has(wind.Explain(), "the range's own layout driving_range_strong"));
+            Check("a reading that named nothing still says so, layout included",
+                  Has(DrivingRange.CourseReadings.Nothing("Canon_Park").Explain(),
+                      "the range's own layout nothing") &&
+                  DrivingRange.CourseReadings.Nothing("Canon_Park").RangeLayoutIndex == -1 &&
+                  DrivingRange.CourseReadings.Nothing("Canon_Park").NamedBy() == "nothing");
+            Check("and the calm weather is named as calmly as it always was",
+                  new DrivingRange.CourseReadings { ConditionIsCalm = true }.NamedBy() ==
+                      "the round's calm weather");
+        }
+
+        /// Whether every entry of a list is different from every other - the check an id list needs,
+        /// because two layouts sharing an id is a course list where one card overwrites another.
+        private static bool Distinct(string[] a)
+        {
+            for (int i = 0; i < a.Length; i++)
+                for (int j = i + 1; j < a.Length; j++)
+                    if (a[i] == a[j]) return false;
+            return true;
         }
 
         // ---- what the game says the round is playing -----------------------------------

@@ -2189,3 +2189,92 @@ was only the disc's axis being dragged off it.
   `_sandbox\stub-path.py` (the stub serving a recorded flight path), `_sandbox\run-wobble.sh` (the
   walk, the throw and a burst of shots across the flight), and the runs
   under `_sandbox\wobble-run*.log`.
+
+## Added 2026-12-08 (task `q9AymHQT7hr4`): the Driving Range is offered in four layouts over the one field, differing only in the wind
+
+The ask was multiple layouts of the driving range, the others carrying varying wind. The field is
+one flat plane under all four, and the borrowed hole is one hole, so what a layout of this course
+can carry that moves a disc is its `CourseCondition` — the layouts are the same ground with a
+different amount of air over it rather than four fields. `plans\driving-range-course.md`, "The
+layouts: one field, four amounts of air", is the whole of it. Facts a next session should not
+re-derive:
+
+* The four options are one `DrivingRange.LayoutOption[]`, and option 0 *is* the layout the course
+  shipped with — `driving_range`, `driving_range_calm`, 0 m/s, first in the list — so a config, a
+  saved solo-progress line or a flight row written before the layouts existed names the same course
+  and flies the same calm air. The three winds are `driving_range_light` / `_moderate` / `_strong`
+  with conditions `driving_range_wind_light` / `_moderate` / `_strong` at 4.0, 8.0 and 12.0 m/s, and
+  `difficulty` 2, 3, 4 over the calm layout's 1.
+* **The wind speeds are the game's own `CourseCondition.UpdateWindName` bands taken in the middle** —
+  under 3 `Calm`, 3–5 `Light Breeze`, 5–7 `Gentle breeze`, 7–10 `Moderate Breeze`, 10+ `Strong Breeze` —
+  because a layout's own `windSpeedName` is only honest if the shipped step says the same word for its
+  `windSpeed`. 4.0/8.0/12.0 sit mid-band. `Gentle breeze` is deliberately unheld: a two-metre-wide band
+  whose name the game spells with a lower-case `breeze`, and a layout between two named bands is a
+  label about to disagree with the number beside it. `PanelCheck` keeps a copy of `UpdateWindName`
+  (`ShippedWindNameFor`) and checks each layout's name against it, so a band that moves in a later
+  game build fails a check rather than shipping a card that lies.
+* **One course id, four layouts.** `CourseLayout.LayoutOrder` holds one entry for `CourseID` 90 whose
+  array is all four ids — only the calm id there would offer a course of one layout and leave three
+  winds in no list. The solo entry is one `SoloConfiguration.SoloCourse` holding four `SoloLayout`
+  rows, each `challengeScore = 0`: a wind behind a score to unlock is a wind nobody can reach from a
+  card. All four layouts go into `layout_dict`, `layout_list` and `CourseManager.courseLayouts`; all
+  four conditions into `CourseCondition.condition_list` and `condition_dict`, because the round-setup
+  panel looks conditions up by id.
+* **Which air a field flies is a priority, not a setting.** `DrivingRange.WeatherLayoutIndex(playedFromRound,
+  wantedKey)`: the layout the round names wins, because that is the option a person pressed;
+  `TechDisc.DrivingRangeLayout` answers only where no layout was named — a `Debug.DrivingRangeOnHole`
+  run, or a round that says it is the range without saying which layout of it — and neither names one,
+  the calm field. A file must not overwrite a pick, and the default is empty so every flight record in
+  this repo keeps its air. The readings that already answer "is this the range" carry the layout too:
+  `CourseReadings.RangeLayoutIndex` is the first reading naming one of this course's layouts, asked in
+  that order, with `CourseManager.layoutToPlay` last because in a running round it answers the
+  borrowed scene; and a round carrying `driving_range_wind_strong` says the range as surely as its
+  calm does (`ConditionIsRangeWind`), which matters because the solo front end can build a round out
+  of a `SoloCourse` and hand no layout at all.
+* **Layout-key matching answers a whole key before a loose one.** `LayoutIndexFromKey` first looks for
+  a normalized match against a layout's own id, card name, condition id or condition name, and only
+  then does the loose `BaseMatches` sweep. Without that first pass `Driving Range Moderate Breeze`
+  matches `driving_range` — the loose match is bidirectional containment, and the calm layout's id is
+  inside every other layout's id.
+* **A wind layout's air is the game's own, so it gusts and swings.** The layout's condition is written
+  into `courseConditionToPlay`, `round.roundProperties.conditions` and `WeatherManager.SetCourseConditions(cond, seed)`
+  with the round's own seed — the same three places the calm was written, and the third is the write
+  that moves the air — so the HUD's wind label, the round's weather line, a telemetry row's wind column
+  and the aerodynamics all sample one wind. The consequence is said on the panel and in the build line
+  rather than left implicit: two throws into a wind layout are not one flight, and `Debug.WindOverride`
+  stays the wind that repeats and outranks a layout's air in the log's air note.
+* **Measured in `_sandbox\game-full`** (scratch `_sandbox\cfg\RW-strong.cfg`): `Harmony patches applied: 24`
+  — unchanged, nothing here adds a patch — `card added as Driving Range (CourseID 90) with 4 layouts
+  over one field (Driving Range (Calm 0.0 m/s), Driving Range Light Breeze (Light Breeze 4.0 m/s),
+  Driving Range Moderate Breeze (Moderate Breeze 8.0 m/s), Driving Range Strong Breeze (Strong Breeze
+  12.0 m/s))` and `the solo course list now holds Driving Range with 4 layouts`, with no error line and
+  no "could not be added" line — its one warning is the pre-existing
+  `AccessTools.Field: Could not find field for type Dgm.DiscFlightBehaviour and name disc`. Its `COURSE:`
+  line says the key's layout back: `TechDisc.DrivingRangeLayout names strong, so such a hole is flown in
+  Strong Breeze 12.0 m/s (Driving Range Strong Breeze)`, with the calm sentence gone. That is the
+  interop half — four layouts and four conditions pushed
+  into the game's dictionaries, lists, `LayoutOrder` array, `courseLayouts` array and solo list — and it
+  runs at startup, so it needed no keyboard. The hole half was not reached: this machine's desktop
+  answered no input (`GetForegroundWindow()` 0 with `LogonUI.exe` running, `F12` wrote no
+  `UI driver mode: on` line), so no `field built` line, no `this hole's weather is Strong Breeze 12.0 m/s`
+  line and no screenshot of the picker's four rows exist. `_sandbox\dr-card.sh <cfg> <prefix> <needle>`
+  is that walk when the desktop answers input again — press a Driving Range row and PLAY, then read
+  `the air over the field is <wind> of layout <name>, from <reason>` and `WeatherManager now reports
+  <speed> m/s`.
+* **Checked:** `cmd //c "tools\panel-test.cmd"` `== 858 passed, 0 failed ==` (37 new: the layout table's
+  shape, an out-of-range index falling back to calm, unique ids and names, winds rising, wind names
+  against the game's own band function, the mph words and the band the tee's wind line prints,
+  difficulty rising, every description saying the same flat field and the same 1000 m basket, the
+  whole-key-beats-a-part-of-an-id rule, the weather priority, and the startup line saying the layout a
+  key names rather than the calm it did not pick); `cmd //c "tools\mod-gui.cmd --selftest"` `== 376 passed, 0 failed ==` (the new
+  `TechDisc.DrivingRangeLayout` box, read and written separately from the base layout, and the course
+  line naming all four layouts and their winds); `dotnet test tests\TechDiscPhysics.Tests` 74 passed;
+  `cmd //c "tools\uninstall-test.cmd"` 64 passed; `bash tools\techdisc-reader-test.sh` 32 passed. The
+  plugin builds with the one pre-existing CS0472 warning in `FlightRecorder.cs`.
+* The dll is in the person's install — `C:\Games\DiscGolfMasters_TechDiscMod\BepInEx\plugins\TechDiscInput.Il2Cpp.dll`,
+  md5 `fed202d6d8680d449d4816a2a532b46a`, the same as `bin\Release\net6.0\`, `_sandbox\deploy-il2cpp\BepInEx\plugins\`
+  and `_sandbox\game-full\BepInEx\plugins\`. The game is stopped, `_sandbox\game-full\BepInEx\config` is
+  back on `tools\normal-play.cfg`, and the real install's config was not touched — its
+  `TechDisc.FlightEngine` and `TechDisc.PuttingUsesSelectedEngine` are the person's own choices and
+  `play-normal` was deliberately not run over them. `tools\normal-play.cfg` now carries
+  `TechDisc.DrivingRangeLayout =` empty, which is the calm field.

@@ -55,6 +55,12 @@ namespace TechDiscInput
         /// own preference; anything else is matched loosely, so `Canon` names Canon Park's layout.
         internal static string WantedBase = "";
 
+        /// Which of the range's own layouts the air over the field comes from, when the round names
+        /// none - a `Debug.DrivingRangeOnHole` run, or a hole whose readings say the range without
+        /// saying which layout of it. Empty is the calm field, and the layout a card was pressed for
+        /// beats this key: the option played is the air the person playing it asked for.
+        internal static string WantedLayout = "";
+
         /// Log what the loaded scene holds, root by root, before the field clears it. This is how
         /// the clearing rule is written against the scene rather than against a guess: what names,
         /// what layers, what components and how far from the tee each thing standing there is.
@@ -86,10 +92,12 @@ namespace TechDiscInput
         /// One line for the log pane and the HUD, from the stage this session reached.
         internal static string StatusLine()
         {
-            var s = DrivingRange.StageText(Stage, _scene);
+            var s = DrivingRange.StageText(Stage, _scene, _weatherIndex);
             if (!string.IsNullOrEmpty(_offerNote)) s += "; " + _offerNote;
             if (_applied)
-                s += "; field at y " + _fieldY.ToString("0.00") + ", " + _clearedCount + " objects off in the " +
+                s += "; the air over it is " + DrivingRange.WindText(_weatherIndex) + " ("
+                     + DrivingRange.LayoutAt(_weatherIndex).DisplayName + "), from " + _weatherReason +
+                     "; field at y " + _fieldY.ToString("0.00") + ", " + _clearedCount + " objects off in the " +
                      "play area, " + _trees + " terrain trees and " + _details + " detail patches off with the " +
                      "terrain's foliage drawing and its painting off, " +
                      _movers + " tee and basket objects set to the field" +
@@ -106,10 +114,20 @@ namespace TechDiscInput
         private static string _scene = "";
         private static string _appliedScene = "";
 
-        private static CourseLayout _layout;
-        private static CourseCondition _calm;
+        private static CourseLayout[] _layouts;
+        private static CourseCondition[] _conditions;
         private static string _baseId = "";
         private static string _baseScene = "";
+
+        /// Which layout's air the field is flown in, and why that one. Set from the round's readings
+        /// before the field is built, and said in the lines that report the field: a flight read back
+        /// after a run has to be read against the wind it was thrown into, and a range that offered
+        /// four of them cannot say which one a row was flown in from the row alone.
+        private static int _weatherIndex = DrivingRange.DefaultLayoutIndex;
+        private static string _weatherReason = "";
+        /// A `TechDisc.DrivingRangeLayout` key that names no layout is said once per session: it is
+        /// a wrong word in a file, not something the field can retry out of.
+        private static bool _layoutKeyTold;
 
         private static float _fieldY;
         private static float _terrainPivotY;
@@ -186,6 +204,7 @@ namespace TechDiscInput
         // field is handed back, so a pick belongs to the round it was made for.
         private static string _introLayout = "";
         private static bool _introIsRange;
+        private static int _introLayoutIndex = -1;
 
         // What the field was recognised from, for the line that says the field is built, and the
         // last hole whose round said it was not the range - said once per hole, not once a frame.
@@ -277,33 +296,53 @@ namespace TechDiscInput
             _baseId = baseLayout.layoutID;
             _baseScene = baseLayout.sceneName;
 
-            if (_layout == null) _layout = BuildLayout(baseLayout);
-            if (_calm == null) _calm = BuildCalmCondition();
+            if (_layouts == null) BuildCourse(baseLayout);
 
             AddToGameLists();
             _offered = true;
             _offerNote = "card added as " + DrivingRange.DisplayName + " (CourseID " + DrivingRange.CourseIdValue +
-                         "), borrowing " + (_baseId ?? "?") + "'s scene " + (_baseScene ?? "?") +
-                         " and its hole; its weather is " + DrivingRange.ConditionName + " " +
-                         DrivingRange.ConditionWindSpeed.ToString("0.0") + " m/s";
+                         ") with " + _layouts.Length + " layouts over one field ("
+                         + DrivingRange.LayoutListText() + "), borrowing " + (_baseId ?? "?") + "'s scene " +
+                         (_baseScene ?? "?") + " and its hole; the layout played brings its air with it";
             TechDiscInputPlugin.Log.LogInfo("driving range: " + _offerNote + ". " + DrivingRange.TerrainSentence() +
-                                            ". " + DrivingRange.WindSentence() + ".");
+                                            ". " + DrivingRange.LayoutsSentence(WantedLayout) + ". " +
+                                            DrivingRange.WindSentence(DrivingRange.DefaultLayoutIndex) + ". " +
+                                            DrivingRange.WindSentence(DrivingRange.LayoutOptions.Length - 1) + ".");
         }
 
-        /// The layout the range is, built over the layout it borrows. The borrowed fields are the
+        /// The course's own objects, built once per session: one weather record per layout, then one
+        /// layout per option over the borrowed scene. The conditions come first because a layout
+        /// carries its own weather as its default, and a card played from the menu should bring its
+        /// air into the hole before any patch of this mod runs.
+        private static void BuildCourse(CourseLayout baseLayout)
+        {
+            var options = DrivingRange.LayoutOptions;
+            var conditions = new CourseCondition[options.Length];
+            for (int i = 0; i < options.Length; i++) conditions[i] = BuildCondition(options[i]);
+            var layouts = new CourseLayout[options.Length];
+            for (int i = 0; i < options.Length; i++) layouts[i] = BuildLayout(options[i], baseLayout, conditions);
+            _conditions = conditions;
+            _layouts = layouts;
+        }
+
+        /// The layout one option is, built over the layout it borrows. The borrowed fields are the
         /// ones that make a card playable - the scene, the hole, the country, the art, the modes -
-        /// and the ones the range is about are its own: the calm weather and the flat field.
-        private static CourseLayout BuildLayout(CourseLayout baseLayout)
+        /// and the ones the range is about are its own: the weather, the field's words and the
+        /// difficulty the card's slider shows for the wind. Everything else is the same under every
+        /// option, which is what makes two throws on two of them comparable.
+        private static CourseLayout BuildLayout(DrivingRange.LayoutOption o, CourseLayout baseLayout,
+                                                CourseCondition[] conditions)
         {
             var l = UnityEngine.ScriptableObject.CreateInstance<CourseLayout>();
 
-            l.name = DrivingRange.LayoutDisplayName;
+            l.name = o.DisplayName;
             l.courseID = (CourseLayout.CourseID)DrivingRange.CourseIdValue;
-            l.layoutID = DrivingRange.LayoutId;
-            l.displayName = DrivingRange.LayoutDisplayName;
+            l.layoutID = o.LayoutId;
+            l.displayName = o.DisplayName;
             // The card's own words. `curiosaText` is the one text field a layout carries in this
-            // build, and it is what the card and the teesign read.
-            l.curiosaText = DrivingRange.Description;
+            // build, and it is what the card and the teesign read - so each option says the wind it
+            // flies rather than the course's general line.
+            l.curiosaText = o.Description;
 
             // The scene this build can load, and the hole the field is put onto. `sceneName` is
             // the unified scene name the game loads and reads the hole out of, so it is the
@@ -322,53 +361,61 @@ namespace TechDiscInput
 
             l.coursePar = DrivingRange.CoursePar;
             l.courseLength = DrivingRange.CourseLengthM;
-            l.difficulty = DrivingRange.Difficulty;
+            l.difficulty = o.Difficulty;
             l.scratchScore = DrivingRange.ScratchScore;
             l.pointsPerThrow = DrivingRange.PointsPerThrow;
 
-            // The weather the card brings with it: a range played from the menu is calm before any
-            // patch of this mod runs, because the hole itself says 0 m/s.
-            l.defaultCourseCondition = _calm ?? BuildCalmCondition();
+            // The weather the card brings with it: an option played from the menu is flown in its own
+            // air before any patch of this mod runs, because the hole itself says that wind.
+            int i = o.Index;
+            l.defaultCourseCondition = conditions != null && i >= 0 && i < conditions.Length
+                                       ? conditions[i] ?? BuildCondition(o)
+                                       : BuildCondition(o);
 
             return l;
         }
 
-        /// The calm weather. It is a `CourseCondition` rather than a patch in front of
-        /// `GetWindAtPos` so the hole is the thing that is calm: the HUD's wind label, the round
-        /// setup line and the telemetry row's wind column all read this asset and all say the same
-        /// thing as the flight. `windDescriptor` is the sentence the round-setup panel prints for
-        /// it, so the calm is stated where a person reads the weather, not only in the log.
-        private static CourseCondition BuildCalmCondition()
+        /// One layout's weather. It is a `CourseCondition` rather than a patch in front of
+        /// `GetWindAtPos` so the hole is the thing that blows: the HUD's wind label, the round setup
+        /// line and the telemetry row's wind column all read this asset and all say the same thing as
+        /// the flight. `windDescriptor` is the sentence the round-setup panel prints for it, so the
+        /// wind is stated where a person reads the weather, not only in the log.
+        private static CourseCondition BuildCondition(DrivingRange.LayoutOption o)
         {
             var c = UnityEngine.ScriptableObject.CreateInstance<CourseCondition>();
-            c.id = DrivingRange.ConditionId;
-            c.conditionName = DrivingRange.ConditionName;
-            c.windSpeed = DrivingRange.ConditionWindSpeed;
-            c.windSpeedName = DrivingRange.ConditionWindName;
-            c.windDescriptor = DrivingRange.ConditionDescriptor;
+            c.id = o.ConditionId;
+            c.conditionName = o.ConditionName;
+            c.windSpeed = o.WindSpeed;
+            c.windSpeedName = o.ConditionWindName;
+            c.windDescriptor = o.ConditionDescriptor;
             // The wind arrow the HUD draws for a condition. Calm has nothing to point at, so it
-            // carries no colour rather than the colour of some other condition's wind.
-            c.windIndicatorColor = new UnityEngine.Color(0.55f, 0.75f, 0.85f, 0f);
+            // carries no colour rather than the colour of some other condition's wind; a wind layout
+            // draws its arrow, because there is a direction to point at.
+            c.windIndicatorColor = new UnityEngine.Color(0.55f, 0.75f, 0.85f, o.WindSpeed > 0f ? 1f : 0f);
             return c;
         }
 
-        /// Put the layout and its weather where the game's own look-ups read them:
-        /// `CourseLayout.layout_dict` and `layout_list`, `CourseLayout.LayoutOrder` (the courses
-        /// the lists are built from), `CourseManager.courseLayouts`, `CourseCondition`'s own two
-        /// lists, and `SoloConfiguration.courses` - the solo mode's list, which is how this build's
-        /// offline front end reaches a course card at all.
+        /// Put the layouts and their weather where the game's own look-ups read them:
+        /// `CourseLayout.layout_dict` and `layout_list`, `CourseLayout.LayoutOrder` (the layouts a
+        /// course id is offered as - one entry here, holding all four), `CourseManager.courseLayouts`,
+        /// `CourseCondition`'s own two lists, and `SoloConfiguration.courses` - the solo mode's list,
+        /// which is how this build's offline front end reaches a course card at all and the list that
+        /// offers a course's layouts as the options it is played at.
         private static void AddToGameLists()
         {
             var added = 0;
+            if (_layouts == null || _conditions == null) return;
 
             try
             {
                 var dict = CourseLayout.layout_dict;
-                if (dict != null && !dict.ContainsKey(DrivingRange.LayoutId))
-                {
-                    dict.Add(DrivingRange.LayoutId, _layout);
-                    added++;
-                }
+                if (dict != null)
+                    for (int i = 0; i < _layouts.Length; i++)
+                        if (_layouts[i] != null && !dict.ContainsKey(_layouts[i].layoutID))
+                        {
+                            dict.Add(_layouts[i].layoutID, _layouts[i]);
+                            added++;
+                        }
             }
             catch (Exception e)
             {
@@ -378,11 +425,13 @@ namespace TechDiscInput
             try
             {
                 var list = CourseLayout.layout_list;
-                if (list != null && !list.Contains(_layout))
-                {
-                    list.Add(_layout);
-                    added++;
-                }
+                if (list != null)
+                    for (int i = 0; i < _layouts.Length; i++)
+                        if (_layouts[i] != null && !list.Contains(_layouts[i]))
+                        {
+                            list.Add(_layouts[i]);
+                            added++;
+                        }
             }
             catch (Exception e)
             {
@@ -391,12 +440,15 @@ namespace TechDiscInput
 
             try
             {
+                // One course id, four layouts: this is the entry the game's course list groups a
+                // course's options from, so writing only the calm one would offer a course of one
+                // layout and leave the three winds in no list at all.
                 var cid = (CourseLayout.CourseID)DrivingRange.CourseIdValue;
                 var order = CourseLayout.LayoutOrder;
                 if (order != null && !order.ContainsKey(cid))
                 {
-                    var ids = new Il2CppStringArray(1);
-                    ids[0] = DrivingRange.LayoutId;
+                    var ids = new Il2CppStringArray(_layouts.Length);
+                    for (int i = 0; i < _layouts.Length; i++) ids[i] = _layouts[i].layoutID;
                     order.Add(cid, ids);
                     added++;
                 }
@@ -406,28 +458,33 @@ namespace TechDiscInput
                 TechDiscInputPlugin.Log.LogError("driving range: LayoutOrder could not take the card: " + e.Message);
             }
 
-            // The weather in the condition lists too, so a look-up of `driving_range_calm` finds
-            // it: the round-setup panel reads conditions by id and a condition the round picked has
-            // to be in the list the panel reads.
+            // The weather in the condition lists too, so a look-up of `driving_range_wind_strong`
+            // finds it: the round-setup panel reads conditions by id and a condition the round picked
+            // has to be in the list the panel reads.
             try
             {
                 var conditions = CourseCondition.condition_list;
-                if (conditions != null && !conditions.Contains(_calm))
-                {
-                    conditions.Add(_calm);
-                    added++;
-                }
                 var cdict = CourseCondition.condition_dict;
-                if (cdict != null && !cdict.ContainsKey(DrivingRange.ConditionId))
+                for (int i = 0; i < _conditions.Length; i++)
                 {
-                    cdict.Add(DrivingRange.ConditionId, _calm);
-                    added++;
+                    var c = _conditions[i];
+                    if (c == null) continue;
+                    if (conditions != null && !conditions.Contains(c))
+                    {
+                        conditions.Add(c);
+                        added++;
+                    }
+                    if (cdict != null && !cdict.ContainsKey(c.id))
+                    {
+                        cdict.Add(c.id, c);
+                        added++;
+                    }
                 }
             }
             catch (Exception e)
             {
-                TechDiscInputPlugin.Log.LogError("driving range: the calm condition could not be added to the " +
-                                                 "game's condition lists: " + e.Message);
+                TechDiscInputPlugin.Log.LogError("driving range: the range's conditions could not be added to " +
+                                                 "the game's condition lists: " + e.Message);
             }
 
             var cm = UnityEngine.Object.FindAnyObjectByType<CourseManager>();
@@ -438,16 +495,23 @@ namespace TechDiscInput
                     var arr = cm.courseLayouts;
                     if (arr != null)
                     {
-                        bool has = false;
+                        var kept = new List<CourseLayout>();
                         for (int i = 0; i < arr.Length; i++)
-                            if (arr[i] == _layout) { has = true; break; }
-                        if (!has)
+                            if (arr[i] != null) kept.Add(arr[i]);
+                        int grownBy = 0;
+                        for (int i = 0; i < _layouts.Length; i++)
                         {
-                            var grown = new Il2CppReferenceArray<CourseLayout>(arr.Length + 1);
-                            for (int i = 0; i < arr.Length; i++) grown[i] = arr[i];
-                            grown[arr.Length] = _layout;
+                            bool has = false;
+                            for (int k = 0; k < kept.Count; k++)
+                                if (SameHandle(kept[k], _layouts[i])) { has = true; break; }
+                            if (!has) { kept.Add(_layouts[i]); grownBy++; }
+                        }
+                        if (grownBy > 0)
+                        {
+                            var grown = new Il2CppReferenceArray<CourseLayout>(kept.Count);
+                            for (int i = 0; i < kept.Count; i++) grown[i] = kept[i];
                             cm.courseLayouts = grown;
-                            added++;
+                            added += grownBy;
                         }
                     }
                 }
@@ -475,28 +539,33 @@ namespace TechDiscInput
                     }
                     if (!has)
                     {
-                        var entry = new SoloConfiguration.SoloLayout
-                        {
-                            layout = _layout,
-                            challengeScore = 0,
-                            reward = 0,
-                        };
-                        var layouts = new Il2CppReferenceArray<SoloConfiguration.SoloLayout>(1);
-                        layouts[0] = entry;
+                        // Every layout of the course, in the order the course lists them, and none of
+                        // them behind a score: a range is not unlocked, it is the field you throw on,
+                        // and an option the solo front end hid behind `challengeScore` would be a
+                        // wind nobody can reach from a card.
+                        var layouts = new Il2CppReferenceArray<SoloConfiguration.SoloLayout>(_layouts.Length);
+                        for (int i = 0; i < _layouts.Length; i++)
+                            layouts[i] = new SoloConfiguration.SoloLayout
+                            {
+                                layout = _layouts[i],
+                                challengeScore = 0,
+                                reward = 0,
+                            };
                         var course = new SoloConfiguration.SoloCourse
                         {
                             courseId = DrivingRange.SoloCourseId,
                             name = DrivingRange.SoloCourseName,
-                            description = DrivingRange.Description,
-                            previewImage = _layout != null ? _layout.courseLogo : null,
-                            courseLogoImage = _layout != null ? _layout.courseLogo : null,
+                            description = DrivingRange.CourseDescription,
+                            previewImage = _layouts[0] != null ? _layouts[0].courseLogo : null,
+                            courseLogoImage = _layouts[0] != null ? _layouts[0].courseLogo : null,
                             layouts = layouts,
                         };
                         courses.Add(course);
                         added++;
                         TechDiscInputPlugin.Log.LogInfo("driving range: the solo course list now holds " +
-                                                       DrivingRange.DisplayName + ", which is how the offline " +
-                                                       "game's own front end reaches the card");
+                                                       DrivingRange.DisplayName + " with " + _layouts.Length +
+                                                       " layouts, which is how the offline game's own front " +
+                                                       "end reaches the card and the wind it is played at");
                     }
                 }
             }
@@ -514,14 +583,19 @@ namespace TechDiscInput
                 TechDiscInputPlugin.Log.LogInfo("driving range: the card is already in the game's lists; nothing added");
         }
 
-        /// Whether the card is still where it was put. The game reloads its layout list from
-        /// addressables, and a reload that dropped the card is worth putting it back for.
+        /// Whether the layouts are still where they were put. The game reloads its layout list from
+        /// addressables, and a reload that dropped the card is worth putting it back for. Every
+        /// layout id answers, because a reload that took the three wind layouts and left the calm one
+        /// would leave a course whose card offers one option of four.
         private static bool IsInGameLists()
         {
             try
             {
                 var dict = CourseLayout.layout_dict;
-                return dict != null && dict.ContainsKey(DrivingRange.LayoutId);
+                if (dict == null || _layouts == null) return true;    // a look-up that threw is not evidence the card went away
+                for (int i = 0; i < _layouts.Length; i++)
+                    if (_layouts[i] != null && !dict.ContainsKey(_layouts[i].layoutID)) return false;
+                return true;
             }
             catch (Exception)
             {
@@ -640,7 +714,31 @@ namespace TechDiscInput
             _fieldNextTry = unscaledTime + RetrySec;
             _namedBy = readings.NamedBy();
             _readingsNote = readings.Explain();
+            // The air is settled from the readings before the field is built, so the build line and
+            // the weather it puts on the hole name the same layout: the option this round is played
+            // at, or - with no layout named - the one the config key says, or the calm field.
+            _weatherIndex = DrivingRange.WeatherLayoutIndex(readings.RangeLayoutIndex, WantedLayout);
+            _weatherReason = DrivingRange.WeatherLayoutReason(readings.RangeLayoutIndex, WantedLayout);
+            SayUnknownLayoutKeyOnce();
             Apply(cm, sceneName);
+        }
+
+        /// A `TechDisc.DrivingRangeLayout` that names none of the layouts is a word in a file that no
+        /// field can retry out of, so it is said once and it says what was flown instead.
+        private static void SayUnknownLayoutKeyOnce()
+        {
+            if (_layoutKeyTold || string.IsNullOrWhiteSpace(WantedLayout) ||
+                DrivingRange.LayoutIndexFromKey(WantedLayout) >= 0) return;
+            _layoutKeyTold = true;
+            TechDiscInputPlugin.Log.LogError("driving range: TechDisc.DrivingRangeLayout names " +
+                                             WantedLayout.Trim() + ", which is none of the " +
+                                             DrivingRange.LayoutOptions.Length + " layouts of " +
+                                             DrivingRange.DisplayName + " - they are " +
+                                             DrivingRange.LayoutListText() + ", by id, by card name or by " +
+                                             "the weather each carries. A hole made into a field with no " +
+                                             "layout named is flown in " +
+                                             DrivingRange.WindText(DrivingRange.DefaultLayoutIndex) + "; " +
+                                             "a layout pressed on the card still brings its own air.");
         }
 
         /// Every place the game says what course this round plays. None of them is the whole answer
@@ -659,18 +757,25 @@ namespace TechDiscInput
                 {
                     r.RoundLayout = NameOf(props.layout);
                     r.RoundLayoutIsRange = IsRangeLayout(props.layout);
+                    TakeLayoutIndex(ref r, LayoutIndexFor(props.layout));
                     var cond = props.conditions;
                     if (cond != null)
                         r.Condition = (string.IsNullOrEmpty(cond.id) ? (cond.conditionName ?? "") : cond.id) +
                                       " at " + cond.windSpeed.ToString("0.0") + " m/s";
-                    // Only this course's own calm asset says the range. A shipped course whose wind
-                    // happens to be 0 is calm and is not the range.
-                    r.ConditionIsCalm = cond != null && _calm != null && SameHandle(cond, _calm);
+                    // Only this course's own weather records say the range. A shipped course whose
+                    // wind happens to be 0 is calm and is not the range.
+                    int ci = ConditionIndexFor(cond);
+                    r.ConditionIsCalm = ci == 0;
+                    r.ConditionIsRangeWind = ci > 0;
+                    // A round carrying one of this course's weathers says which layout of the course
+                    // it plays even where no reading carries a layout at all.
+                    if (ci >= 0) TakeLayoutIndex(ref r, ci);
                 }
 
                 var offlineLayout = (round as OfflineRoundManager)?.selectedCourseLayout;
                 r.OfflineLayout = NameOf(offlineLayout);
                 r.OfflineLayoutIsRange = IsRangeLayout(offlineLayout);
+                TakeLayoutIndex(ref r, LayoutIndexFor(offlineLayout));
 
                 var course = (round as SoloRoundManager)?.selectedCourse;
                 if (course != null)
@@ -686,6 +791,18 @@ namespace TechDiscInput
 
                 r.CourseIntro = _introLayout;
                 r.CourseIntroIsRange = _introIsRange;
+                TakeLayoutIndex(ref r, _introLayoutIndex);
+                // `layoutToPlay` is asked last of the layout readings: a running round answers it with
+                // the layout its gameplay scene was authored with, which is the borrowed course, so it
+                // decides the air only where nothing the player picked says anything.
+                TakeLayoutIndex(ref r, LayoutIndexFor(toPlay));
+
+                if (r.RangeLayoutIndex >= 0)
+                {
+                    var o = DrivingRange.LayoutAt(r.RangeLayoutIndex);
+                    r.RangeLayout = o.LayoutId + " (" + o.DisplayName + ")";
+                    r.RangeLayoutWind = DrivingRange.WindText(r.RangeLayoutIndex);
+                }
             }
             catch (Exception e)
             {
@@ -718,6 +835,7 @@ namespace TechDiscInput
                     if (l == null) continue;
                     _introLayout = NameOf(l);
                     _introIsRange = IsRangeLayout(l);
+                    _introLayoutIndex = LayoutIndexFor(l);
                 }
             }
             catch (Exception e)
@@ -810,15 +928,48 @@ namespace TechDiscInput
             return string.IsNullOrEmpty(name) ? id : id + " (" + name + ")";
         }
 
-        /// Whether a layout is this course: its own id or name, or the object this session built.
-        /// The object counts because a hand-written layout could carry the range's name and not
-        /// this session's id, and this session's layout is the one whose calm weather and borrowed
-        /// scene the field is made of.
+        /// Whether a layout is this course: one of the layouts this session built, or a name that
+        /// says the range. The built objects count because a hand-written layout could carry the
+        /// range's name and not this session's ids, and the layouts this session built are the ones
+        /// whose weather and borrowed scene the field is made of.
         private static bool IsRangeLayout(CourseLayout l)
         {
             if (l == null) return false;
-            return (_layout != null && SameHandle(l, _layout)) ||
-                   DrivingRange.IsRangeLayout(l.layoutID, l.displayName);
+            return LayoutIndexFor(l) >= 0 || DrivingRange.IsRangeLayoutName(l.displayName);
+        }
+
+        /// Which of this course's layouts a layout record is: the object this session built answers
+        /// by its native pointer, and after that its id or the name its card shows. -1 when it is
+        /// some other course's layout, which is the answer that keeps a borrowed hole's own layout
+        /// from deciding what air the field flies in.
+        private static int LayoutIndexFor(CourseLayout l)
+        {
+            if (l == null) return -1;
+            if (_layouts != null)
+                for (int i = 0; i < _layouts.Length; i++)
+                    if (_layouts[i] != null && SameHandle(l, _layouts[i])) return i;
+            return DrivingRange.LayoutIndexOf(l.layoutID, l.displayName);
+        }
+
+        /// Which of this course's weather records a condition is, by pointer first and by id after;
+        /// -1 when it is another course's breeze. The pointer answers first because a condition read
+        /// back from a round is the same asset under a different wrapper each time it is read.
+        private static int ConditionIndexFor(CourseCondition c)
+        {
+            if (c == null) return -1;
+            if (_conditions != null)
+                for (int i = 0; i < _conditions.Length; i++)
+                    if (_conditions[i] != null && SameHandle(c, _conditions[i])) return i;
+            return DrivingRange.ConditionIndexOf(c.id);
+        }
+
+        /// The first reading that names a layout of this course decides the air, so the readings are
+        /// asked in the order a person's pick outranks the scene's default: the round's own layout,
+        /// the offline round's layout, the condition the round carries, the course screen, and
+        /// `layoutToPlay` last of all.
+        private static void TakeLayoutIndex(ref DrivingRange.CourseReadings r, int index)
+        {
+            if (index >= 0 && r.RangeLayoutIndex < 0) r.RangeLayoutIndex = index;
         }
 
         /// Whether a solo course holds this course's layout. The solo list's entry is what a card
@@ -899,19 +1050,21 @@ namespace TechDiscInput
             SetObjectsToField(tee, teeY);
             _targetMoved = MoveTargetFar(basket, teePos, basketPos, basketY, teeY);
             ClearPlayArea();
-            // Said before the calm is put on, so the line that reports the calm also says whether
+            // Said before the weather is put on, so the line that reports the air also says whether
             // something in front of `GetWindAtPos` is answering the samples instead of it. A run
             // that names a headwind at the range is a run that wants air moving over a flat field,
-            // and the calm of the course is not meant to silence it.
+            // and the wind a layout carries is not meant to silence it.
             _airNote = WindHarness.Calm
                        ? "Debug.NoWind or TechDisc.ForceDisableWind is on, so the wind samples are answered " +
                          "calm by the harness rather than by this hole's weather"
                        : WindHarness.OverrideParsed
                          ? "Debug.WindOverride = " + WindHarness.OverrideSpec.Trim() + " is the air a disc flies " +
-                           "here, in place of the course's calm - a headwind at a flat field is a test the range " +
+                           "here, in place of the " + DrivingRange.WindText(_weatherIndex) + " this layout " +
+                           "carries - a headwind at a flat field is a test the range " +
                            "is for"
-                         : "nothing else is in front of GetWindAtPos, so the calm is the hole's own";
-            SetCalmWeather(cm);
+                         : "nothing else is in front of GetWindAtPos, so the air is the hole's own " +
+                           DrivingRange.WindText(_weatherIndex);
+            SetWeather(cm);
 
             _applied = true;
             _appliedScene = sceneName;
@@ -931,7 +1084,10 @@ namespace TechDiscInput
                                             (_targetMoved > 0 ? "" : " - it did not move, so the hole still ends " +
                                              "after a short throw") +
                                             "; ground texture index " + _groundTexIndex + ", field material " +
-                                            _fieldMaterialNote + "; " + DrivingRange.ClearedSentence() + ". " +
+                                            _fieldMaterialNote + "; the air over the field is " +
+                                            DrivingRange.WindText(_weatherIndex) + " of layout " +
+                                            DrivingRange.LayoutAt(_weatherIndex).DisplayName + ", from " +
+                                            _weatherReason + "; " + DrivingRange.ClearedSentence() + ". " +
                                             (_forced ? "This hole is the field because Debug.DrivingRangeOnHole " +
                                                        "is on, and the hole's round says it is playing " +
                                                        _readingsNote + "."
@@ -954,12 +1110,15 @@ namespace TechDiscInput
             _forced = false;
             _namedBy = "";
             _readingsNote = "";
+            _weatherIndex = DrivingRange.DefaultLayoutIndex;
+            _weatherReason = "";
             _notRangeToldFor = "";
             _notBuiltToldFor = "";
             // The pick of a course belongs to the round it was made for: a course screen showing
             // this course was the way into this field, and it says nothing about the next round.
             _introLayout = "";
             _introIsRange = false;
+            _introLayoutIndex = -1;
             var plane = _field;
             _field = null;
             var terrain = _terrain;
@@ -1727,10 +1886,11 @@ namespace TechDiscInput
 
         
 
-        /// The round's weather, replaced with the range's calm, in the three places the game keeps
-        /// a condition. The card brings the calm with it when the range is the course played; this is
-        /// the same asset put onto a hole that came in with a wind of its own, which is what
-        /// `Debug.DrivingRangeOnHole` asks for.
+        /// The round's weather, replaced with the weather of the layout the field is flown at, in the
+        /// three places the game keeps a condition. The layout's card brings its own weather with it
+        /// when the range is the course played; this is the same asset put onto a hole that came in
+        /// with a wind of its own, which is what `Debug.DrivingRangeOnHole` asks for, and onto a hole
+        /// whose round named the range without naming a layout of it.
         ///
         /// `CourseManager.courseConditionToPlay` is what the HUD's wind label and the mod's own
         /// `WindHarness.ReadCourseWind` read, and `RoundProperties.conditions` is what
@@ -1739,48 +1899,71 @@ namespace TechDiscInput
         /// calls `WeatherManager.SetCourseConditions(round.GetCourseConditions(), round.GetRoundSeed())`,
         /// and `WeatherManager` keeps the condition it was handed there in a private field that
         /// `GetWindAtPos` samples every physics step. A hole loaded with a breeze therefore flies on
-        /// that breeze until the calm is pushed into the weather manager itself, which is the one
-        /// write that makes the air still - and it is done with the round's own seed so nothing else
-        /// about the round's randomisation moves.
-        private static void SetCalmWeather(CourseManager cm)
+        /// that breeze until the layout's condition is pushed into the weather manager itself, which
+        /// is the one write that moves the air - and it is done with the round's own seed so nothing
+        /// else about the round's randomisation moves.
+        private static void SetWeather(CourseManager cm)
         {
-            if (_calm == null) _calm = BuildCalmCondition();
+            var cond = WeatherForField();
+            if (cond == null) return;
 
             try
             {
                 var was = cm.courseConditionToPlay;
-                // A field rebuilt after a hole load finds its own calm already loaded on the hole.
+                // A field rebuilt after a hole load finds its own weather already loaded on the hole.
                 // Recording that as what to hand back would leave the hole's real weather gone, so
-                // only a condition that is not this course's own is kept as the hole's own.
-                if (was != null && !SameHandle(was, _calm)) _conditionWas = was;
+                // only a condition that is not one of this course's own is kept as the hole's own.
+                if (was != null && ConditionIndexFor(was) < 0) _conditionWas = was;
                 var round = RoundManager.currentRound;
                 if (round != null)
                 {
                     _conditionSeed = round.GetRoundSeed();
-                    if (round.roundProperties != null) round.roundProperties.conditions = _calm;
+                    if (round.roundProperties != null) round.roundProperties.conditions = cond;
                 }
-                cm.courseConditionToPlay = _calm;
+                cm.courseConditionToPlay = cond;
 
                 var wm = WeatherManager.Instance;
                 int seed = round != null ? round.GetRoundSeed() : 0;
-                if (wm != null) wm.SetCourseConditions(_calm, seed);
+                if (wm != null) wm.SetCourseConditions(cond, seed);
 
-                TechDiscInputPlugin.Log.LogInfo("driving range: this hole's weather is " + DrivingRange.ConditionName +
-                                                " " + DrivingRange.ConditionWindSpeed.ToString("0.0") + " m/s" +
+                var o = DrivingRange.LayoutAt(_weatherIndex);
+                TechDiscInputPlugin.Log.LogInfo("driving range: this hole's weather is " +
+                                                DrivingRange.WindText(_weatherIndex) +
+                                                ", the weather layout " + o.DisplayName + " carries" +
                                                 (was != null ? " (it came in as " + (was.conditionName ?? was.name) +
                                                  " at " + was.windSpeed.ToString("0.0") + " m/s)" : " (nothing was loaded on it)") +
                                                 (wm != null ? "; WeatherManager now reports " + wm.windSpeed.ToString("0.0") +
-                                                 " m/s, which is what GetWindAtPos is multiplied by - the shipped " +
-                                                 "step's own 0.001 m/s floor is the most any sample answers" +
-                                                 " (" + _airNote + ")"
+                                                 " m/s, which is what GetWindAtPos is multiplied by" +
+                                                 (o.WindSpeed <= 0f
+                                                      ? " - the shipped step's own 0.001 m/s floor is the most " +
+                                                        "any sample answers" + " (" + _airNote + ")"
+                                                      : " - the shipped step gusts and swings that wind from its " +
+                                                        "average, so two throws here are not one flight" +
+                                                        " (" + _airNote + ")")
                                                : "; no WeatherManager in this scene, so the wind the aerodynamics " +
                                                  "read is whatever the hole's own step asks for"));
             }
             catch (Exception e)
             {
-                TechDiscInputPlugin.Log.LogError("driving range: the calm condition could not be put on this " +
-                                                 "hole: " + e.Message);
+                TechDiscInputPlugin.Log.LogError("driving range: " + DrivingRange.WindText(_weatherIndex) +
+                                                 " could not be put on this hole: " + e.Message);
             }
+        }
+
+        /// The weather record the field flies in: the one this session built for `_weatherIndex`,
+        /// built here if the offer has not run - a `Debug.DrivingRangeOnHole` session with
+        /// `TechDisc.DrivingRangeCourse` off reaches a field without ever building a card, and its
+        /// hole still has to be told what air it has.
+        private static CourseCondition WeatherForField()
+        {
+            if (_conditions == null || _weatherIndex < 0 || _weatherIndex >= _conditions.Length)
+            {
+                var built = new CourseCondition[DrivingRange.LayoutOptions.Length];
+                for (int i = 0; i < built.Length; i++)
+                    built[i] = BuildCondition(DrivingRange.LayoutAt(i));
+                _conditions = built;
+            }
+            return _conditions[_weatherIndex];
         }
 
         // ---- the reads the field answers ----

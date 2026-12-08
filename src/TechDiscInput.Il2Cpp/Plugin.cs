@@ -255,17 +255,19 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> _puttingUsesSelected;
         internal static ConfigEntry<bool> _testEngine;
 
-        // The driving range: a course that is one huge flat field, with no wind, to test the
-        // flight engines on. DrivingRange.cs is the course as numbers and words;
-        // DrivingRangeWorld.cs is the half that puts it in a scene. DrivingRangeCourse adds the
-        // card to the game's own course lists and off leaves the menus as the game ships them;
-        // DrivingRangeOnHole is the harness's version of the same field, put onto whatever hole is
-        // loaded, for a run that cannot reach the card; DrivingRangeBaseLayout is which layout
-        // lends the range its scene and its hole - this build ships three course scenes and no new
-        // scene can be added to a shipped IL2CPP build, so a field is always put over a hole the
-        // game can load.
+        // The driving range: a course that is one huge flat field, offered in layouts that differ
+        // only in the air over it, to test the flight engines on. DrivingRange.cs is the course as
+        // numbers and words; DrivingRangeWorld.cs is the half that puts it in a scene.
+        // DrivingRangeCourse adds the card to the game's own course lists and off leaves the menus as
+        // the game ships them; DrivingRangeLayout is which of the course's layouts the air over a
+        // field comes from when the round names none; DrivingRangeOnHole is the harness's version of
+        // the same field, put onto whatever hole is loaded, for a run that cannot reach the card;
+        // DrivingRangeBaseLayout is which layout lends the range its scene and its hole - this build
+        // ships three course scenes and no new scene can be added to a shipped IL2CPP build, so a
+        // field is always put over a hole the game can load.
         internal static ConfigEntry<bool> _drivingRangeCourse;
         internal static ConfigEntry<string> _drivingRangeBaseLayout;
+        internal static ConfigEntry<string> _drivingRangeLayout;
         internal static ConfigEntry<bool> _drivingRangeOnHole;
         internal static ConfigEntry<bool> _rangeWorldProbe;
 
@@ -626,7 +628,24 @@ namespace TechDiscInput
                 "are what this mod's flights are measured against; off puts the course lists back to " +
                 "exactly what the game ships. " +
                 "The field is the course's own ground and the course's own weather, not Debug.NoWind: " +
-                "a run that wants a headwind at the range still names one.");
+                "a run that wants a headwind at the range still names one. It is offered in " +
+                DrivingRange.LayoutOptions.Length + " layouts over the one field, differing only in the " +
+                "air over it - " + DrivingRange.LayoutListText() + " - because a layout of a course in " +
+                "this game carries a scene, a hole, a par, a length, a difficulty and one weather " +
+                "record, and of those only the weather moves a disc. Play a layout and its wind comes " +
+                "with it into the hole, so the HUD's wind label, the round's weather line and the wind " +
+                "column of a flight all say the same air.");
+            _drivingRangeLayout = Config.Bind("TechDisc", "DrivingRangeLayout", "",
+                "Which of the Driving Range's layouts the air over the field comes from, matched loosely " +
+                "(light, moderate, strong, strong breeze, driving_range_strong and calm each name one): " +
+                DrivingRange.LayoutListText() + ". It answers only where the round names no layout - a " +
+                "Debug.DrivingRangeOnHole run flattening somebody else's hole, or a round that says it " +
+                "is the range without saying which layout of it - because the layout pressed on the " +
+                "card is the wind the person playing it asked for and a file must not overwrite a pick. " +
+                "Empty, the default, is " + DrivingRange.WindText(DrivingRange.DefaultLayoutIndex) + ": " +
+                "the calm field every flight comparison of this repo was thrown on, so a measurement " +
+                "run written before these layouts existed flies the same air as it did. A name that " +
+                "matches nothing is said in the log and the calm field is flown.");
             _drivingRangeBaseLayout = Config.Bind("TechDisc", "DrivingRangeBaseLayout", "",
                 "Which layout the Driving Range borrows its scene and its hole from, matched loosely " +
                 "(Canon, canon_bronze and Canon_Bronze_CourseLayout.asset name the same layout). Empty, " +
@@ -640,10 +659,11 @@ namespace TechDiscInput
                 "whatever course it belongs to - the course's terrain off as ground and as paint, a flat " +
                 "plane in its place, its trees and ground detail cleared, the props on the vegetation, " +
                 "obstacle and water layers switched out, nothing out of bounds, and the hole's weather " +
-                "replaced with the range's calm. This is how a measurement run reaches the field when the " +
-                "course card is not the way to a tee: the offline solo front end is the game's own, and a " +
-                "mod can ask it for a card but not insist. It changes the ground under a hole of another " +
-                "course, so it is a harness switch and tools\\mod.cmd play-normal writes it off.");
+                "replaced with the weather TechDisc.DrivingRangeLayout names - the calm field with that " +
+                "key empty. This is how a measurement run reaches the field when the course card is not " +
+                "the way to a tee: the offline solo front end is the game's own, and a mod can ask it " +
+                "for a card but not insist. It changes the ground under a hole of another course, so it " +
+                "is a harness switch and tools\\mod.cmd play-normal writes it off.");
             _rangeWorldProbe = Config.Bind("Debug", "RangeWorldProbe", false,
                 "Harness only, and off by default: log what the loaded scene holds, one line per root " +
                 "object - its name, its layer, whether it is on, how many renderers and colliders stand " +
@@ -708,6 +728,8 @@ namespace TechDiscInput
             DrivingRangeWorld.ForceOnHole = _drivingRangeOnHole != null && _drivingRangeOnHole.Value;
             DrivingRangeWorld.WantedBase = _drivingRangeBaseLayout == null ? ""
                                                                             : (_drivingRangeBaseLayout.Value ?? "");
+            DrivingRangeWorld.WantedLayout = _drivingRangeLayout == null ? ""
+                                                                          : (_drivingRangeLayout.Value ?? "");
             DrivingRangeWorld.Probe = _rangeWorldProbe != null && _rangeWorldProbe.Value;
 
             // Make the config say one thing. A file that names an engine through one of the three
@@ -961,7 +983,8 @@ namespace TechDiscInput
             // belong to, is the difference between two runs of the same engine.
             Log.LogInfo("COURSE: " + DrivingRange.StartupText(DrivingRangeWorld.OfferCourse,
                                                             DrivingRangeWorld.ForceOnHole,
-                                                            DrivingRangeWorld.WantedBase));
+                                                            DrivingRangeWorld.WantedBase,
+                                                            DrivingRangeWorld.WantedLayout));
             Log.LogInfo("TELEMETRY: " + (FlightRecorder.RecordOn != null && FlightRecorder.RecordOn.Value
                 ? $"recording each throw to {FlightRecorder.Path_()}" +
                   $" (tag '{(FlightRecorder.SessionTag == null ? "" : FlightRecorder.SessionTag.Value)}')"
