@@ -931,6 +931,21 @@ namespace TechDiscInput
             return true;
         }
 
+        /// <summary>
+        /// Whether a release is being held for a flight path right now. A run that throws the next
+        /// row while one is held starts a swing the held release then refuses to run inside - the
+        /// log says "a swing is already running, so nothing was released" and that row's disc never
+        /// leaves - so a run that throws one row after another waits on this instead.
+        /// </summary>
+        internal static bool ReleaseHeld
+        {
+            get
+            {
+                var c = _current;
+                return c != null && c._waitThrowId != null;
+            }
+        }
+
         /// <summary>Let go a held release, for one of the three reasons it can end.</summary>
         private void PollWait()
         {

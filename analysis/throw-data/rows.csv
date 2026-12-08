@@ -1,0 +1,51 @@
+# Throw data sweep: one release, three winds, three discs, three flight engines.
+#
+# The throw every row flies: 55 mph, 0 degrees hyzer, 5 degrees of launch, nose up 3 degrees.
+# `noseDeg` is written in the game's sign - the sign the `launch:` line prints - so nose UP 3 is
+# -3 here. `Launch.LaunchAngleMode = Replace` in the run's config means the launch angle is the
+# row's 5 degrees alone, with the course's own tilt dropped, so every row leaves at 5 degrees above
+# level. Spin is not asked for by the task and is the value the game welds to the speed: 20.32 rpm
+# per mph measured on this build, so 1117.6 rpm at 55 mph.
+#
+# The wind column is "along/across/up" metres per second against the throw's own aim, and a row's
+# own column outranks Debug.WindOverride. 7 mph is 3.1296 m/s. A wind blowing from the thrower's
+# left to their right is a POSITIVE across number; right to left is negative. `0/0/0` is a named
+# still air, which is not the same as an empty column - an empty column flies the hole's weather.
+#
+# The engine column moves TechDisc.FlightEngine before the disc leaves: `sim` rows ask the Tech
+# Disc servers for a path for that release and fly it with the wind term on (TechDiscWithWind);
+# `game` rows write the release onto the disc and leave the flight to the game's own aerodynamics,
+# either unmodified (BaseGameEngine) or with the fitted tuning on it (TunedBaseGameEngine).
+#
+# The flight numbers column is the fallback a flight request uses when the disc in hand cannot be
+# read; it is the game's own mold numbers for each disc (Captain 13/5/-2, Explorer 7/5/0, Pure
+# 3/3/-1, all 175 g), so the fallback and the disc agree.
+#
+# seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind,mold,engine
+1,W0-CAP-TECH,sim,55,1117.6,0,-3,5,0,13/5/-2/175,0/0/0,Captain,TechDiscWithWind
+2,W0-CAP-BASE,game,55,1117.6,0,-3,5,0,13/5/-2/175,0/0/0,Captain,BaseGameEngine
+3,W0-CAP-TUNE,game,55,1117.6,0,-3,5,0,13/5/-2/175,0/0/0,Captain,TunedBaseGameEngine
+4,W0-EXP-TECH,sim,55,1117.6,0,-3,5,0,7/5/0/175,0/0/0,Explorer,TechDiscWithWind
+5,W0-EXP-BASE,game,55,1117.6,0,-3,5,0,7/5/0/175,0/0/0,Explorer,BaseGameEngine
+6,W0-EXP-TUNE,game,55,1117.6,0,-3,5,0,7/5/0/175,0/0/0,Explorer,TunedBaseGameEngine
+7,W0-PUR-TECH,sim,55,1117.6,0,-3,5,0,3/3/-1/175,0/0/0,Pure,TechDiscWithWind
+8,W0-PUR-BASE,game,55,1117.6,0,-3,5,0,3/3/-1/175,0/0/0,Pure,BaseGameEngine
+9,W0-PUR-TUNE,game,55,1117.6,0,-3,5,0,3/3/-1/175,0/0/0,Pure,TunedBaseGameEngine
+10,W1-CAP-TECH,sim,55,1117.6,0,-3,5,0,13/5/-2/175,0/3.1296/0,Captain,TechDiscWithWind
+11,W1-CAP-BASE,game,55,1117.6,0,-3,5,0,13/5/-2/175,0/3.1296/0,Captain,BaseGameEngine
+12,W1-CAP-TUNE,game,55,1117.6,0,-3,5,0,13/5/-2/175,0/3.1296/0,Captain,TunedBaseGameEngine
+13,W1-EXP-TECH,sim,55,1117.6,0,-3,5,0,7/5/0/175,0/3.1296/0,Explorer,TechDiscWithWind
+14,W1-EXP-BASE,game,55,1117.6,0,-3,5,0,7/5/0/175,0/3.1296/0,Explorer,BaseGameEngine
+15,W1-EXP-TUNE,game,55,1117.6,0,-3,5,0,7/5/0/175,0/3.1296/0,Explorer,TunedBaseGameEngine
+16,W1-PUR-TECH,sim,55,1117.6,0,-3,5,0,3/3/-1/175,0/3.1296/0,Pure,TechDiscWithWind
+17,W1-PUR-BASE,game,55,1117.6,0,-3,5,0,3/3/-1/175,0/3.1296/0,Pure,BaseGameEngine
+18,W1-PUR-TUNE,game,55,1117.6,0,-3,5,0,3/3/-1/175,0/3.1296/0,Pure,TunedBaseGameEngine
+19,W2-CAP-TECH,sim,55,1117.6,0,-3,5,0,13/5/-2/175,0/-3.1296/0,Captain,TechDiscWithWind
+20,W2-CAP-BASE,game,55,1117.6,0,-3,5,0,13/5/-2/175,0/-3.1296/0,Captain,BaseGameEngine
+21,W2-CAP-TUNE,game,55,1117.6,0,-3,5,0,13/5/-2/175,0/-3.1296/0,Captain,TunedBaseGameEngine
+22,W2-EXP-TECH,sim,55,1117.6,0,-3,5,0,7/5/0/175,0/-3.1296/0,Explorer,TechDiscWithWind
+23,W2-EXP-BASE,game,55,1117.6,0,-3,5,0,7/5/0/175,0/-3.1296/0,Explorer,BaseGameEngine
+24,W2-EXP-TUNE,game,55,1117.6,0,-3,5,0,7/5/0/175,0/-3.1296/0,Explorer,TunedBaseGameEngine
+25,W2-PUR-TECH,sim,55,1117.6,0,-3,5,0,3/3/-1/175,0/-3.1296/0,Pure,TechDiscWithWind
+26,W2-PUR-BASE,game,55,1117.6,0,-3,5,0,3/3/-1/175,0/-3.1296/0,Pure,BaseGameEngine
+27,W2-PUR-TUNE,game,55,1117.6,0,-3,5,0,3/3/-1/175,0/-3.1296/0,Pure,TunedBaseGameEngine

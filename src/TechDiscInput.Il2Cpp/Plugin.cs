@@ -672,6 +672,50 @@ namespace TechDiscInput
                 "against what a course actually contains rather than against a guess about its layers. It " +
                 "changes nothing in the scene; it only says what is there.");
 
+            // A measurement run that drives the game itself. Reaching a tee used to need injected
+            // keys and the F12/F9/F10 UI driver, which reach Unity only while a desktop owns the
+            // foreground; MeasurementRun.cs presses the game's own buttons from inside the process
+            // instead, which needs no foreground and nobody at the machine. These are read once, at
+            // Awake, because they describe a run rather than a thing to change between throws.
+            MeasurementRun.Enabled = Config.Bind("Debug", "MeasurementAutoRun", false,
+                "Harness only, and off by default: this run drives the game to a tee by itself and then throws " +
+                "one row of Debug.ThrowScriptFile per throw. The game's own menu buttons are pressed from inside " +
+                "the process (Button.onClick.Invoke), so no key and no pointer is sent and the run works with the " +
+                "workstation locked or with nobody at the machine - injected keys reach Unity only while a desktop " +
+                "owns the foreground. The route is the game's own solo front end: the build's dialog is dismissed, " +
+                "SOLO is pressed, the card Debug.AutoRunCourseCard names is played, a layout is picked and PLAY " +
+                "loads the round; from then on the run throws one row and waits for the hole " +
+                "Debug.RestartHoleAfterThrowSec restarts puts back on the tee. It presses at most 20 buttons, never " +
+                "presses anything once a hole is loaded, and says in the log every button it found and every press " +
+                "it made. tools\\mod.cmd play-normal writes false.").Value;
+            MeasurementRun.CourseNeedle = Config.Bind("Debug", "AutoRunCourseCard", "Driving Range",
+                "Which course card the auto-run plays, matched case-insensitively against the text the card's own " +
+                "label components hold. 'Driving Range', the default, is the card TechDisc.DrivingRangeCourse " +
+                "offers; the daily challenge is a card of the same shape, which is why the text rather than the " +
+                "position picks between them. When no card's text matches, the run plays Debug.AutoRunCardIndex and " +
+                "says so in the log.").Value;
+            MeasurementRun.CardIndex = Config.Bind("Debug", "AutoRunCardIndex", -1,
+                "Press this card of the course list instead of matching its text: 0 is the first card the list " +
+                "prints. -1, the default, means match Debug.AutoRunCourseCard. The order of the list is the game's, " +
+                "so this is the fallback for a build whose card text cannot be read.").Value;
+            MeasurementRun.LayoutNeedle = Config.Bind("Debug", "AutoRunLayoutCard", "",
+                "Which layout entry the auto-run picks on the course page, matched the same way a card is matched. " +
+                "Empty, the default, takes the first entry the page offers. On the driving range the entries are " +
+                "the course's layouts and each one's text names the wind it flies, so a run that names its wind per " +
+                "row wants 'Calm' here: the field calm under it, and the row the only wind in the throw.").Value;
+            MeasurementRun.StepSec = Config.Bind("Debug", "AutoRunStepSec", 1.2f,
+                "How long the auto-run waits between looks at the screen. A screen the game changes on its own - the " +
+                "course list arriving after SOLO - is read on the next look, so this is the run's patience.").Value;
+            MeasurementRun.ThrowAfterSec = Config.Bind("Debug", "AutoRunThrowAfterSec", 3f,
+                "How long after the tee reads ready the auto-run asks for its first throw. The player state says " +
+                "ReadyToThrow before the game has finished putting the player on the pad, and a swing asked for in " +
+                "that moment is a swing the game refuses.").Value;
+            MeasurementRun.LogButtons = Config.Bind("Debug", "AutoRunLogButtons", true,
+                "Say the buttons the auto-run found, with their hierarchy paths and their text, whenever that list " +
+                "changes. The list is how the route of a later build is written again from the log rather than from " +
+                "a screenshot, and it is what shows a dialog the run has to dismiss. On, because a run is watched " +
+                "through the log.").Value;
+
             TechDiscLink.BaseUrl = _techBaseUrl;
             TechDiscLink.TokenFile = _techTokenFile;
             TechDiscLink.ApplyThrowToLaunch = _techApplyToLaunch;
@@ -978,6 +1022,7 @@ namespace TechDiscInput
             Log.LogInfo("MEASUREMENT: " + ThrowScript.StartupText());
             Log.LogInfo("TEE: " + HoleHarness.StartupText());
             Log.LogInfo("DISC: " + DiscHarness.StartupText());
+            Log.LogInfo("AUTO-RUN: " + MeasurementRun.StartupText());
             // The course of one flat field, said at startup: whether a card was added to the game's
             // menus, and whether the holes of this session are fields rather than the courses they
             // belong to, is the difference between two runs of the same engine.
@@ -2062,6 +2107,9 @@ namespace TechDiscInput
                 // throwing hand if Debug.LeftyMode names one. Both are test features; with the
                 // keys off this does nothing at all.
                 LeftyHarness.Tick(player);
+                // A run that drives the game itself: walking the front end until a hole is loaded,
+                // then throwing the script file's rows. Off, this looks at nothing.
+                MeasurementRun.Tick(player);
                 // The switch on the keys that measure or drive the game rather than play it. Off, F9,
                 // F10, F12 and the repeat key are not read at all; the side step, the arrow keys and
                 // the flight cycle key are play controls and are read whatever this says.
@@ -2378,6 +2426,40 @@ namespace TechDiscInput
             {
                 if (ThrowScript.TryPrepareAndRelease()) return;
                 Fire();
+            }
+
+            /// <summary>
+            /// Throw with the numbers the harness has already armed - the measurement script's next
+            /// row, or whatever else registered a record - through the game's own swing, asked for by
+            /// something other than a key. `who` says what asked, in the log line, because a swing
+            /// nobody held has to be told from one somebody did, and a run that throws 27 discs with
+            /// nobody at the machine is exactly the thing a log has to be able to say.
+            ///
+            /// The same refusals a Tech Disc throw meets are refused here: not on a hole, not while a
+            /// disc is in the air, not while a swing is running. Nothing is armed until the throw is
+            /// asked for, so a refusal costs no row - ThrowScript arms its row inside
+            /// TryPrepareAndRelease, which is only reached when the disc can actually leave.
+            /// </summary>
+            /// <returns>whether a swing was started or a release was held for a path.</returns>
+            internal static bool AskForArmedThrow(string who)
+            {
+                var s = Current;
+                if (s == null) { Log.LogWarning($"{who}: no frame loop component, so nothing was thrown"); return false; }
+                var why = WhyNotReleasable();
+                if (why != null) { Log.LogInfo($"{who}: {why}, so nothing was thrown"); return false; }
+                // The game refuses a power change for a moment after its own style switch. A run does
+                // not switch stances, but a row can arrive while a switch the person made is still
+                // settling, and waiting a moment is better than a disc thrown with no power behind it.
+                if (ThrowStyle.Settling())
+                {
+                    Log.LogInfo($"{who}: the game's throwing style is still settling after its switch, so this " +
+                                "throw waits for the next look rather than losing its power");
+                    return false;
+                }
+                Log.LogInfo($"{who}: asked for a throw with the numbers the harness holds");
+                if (ThrowScript.TryPrepareAndRelease()) return true;
+                s.Fire();
+                return true;
             }
 
             /// <summary>

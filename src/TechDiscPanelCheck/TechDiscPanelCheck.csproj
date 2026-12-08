@@ -104,6 +104,12 @@
          here rather than by loading a scene; DrivingRangeWorld.cs, which touches a scene, is not
          compiled here for the same reason ThrowStyle.cs is not. -->
     <Compile Include="..\TechDiscInput.Il2Cpp\DrivingRange.cs" />
+    <!-- MeasurementRow.cs is one row of Debug.ThrowScriptFile, read from text: the release numbers,
+         the wind that row flies, the disc it is thrown with and the engine that flies it. The file
+         reading is in ThrowScript.cs, which touches the game, but the line is parsed here and its
+         format is checked here - a row that would be read wrong fails a check instead of quietly
+         flying another disc on another engine. -->
+    <Compile Include="..\TechDiscInput.Il2Cpp\MeasurementRow.cs" />
   </ItemGroup>
 
 </Project>

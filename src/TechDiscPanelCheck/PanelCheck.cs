@@ -141,6 +141,7 @@ namespace TechDiscPanelCheck
             TheDrivingRangeCourse();
             TheDrivingRangeLayoutsAndTheirWind();
             WhatTheRoundSaysItIsPlaying();
+            TheMeasurementScriptRows();
 
             // --print: what the pane's body holds, for reading against a screenshot of the panel
             // without running the game - the engine line the app is loaded with, the block a
@@ -4151,6 +4152,134 @@ namespace TechDiscPanelCheck
         private static bool Keeps(DrivingRange.WorldNode n, DrivingRange.Clearance want)
         {
             return DrivingRange.Decide(in n) == want;
+        }
+
+        // ---- the measurement script's rows ----------------------------------------------
+        //
+        // One row is one throw of a sweep: the release numbers, the wind over it, the disc it is
+        // thrown with and the engine that flies it. A sweep of discs, winds and engines is written as
+        // rows in one file and flown in one session, so the row's format is the whole of the run's
+        // setup and every mistake in it is a measurement that says something else. That is why it is
+        // checked here rather than flown.
+
+        private static void TheMeasurementScriptRows()
+        {
+            Check("a row carries thirteen named columns and needs nine of them",
+                  MeasurementRow.Columns.Length == 13 &&
+                  MeasurementRow.MinColumns == 9 && MeasurementRow.MaxColumns == 13 &&
+                  MeasurementRow.Columns[0] == "seq" && MeasurementRow.Columns[2] == "mode" &&
+                  MeasurementRow.Columns[6] == "noseDeg" && MeasurementRow.Columns[7] == "launchDeg" &&
+                  MeasurementRow.Columns[8] == "aimOffsetDeg" &&
+                  MeasurementRow.Columns[9] == "flightNumbers" && MeasurementRow.Columns[10] == "wind" &&
+                  MeasurementRow.Columns[11] == "mold" && MeasurementRow.Columns[12] == "engine");
+
+            Check("the header line of a file is not a row, nor is a comment or a blank line",
+                  !MeasurementRow.IsRowLine("seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg") &&
+                  !MeasurementRow.IsRowLine("# a row of the sweep") && !MeasurementRow.IsRowLine("   ") &&
+                  !MeasurementRow.IsRowLine(null));
+            Check("a row is a row because its first column is a sequence number",
+                  MeasurementRow.IsRowLine("1,W-C-B,game,55,1117.6,0,-3,5,0"));
+
+            MeasurementRow r;
+            string why;
+
+            // The throw this repo's sweep is thrown with: 55 mph, 0 hyzer, 5 degrees of launch, and
+            // nose up 3 - which in the game's own sign, the sign of the `launch:` line, is -3.
+            Check("a nine-column row parses, with the release the sweep throws",
+                  MeasurementRow.TryParse("1,W-C-B,game,55,1117.6,0,-3,5,0", 1, out r, out why) && why == null &&
+                  r.Seq == 1 && r.Id == "W-C-B" && r.Mode == "game" &&
+                  Near(r.Mph, 55, 1e-9) && Near(r.Rpm, 1117.6, 1e-6) &&
+                  r.Hyzer == 0 && r.Nose == -3 && r.Launch == 5 && r.Offset == 0);
+            Check("and its four optional columns come back empty, which means leave that alone",
+                  r.Numbers == "" && r.Wind == "" && r.Mold == "" && r.Engine == "" &&
+                  !r.HasWind && !r.HasMold && !r.HasEngine);
+            Check("a row of the wrong sequence number is simply not the row being asked for",
+                  !MeasurementRow.TryParse("1,W-C-B,game,55,1117.6,0,-3,5,0", 2, out r, out why) && why == null);
+            Check("a row missing a required column is said, with the count it holds",
+                  !MeasurementRow.TryParse("1,W-C-B,game,55,1117.6,0,-3,5", 1, out r, out why) &&
+                  why != null && why.Contains("8 columns") && why.Contains("9"));
+            Check("a line whose first column is not a number is said, and is not a row at all",
+                  !MeasurementRow.TryParse("seq,id,mode,game,55,0,0,0,0", 1, out r, out why) &&
+                  why != null && why.Contains("sequence number") && !MeasurementRow.IsRowLine("seq,id,mode,game,55,0,0,0,0"));
+            Check("a column written empty is the default named in the file, not a NaN",
+                  MeasurementRow.TryParse("1,d,game,,0,0,0,,0", 1, out r, out why) &&
+                  Near(r.Mph, 55) && r.Rpm == 0 &&
+                  r.Hyzer == 0 && r.Nose == 0 && Near(r.Launch, 8) && r.Offset == 0);
+            Check("and the spin a row names none of is the speed welded to the game's own rpm per mph",
+                  Near(MeasurementRow.RpmPerMph, 20.32, 1e-9) &&
+                  MeasurementRow.TryParse("1,d,game,60,,0,0,5,0", 1, out r, out why) &&
+                  Near(r.Rpm, 60 * 20.32, 1e-6));
+            Check("mode is sim only when the row says sim, in any case; anything else is the game's flight",
+                  MeasurementRow.TryParse("1,d,SIM,55,0,0,0,5,0", 1, out r, out why) && r.Mode == "sim" &&
+                  MeasurementRow.TryParse("1,d,game,55,0,0,0,5,0", 1, out r, out why) && r.Mode == "game" &&
+                  MeasurementRow.TryParse("1,d,,55,0,0,0,5,0", 1, out r, out why) && r.Mode == "game" &&
+                  MeasurementRow.TryParse("1,d,putt,55,0,0,0,5,0", 1, out r, out why) && r.Mode == "game");
+
+            // The four optional columns, which are what turn a file of release numbers into a table
+            // of discs, winds and engines.
+            Check("a full row names its numbers, its wind, its disc and its engine",
+                  MeasurementRow.TryParse("1,W-T-D,game,55,1117.6,0,-3,5,0,13/5/-2/175,0/3.1296/0,Captain,TunedBaseGameEngine",
+                                          1, out r, out why) && why == null &&
+                  r.Numbers == "13/5/-2/175" && r.Wind == "0/3.1296/0" && r.Mold == "Captain" &&
+                  r.Engine == "TunedBaseGameEngine" && r.HasWind && r.HasMold && r.HasEngine);
+            Check("a wind column of zeros is a named still air, which is not the same as no column",
+                  MeasurementRow.TryParse("1,W-C-B,game,55,1117.6,0,-3,5,0,,0/0/0", 1, out r, out why) &&
+                  r.HasWind && r.Wind == "0/0/0" &&
+                  MeasurementRow.TryParse("1,W-C-B,game,55,1117.6,0,-3,5,0,,", 1, out r, out why) && !r.HasWind);
+            Check("a column written as spaces is an empty column, not a name of spaces",
+                  MeasurementRow.TryParse("1,W-C-B,game,55,1117.6,0,-3,5,0, ,  ,  ,  ", 1, out r, out why) &&
+                  r.Numbers == "" && !r.HasWind && !r.HasMold && !r.HasEngine);
+            Check("what a row carries past its last column is said rather than read",
+                  r.WhyNotUsable(13) == null &&
+                  MeasurementRow.TryParse("1,X,game,55,1117.6,0,-3,5,0,13/5/-2/175,0/0/0,Captain,base,extra", 1, out r, out why) &&
+                  r.Engine == "base" && r.WhyNotUsable(14) != null &&
+                  r.WhyNotUsable(14).Contains("14 columns") && r.WhyNotUsable(14).Contains("at most 13"));
+
+            // The engine column is read by the same reading as the config key it moves, so a row can
+            // only name an engine the panel lists.
+            Check("the three engines a sweep puts side by side are read from a row's engine column",
+                  FlightRule.TryParseOption("TechDiscWithWind", out var td) && td == FlightEngineOption.TechDiscWithWind &&
+                  FlightRule.TryParseOption("BaseGameEngine", out var b) && b == FlightEngineOption.BaseGameEngine &&
+                  FlightRule.TryParseOption("TunedBaseGameEngine", out var t) && t == FlightEngineOption.TunedBaseGameEngine);
+            Check("and loosely, the way the panel writes them: tech disc with wind, base, tuned",
+                  FlightRule.TryParseOption("Tech disc with wind", out td) && FlightRule.Key(td) == "TechDiscWithWind" &&
+                  FlightRule.TryParseOption("base", out b) && FlightRule.Key(b) == "BaseGameEngine" &&
+                  FlightRule.TryParseOption("Tuned", out t) && FlightRule.Key(t) == "TunedBaseGameEngine");
+            Check("an engine column that names none of the five is refused, and a bare 'tech disc' means the no-wind option",
+                  !FlightRule.TryParseOption("windy", out b) && !FlightRule.TryParseOption("", out b) &&
+                  !FlightRule.TryParseOption("simulated", out b) &&
+                  FlightRule.TryParseOption("Tech disc", out t) && t == FlightEngineOption.TechDiscNoWind);
+            Check("and the option the column moves is what the telemetry row writes back",
+                  FlightRule.TryParseOption("TunedBaseGameEngine", out t) &&
+                  FlightRule.Key(t) == "TunedBaseGameEngine" &&
+                  FlightRule.KindOf(t) == FlightEngineKind.TunedGameEngine &&
+                  FlightRule.TryParseOption("base", out b) &&
+                  FlightRule.KindOf(b) == FlightEngineKind.GameUnmodified &&
+                  FlightRule.TryParseOption("with wind", out td) &&
+                  FlightRule.KindOf(td) == FlightEngineKind.SimulatedPath);
+            Check("a sim row and the with-wind option are the two halves of one throw",
+                  MeasurementRow.TryParse("1,W-T-C,sim,55,1117.6,0,-3,5,0,,0/0/0,Captain,with wind", 1, out r, out why) &&
+                  r.Mode == "sim" && FlightRule.TryParseOption(r.Engine, out td) &&
+                  FlightRule.KindOf(td) == FlightEngineKind.SimulatedPath &&
+                  FlightRule.WindFlies(td, false));
+            Check("while a game row on the same wind asks no wind term of its own - the game's own " +
+                  "aerodynamics are handed the wind the harness answers",
+                  MeasurementRow.TryParse("1,W-T-B,game,55,1117.6,0,-3,5,0,,0/0/0,Captain,base", 1, out r, out why) &&
+                  r.Mode == "game" && FlightRule.TryParseOption(r.Engine, out b) &&
+                  FlightRule.KindOf(b) == FlightEngineKind.GameUnmodified && !FlightRule.WindAskedFor(b) &&
+                  FlightRule.WindAskedFor(td));
+
+            // Describe() is the log line a run is read back from, so it has to name the disc and the
+            // engine a row moved and say which sign the nose is in.
+            Check("a row says its own disc and engine, and the sign its nose is written in",
+                  MeasurementRow.TryParse("1,W-T-D,sim,55,1117.6,0,-3,5,0,,0/3.1296/0,Captain,with wind", 1, out r, out why) &&
+                  Has(r.Describe(), "disc Captain") && Has(r.Describe(), "engine with wind") &&
+                  Has(r.Describe(), "nose as the game signs it") && Has(r.Describe(), "55.0 mph") &&
+                  Has(r.Describe(), "wind 0/3.1296/0 along/across/up"));
+            Check("and says what it left alone rather than naming nothing",
+                  MeasurementRow.TryParse("1,d,game,55,0,0,0,5,0", 1, out r, out why) &&
+                  Has(r.Describe(), "disc as the run pins it") && Has(r.Describe(), "engine as the session holds it") &&
+                  Has(r.Describe(), "wind as the session names it") && Has(r.Describe(), "the run's default"));
         }
 
         // ---- harness --------------------------------------------------------------------

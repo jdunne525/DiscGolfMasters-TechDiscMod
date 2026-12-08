@@ -8,15 +8,15 @@
 // the run can append a retry row (a different aim, after a throw hit a tree) without restarting
 // anything.
 //
-// The row is written in the API's conventions, because that is what a Tech Disc throw arrives in
-// and the row is handed to the same mapping a real throw goes through (TechDiscThrowState.
-// ApplyInputs, the writer being LaunchOverride). Only `noseDeg` and `aimOffsetDeg` are written in
-// the GAME's sign, because they are what the `launch:` line prints: nose positive is nose DOWN
-// there, and the record is built with the negation the shipping path applies. So the row and the
-// log line for the throw agree without a second thought about signs.
+// What a row is, column by column, and what each column means when it is empty, is
+// MeasurementRow.cs - the parsing of it, which holds no Unity and is compiled into
+// src\TechDiscPanelCheck so the format is checked without the game. This file is the half that
+// needs the game: it reads the file, arms the row through the mapping a real Tech Disc throw goes
+// through, moves the disc and the flight engine when the row asks for either, and asks the game
+// for the throw.
 //
-//   seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind
-//   1,B-g1,game,55,1100,0,0,8,0,10/5/-1/175,-5/0/0
+//   seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind,mold,engine
+//   1,W-C-B,game,55,1117.6,0,-3,5,0,13/5/-2/175,0/0/0,Captain,BaseGameEngine
 //
 // `mode` is `game` or `sim`: `sim` asks POST /v2/flights for this row's path and flies the disc
 // along it (TechDisc.FlightEngine has to name one of the two TechDisc options - TechDiscNoWind,
@@ -27,19 +27,27 @@
 // own sense - positive to the thrower's RIGHT - which is how a throw that met a tree is moved a
 // few degrees and tried again without touching the aim the mouse holds.
 //
-// `wind` is the last column and optional: "along/across/up" in metres per second, read against
-// this row's own aim, which is how one session throws calm, head, tail and crosswind at one tee
-// (Debug.WindOverride says the same thing for every row of a file; a row's own column outranks
-// it). A headwind is a NEGATIVE along number, because the column is the air's velocity and a
-// headwind is air moving at the thrower. The wind is steady for the length of the throw - no
-// gust, no perlin swing - so a repeat of the row repeats. A `game` row throws it through the
-// game's own aerodynamics, which is the reference; a `sim` row throws it through the wind term
-// TechDisc.SimulatedFlightWind puts on the path - the selection asks for that as
-// TechDiscWithWind - which is the thing being compared. Row 1 above is a 5 m/s headwind.
+// `wind` is optional: "along/across/up" in metres per second, read against this row's own aim,
+// which is how one session throws calm, head, tail and crosswind at one tee (Debug.WindOverride
+// says the same thing for every row of a file; a row's own column outranks it). A headwind is a
+// NEGATIVE along number, because the column is the air's velocity and a headwind is air moving at
+// the thrower, and a positive across number is air moving toward the thrower's right. The wind is
+// steady for the length of the throw - no gust, no perlin swing - so a repeat of the row repeats.
+// A `game` row throws it through the game's own aerodynamics, which is the reference; a `sim` row
+// throws it through the wind term TechDisc.SimulatedFlightWind puts on the path - the selection
+// asks for that as TechDiscWithWind - which is the thing being compared. Row 1 above is a 5 m/s
+// headwind.
+//
+// `mold` pins the disc this row is thrown with, and `engine` moves the flight selection to the
+// engine that row flies before the disc is thrown. Those two are what make one session a table: a
+// row per disc, a row per engine, and the telemetry row naming both. A mold names the game's own
+// disc prototype (DiscHarness), and an engine name is read by the same loose spelling as
+// TechDisc.FlightEngine (FlightRule.TryParseOption), written by the same writer as the panel's
+// radio and the in-game cycle key (Plugin.WriteFlightOption).
 //
 // Nothing here is a gameplay feature: `Debug.ThrowScriptFile` empty means no file is read, no
-// row is armed, no aim is turned, and a throw is the game's own swing or the Tech Disc throw the
-// link brought back, exactly as in normal play.
+// row is armed, no aim is turned, no disc or engine is moved, and a throw is the game's own swing
+// or the Tech Disc throw the link brought back, exactly as in normal play.
 
 using System;
 using System.Collections.Generic;
@@ -70,30 +78,20 @@ namespace TechDiscInput
         /// every throw, so a row appended between throws is the next throw's.
         private static int _armed;
 
-        internal sealed class Row
-        {
-            public int Seq;
-            public string Id;
-            public string Mode;
-            public double Mph, Rpm, Hyzer, Nose, Launch, Offset;
-            public string Numbers;
-            /// <summary>The row's own wind, "along/across/up" m/s against this row's aim, or empty
-            /// for the session's Debug.WindOverride or the hole's own wind.</summary>
-            public string Wind;
+        /// How many rows this session has armed, which is how a run driver knows what comes next
+        /// and how it says "the file is out of rows" rather than throwing an empty swing.
+        internal static int Armed => _armed;
 
-            public string Describe() =>
-                $"[{Seq}] {Id} {Mode}: {Mph.ToString("0.0", CultureInfo.InvariantCulture)} mph, " +
-                $"{Rpm.ToString("0", CultureInfo.InvariantCulture)} rpm, hyzer {Hyzer:0.#}, nose {Nose:0.#}, " +
-                $"launch {Launch:0.#}, aim {(Offset >= 0 ? "+" : "")}{Offset:0.#} deg right, disc {Numbers}" +
-                (string.IsNullOrWhiteSpace(Wind) ? "" : $", wind {Wind} along/across/up") +
-                $" (nose as the game signs it: positive is nose down)";
-        }
+        /// Whether the file holds the row with this sequence number. A run driver asks it before it
+        /// asks for a throw, so the last row of a sweep is not followed by a swing that had no row
+        /// behind it.
+        internal static bool HasRow(int seq) => ReadRow(seq) != null;
 
         internal static bool Enabled => !string.IsNullOrWhiteSpace(FilePath);
 
         /// The id the throw the mod is making is keyed by. `script-` prefix says it is a row and
         /// not an account throw, and LaunchTuner's source line reads it as a script row.
-        public static string ThrowIdOf(Row r) => "script-" + r.Id;
+        public static string ThrowIdOf(MeasurementRow r) => "script-" + r.Id;
 
         /// Prepare the throw the key just asked for. Returns true when the harness released the
         /// disc itself (a `sim` row, whose release waits for its path), false when the caller
@@ -120,9 +118,16 @@ namespace TechDiscInput
             // The row's wind, armed before the release so the throw's own wind reading carries it.
             // A wind that does not read is said rather than dropped: the row would otherwise fly
             // the hole's own breeze and be read as the wind its column named.
-            if (!WindHarness.SetRowOverride(row.Wind) && !string.IsNullOrWhiteSpace(row.Wind))
+            if (!WindHarness.SetRowOverride(row.Wind) && row.HasWind)
                 TechDiscInputPlugin.Log.LogWarning($"measurement script row {row.Id}: wind {row.Wind} is not " +
                                                    "\"along/across/up\" numbers, so this throw flies the hole's own wind");
+
+            // The disc this row is thrown with, then the engine that flies it. Both are moved
+            // before the disc leaves, because both are decided at the release: the mold the game
+            // throws is read by the aerodynamics and by the flight request, and the engine is
+            // asked of the selection when the throw is built.
+            var movedDisc = row.HasMold ? DiscHarness.Retarget(row.Mold) : null;
+            var movedEngine = row.HasEngine ? SelectEngineForRow(row) : null;
 
             var record = ThrowRecord.FromJson(BuildJson(row));
             if (record == null)
@@ -149,7 +154,9 @@ namespace TechDiscInput
             TechDiscLink.ArmedThrowId = ThrowIdOf(row);
 
             TechDiscInputPlugin.Log.LogInfo($"measurement script: row {row.Describe()} armed" +
-                                            (what == "" ? " (nothing was written)" : $" onto the disc:{what}"));
+                                            (what == "" ? " (nothing was written)" : $" onto the disc:{what}") +
+                                            (movedDisc == null ? "" : "; " + movedDisc) +
+                                            (movedEngine == null ? "" : "; " + movedEngine));
 
             if (!string.Equals(row.Mode, "sim", StringComparison.OrdinalIgnoreCase)) return false;
 
@@ -175,9 +182,41 @@ namespace TechDiscInput
             return true;
         }
 
+        /// Move the flight selection to the engine this row names, and say what moved. The name is
+        /// read by FlightRule.TryParseOption - the same loose reading as the config key
+        /// TechDisc.FlightEngine - and written by the same writer as the panel's radio and the
+        /// in-game cycle key, so a row's engine is the selection the next throw flies and the
+        /// selection the config file holds afterwards.
+        ///
+        /// A name that matches nothing is said and changes nothing: a row whose engine was
+        /// miswritten flies the engine the session already held, and the log says which row asked
+        /// for something that was not taken rather than leaving the row to be read as its engine.
+        private static string SelectEngineForRow(MeasurementRow row)
+        {
+            FlightEngineOption option;
+            if (!FlightRule.TryParseOption(row.Engine, out option))
+            {
+                TechDiscInputPlugin.Log.LogWarning($"measurement script row {row.Id}: engine {row.Engine} names " +
+                                                   "none of the five the panel lists, so this throw flies the engine " +
+                                                   "the session holds (" +
+                                                   FlightRule.Key(FlightEngine.SelectedOption()) + ")");
+                return null;
+            }
+
+            var from = FlightEngine.SelectedOption();
+            TechDiscInputPlugin.WriteFlightOption(option);
+            // The tuned option reads its numbers from a file, and the cycle key looks for it at the
+            // press rather than at the next throw; a row is the same kind of moment.
+            if (FlightRule.KindOf(option) == FlightEngineKind.TunedGameEngine) TunedFlight.Load();
+            return "the flight engine moved from " + FlightRule.Key(from) + " to " + FlightRule.Key(option) +
+                   " (" + FlightRule.PositionText(option) + ", " + FlightRule.OptionText(option,
+                   FlightEngine.ForceDisableWind()) + "), written to " + FlightRule.OptionKey +
+                   " as a press of " + FlightRule.EngineKeyKey + " writes it";
+        }
+
         /// The row with this sequence number, or null. Re-read every throw, so a row appended
         /// during a run (a retry with a different aim) is picked up.
-        private static Row ReadRow(int seq)
+        private static MeasurementRow ReadRow(int seq)
         {
             try {
                 if (!File.Exists(FilePath))
@@ -188,35 +227,20 @@ namespace TechDiscInput
                 foreach (var raw in File.ReadAllLines(FilePath))
                 {
                     var line = raw.Trim();
-                    if (line.Length == 0 || line.StartsWith("#")) continue;
-                    var f = line.Split(',');
-                    if (f.Length < 9) continue;
-                    int s;
-                    if (!int.TryParse(f[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out s)) continue;
-                    if (s != seq) continue;
-
-                    var r = new Row
+                    if (!MeasurementRow.IsRowLine(line)) continue;
+                    string whyNot;
+                    MeasurementRow row;
+                    if (!MeasurementRow.TryParse(line, seq, out row, out whyNot))
                     {
-                        Seq = s,
-                        Id = f[1].Trim(),
-                        Mode = f[2].Trim().ToLowerInvariant(),
-                        Mph = Num(f[3]),
-                        Rpm = Num(f[4]),
-                        Hyzer = Num(f[5]),
-                        Nose = Num(f[6]),
-                        Launch = Num(f[7]),
-                        Offset = Num(f[8]),
-                        Numbers = f.Length > 9 && !string.IsNullOrWhiteSpace(f[9]) ? f[9].Trim() : DefaultNumbers,
-                        Wind = f.Length > 10 && !string.IsNullOrWhiteSpace(f[10]) ? f[10].Trim() : "",
-                    };
-                    if (double.IsNaN(r.Mph)) r.Mph = 55;
-                    if (double.IsNaN(r.Rpm)) r.Rpm = r.Mph * 20.32;
-                    if (double.IsNaN(r.Hyzer)) r.Hyzer = 0;
-                    if (double.IsNaN(r.Nose)) r.Nose = 0;
-                    if (double.IsNaN(r.Launch)) r.Launch = 8;
-                    if (double.IsNaN(r.Offset)) r.Offset = 0;
-                    if (r.Mode != "sim") r.Mode = "game";
-                    return r;
+                        if (whyNot != null)
+                            TechDiscInputPlugin.Log.LogWarning($"measurement script row {seq}: {whyNot}");
+                        continue;
+                    }
+                    if (row.Numbers.Length == 0) row.Numbers = DefaultNumbers;
+                    var tooMany = row.WhyNotUsable(line.Split(',').Length);
+                    if (tooMany != null)
+                        TechDiscInputPlugin.Log.LogWarning($"measurement script row {row.Id}: {tooMany}");
+                    return row;
                 }
             } catch (Exception e) {
                 TechDiscInputPlugin.Log.LogWarning($"measurement script: {FilePath} could not be read ({e.Message})");
@@ -224,17 +248,11 @@ namespace TechDiscInput
             return null;
         }
 
-        private static double Num(string s)
-        {
-            double v;
-            return double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : double.NaN;
-        }
-
         /// The throw record a row stands for, in the API's shape. `noseAngle` is the row's nose
         /// negated - the API gives nose-up as positive, the row gives the game's nose - and the
         /// spin is sent positive, which is the sign the account's own RHBH record came back with
         /// and the one the simulation fades a hyzer to the thrower's left with.
-        private static string BuildJson(Row r)
+        private static string BuildJson(MeasurementRow r)
         {
             double speed, glide, turn, weight;
             ParseNumbers(r.Numbers, out speed, out glide, out turn, out weight);
@@ -277,14 +295,22 @@ namespace TechDiscInput
         private static double Clamp(double v, double fallback, double lo, double hi) =>
             double.IsNaN(v) ? fallback : (v < lo ? lo : (v > hi ? hi : v));
 
+        private static double Num(string s)
+        {
+            double v;
+            return double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : double.NaN;
+        }
+
         private static string Fmt(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
         internal static string StartupText() =>
             Enabled
                 ? $"measurement script ON: rows come from {FilePath}; the next throw takes row {_armed + 1}, " +
                   "and each row's numbers are armed the way a Tech Disc throw's are. " +
-                  "Rows: seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers[,wind] " +
-                  "- wind is along/across/up m/s against that row's aim, a headwind negative along"
+                  "Rows: " + string.Join(",", MeasurementRow.Columns) +
+                  " - wind is along/across/up m/s against that row's aim, a headwind negative along and " +
+                  "a wind blowing toward the thrower's right positive across; mold names the disc that " +
+                  "row is thrown with; engine names the flight engine that row flies"
                 : "measurement script off: no file of throws is read, and a throw is the game's swing or a Tech Disc throw's";
 
         /// The yaw a row asked for, applied to the release direction. Positive is the thrower's

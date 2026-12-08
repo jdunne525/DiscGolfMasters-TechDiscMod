@@ -82,7 +82,7 @@ namespace TechDiscInput
         /// flat from one that is flat because a course said so.
         internal static readonly string[] Columns =
         {
-            "tag", "seq", "row_id", "mode", "source", "flight", "course", "range", "range_field_y",
+            "tag", "seq", "row_id", "mode", "source", "flight", "engine", "course", "range", "range_field_y",
             "hole", "pin", "putt", "forehand", "lefty",
             "disc", "mold_type", "mold_speed", "mold_glide", "mold_turn", "mold_fade", "mold_mass_kg", "mold_dia_m",
             "rb_mass_kg",
@@ -129,7 +129,7 @@ namespace TechDiscInput
         private Vector3 _touchPos;
         private float _touchAboveRelease;
 
-        private string _rowId = "", _mode = "", _flightNote = "";
+        private string _rowId = "", _mode = "", _flightNote = "", _engineNote = "";
         /// <summary>The wind the harness was answering when this throw left, in the thrower's
         /// words, or empty when the hole's own wind ran. Taken at the launch line, because the
         /// harness clears it when the throw completes.</summary>
@@ -193,6 +193,12 @@ namespace TechDiscInput
             r._mode = ThrowScript.Mode ?? "";
             r._aimOffset = ThrowScript.AimOffsetDeg;
             r._flightNote = SimulatedFlight.FlightNote();
+            // Which flight engine the throw is being built on. `flight` says whether a path is being
+            // flown, but the game's own engine and the tuned one both answer "game physics", and a
+            // sweep that puts three engines in one file is read by this column. It is taken at the
+            // release, which is when the selection is asked of.
+            r._engineNote = FlightRule.Key(FlightEngine.SelectedOption()) +
+                            (FlightEngine.ForceDisableWind() ? " (TechDisc.ForceDisableWind)" : "");
             ReadPlace(r);
             AttitudeTrail.BeginThrow(t, disc, r._start, r._flatAim, r._right, r._t0);
         }
@@ -333,6 +339,7 @@ namespace TechDiscInput
             Add(sb, _mode);
             Add(sb, LaunchState.Source);
             Add(sb, _flightNote);
+            Add(sb, _engineNote);
             Add(sb, _course);
             // Whether this throw was made on the driving range, and at what height its ground is.
             // `course` already names the course, but `Debug.DrivingRangeOnHole` puts the field onto

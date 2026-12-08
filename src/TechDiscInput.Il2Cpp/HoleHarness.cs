@@ -46,9 +46,28 @@ namespace TechDiscInput
         private static float _stallAt = float.MaxValue;
         private static int _restarts;
 
+        /// When the last throw ended, in the same clock everything else here uses. A run that asks
+        /// for one throw per row has to know which row it is waiting on: this is the line that says
+        /// the throw the last row asked for is over.
+        internal static float LastThrowEndedAt { get; private set; }
+
+        /// <summary>
+        /// Whether a restart has been asked for and the tee has not come back from it yet - either
+        /// the countdown between a throw ending and the restart, or the course load after the
+        /// restart was pressed. It matters because between those two the game is not on the tee: it
+        /// is on the lie the disc left, and a throw made there is a throw from 90 m down the fairway
+        /// that the restart then wipes out of the air mid-flight. Nothing else says this: the player
+        /// reads ReadyToThrow the whole time.
+        /// </summary>
+        internal static bool RestartPending => _waitingToRestart || _asked;
+
+        /// How many times this session has been put back on the tee.
+        internal static int Restarts => _restarts;
+
         /// A throw ended: the tee is owed to the next one.
         internal static void NoteThrowEnded()
         {
+            LastThrowEndedAt = Time.unscaledTime;
             _stallAt = float.MaxValue;
             if (RestartAfterSec <= 0f) return;
             _waitingToRestart = true;
@@ -96,7 +115,7 @@ namespace TechDiscInput
         /// The tee, as the game's own state says: a player ready to throw, no disc in the air,
         /// no swing running. This is the same three tests a Tech Disc throw's auto-release
         /// makes before it lets the disc go.
-        private static bool TeeReady()
+        internal static bool TeeReady()
         {
             try
             {

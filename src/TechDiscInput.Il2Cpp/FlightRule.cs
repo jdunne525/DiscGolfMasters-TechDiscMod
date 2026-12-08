@@ -175,6 +175,7 @@ namespace TechDiscInput
         internal static readonly DebugKey[] DebugKeys = new[]
         {
             new DebugKey("Debug", "TestFlightEngine", false),
+            new DebugKey("Debug", "MeasurementAutoRun", false),
             new DebugKey("Debug", "ThrowScriptFile", true),
             new DebugKey("Debug", "RecordFlight", false),
             new DebugKey("Debug", "FixDisc", false),

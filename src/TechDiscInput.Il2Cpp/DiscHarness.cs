@@ -55,6 +55,70 @@ namespace TechDiscInput
             return $"pinned to {m.moldName} {m.speed}/{m.glide}/{m.turn}/{m.fade}";
         }
 
+        /// <summary>
+        /// Move the pin to another mold, because a row of the measurement script named one: the name
+        /// is remembered and the disc picked again at the next throw, because the game's prototype
+        /// list is what answers, and the disc this throw was dealt is not the mold the row asked
+        /// for. A table of discs is a table of rows naming their mold, thrown one after another in
+        /// one session, and this is the part that changes the disc between them.
+        ///
+        /// A row naming a mold switches Debug.FixDisc on and says so in the clause it hands back:
+        /// without the pin the row's mold would be remembered and never put in the player's hand, so
+        /// the throw would fly the disc the hole dealt while its log line named another.
+        /// </summary>
+        /// <returns>a clause for the launch line saying what moved, or null when the row named
+        /// nothing and nothing moved.</returns>
+        internal static string Retarget(string moldName)
+        {
+            var want = (moldName ?? "").Trim();
+            if (want.Length == 0) return null;
+
+            var wasOn = Fix;
+            var from = MoldName;
+            Fix = true;
+            var turnedOn = wasOn ? "" : " (Debug.FixDisc was off, and a row that names a mold switches it on: " +
+                                    "pinned, or the row flies the disc the hole dealt while naming another)";
+
+            if (string.Equals(from, want, StringComparison.OrdinalIgnoreCase) && _fixed != null)
+                return "the disc stays " + want + ", which this run already pins" + turnedOn;
+
+            MoldName = want;
+            _fixed = null;   // picked again at the next throw, from the game's prototype list
+            _why = $"looking for a prototype whose mold matches '{want}'";
+
+            // The names the list holds are said with the move, because a mold the list has no
+            // prototype for is a row that flew a different disc, and what the list does hold is what
+            // the next row has to be written with. The pick itself happens at the throw, and
+            // Describe() says it there.
+            var holds = MoldNames();
+            return "the disc moves to the mold '" + want + "'" + turnedOn + ", from " +
+                   (string.IsNullOrEmpty(from) ? "the disc this run was pinning as dealt" : "the mold '" + from + "'") +
+                   (holds == null ? "" : "; the game's prototype list holds " + holds);
+        }
+
+        /// The mold names the game's prototype list holds, for a log line, capped so a list of
+        /// dozens is not printed in full. Null when the list is not readable.
+        private static string MoldNames()
+        {
+            try {
+                var list = DiscPrototype.prototypeList;
+                if (list == null) return null;
+                var sb = new System.Text.StringBuilder();
+                var shown = 0;
+                foreach (var p in list) {
+                    var m = p == null ? null : p.mold;
+                    if (m == null || string.IsNullOrEmpty(m.moldName)) continue;
+                    if (shown > 0) sb.Append(", ");
+                    sb.Append(m.moldName);
+                    shown++;
+                    if (shown == 24) { sb.Append(", ..."); break; }
+                }
+                return sb.Length == 0 ? "nothing" : sb.ToString();
+            } catch (Exception) {
+                return null;
+            }
+        }
+
         /// <summary>The mold this run pins, or null when nothing is pinned. A simulated flight
         /// asks for it before it asks the game for the disc in hand: a run that pins a mold is
         /// flying that mold on purpose, so the disc the servers are asked to fly is that one,
