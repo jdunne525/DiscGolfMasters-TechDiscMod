@@ -101,6 +101,27 @@ namespace TechDiscInput
         /// The base, kept for a reader that wants to say what a disc with no section flies.
         internal static AeroTuning Base { get { return Loaded == null ? null : Loaded.Base; } }
 
+        /// Whether the tuned option has numbers to lay on a disc. The pane's engine line and the
+        /// cycle key's log line say the option as `FlightRule.PanelEngineLine` words it, and a file
+        /// nobody read is the one case where the option's name and the flight it gives differ - the
+        /// disc flies the game's aerodynamics as installed, which is what the option that "moves
+        /// nothing" flies.
+        internal static bool HasTuning { get { return Loaded != null; } }
+
+        /// Which of a tuning file's three ways of answering a mold answered - the mold's own section,
+        /// the section of its class, or the base. `TuningFile.For` tries them in that order and keeps
+        /// no record of which one gave, so a throw's log line that has to say what the disc flew asks
+        /// the dictionary the same way.
+        private static string WhichSection(string moldType)
+        {
+            if (Loaded == null) return "base";
+            string t = (moldType ?? "").Trim();
+            if (t.Length > 0 && Loaded.Sections.ContainsKey(t)) return "mold";
+            try { if (Loaded.Sections.ContainsKey(Molds.ClassOf(t).ToString())) return "class"; }
+            catch (Exception) { }
+            return "base";
+        }
+
         /// <summary>Where the tuning came from, and what was wrong with it if anything was.</summary>
         internal static string SourcePath = "";
         internal static readonly List<string> Problems = new List<string>();
@@ -564,11 +585,36 @@ namespace TechDiscInput
                 // A tuning written after the game launched is still read: a tuning run finishing
                 // while a session is open is the normal way a person tunes, not an edge case.
                 if (Loaded == null) Load();
-                if (Loaded == null) { _onCurrentDisc = false; return; }
+                if (Loaded == null)
+                {
+                    _onCurrentDisc = false;
+                    // The selection names the tuned game engine and there is nothing to lay on the
+                    // disc, so this throw flies the aerodynamics of the option that moves nothing -
+                    // the same flight `GameEngineAsInstalled` gives, which is how "I moved the engine
+                    // and the disc flew the same" happens with the option genuinely selected. The pane
+                    // says it too (`FlightRule.PanelEngineLine`), but a throw's log line is where a
+                    // comparison is read from, and this says where the file was looked for.
+                    TechDiscInputPlugin.Log.LogWarning("game physics: the selection is " +
+                        FlightRule.Key(FlightEngine.SelectedOption()) + " - the game's engine with TechDisc's " +
+                        "fitted tuning on it - but no tuning was read, so this disc flies the game's " +
+                        "aerodynamics exactly as installed: " + string.Join("; ", Problems.ToArray()) +
+                        ". tuned-flight.cfg is written by src\\TechDiscPhysics and read next to the mod, " +
+                        "in the game's data folder, or in analysis\\tuned-physics; " + FlightRule.OptionKey +
+                        " names the option and TechDisc.TunedFlightFile names a file to read.");
+                    return;
+                }
                 // Which numbers this disc flies: its mold's section, or the base when the file has
                 // no section for it. Set here, at the throw, because the mold is known here and
                 // the coefficient reads that follow have no disc to ask.
-                Tuning = Loaded.For(thrownMold == null ? "DistanceDriver" : thrownMold.moldType.ToString());
+                string moldKey = thrownMold == null ? "DistanceDriver" : thrownMold.moldType.ToString();
+                Tuning = Loaded.For(moldKey);
+                // Which numbers the disc left with, said once per throw. The file holds a section for
+                // the molds that were fitted against flights of their own and a base for the rest, and
+                // a disc that lands on the base - or on numbers that are identity - flies something
+                // other than what was fitted, which is the difference between two throws of the same
+                // disc reading as one flight and as a change.
+                TechDiscInputPlugin.Log.LogInfo(FlightRule.TunedNumbersText(
+                    moldKey, SourcePath, WhichSection(moldKey), Loaded.Changes(moldKey)));
                 Release r = new Release();
                 // The throw's own numbers, and what the disc actually left with when the throw
                 // carries none yet: UpdateThrowData back-fills launchRPM from the measured spin

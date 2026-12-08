@@ -125,6 +125,10 @@ namespace TechDiscPanelCheck
             TheEngineFollowsHowTheDiscWasThrown();
             ThePuttingOptionThrowsTheTechDiscThrow();
             ARepeatedThrowFliesTheEngineSelectedNow();
+            APathNeedsAThrowToAskTheServersAbout();
+            TheEngineLineSaysATuningThatWasNotRead();
+            TheCyclePressSaysWhichDiscsItReaches();
+            TheTunedNumbersSayWhichOnesTheDiscFlew();
             TheKeyThatRepeatsAThrow();
             TheRepeatCarriesWhatTheDiscLeftWith();
             TheFiveEngineOptions();
@@ -2227,8 +2231,162 @@ namespace TechDiscPanelCheck
             {
                 longest = Math.Max(longest, FlightRule.PanelEngineLine(o, false).Length);
                 longest = Math.Max(longest, FlightRule.PanelEngineLine(o, true).Length);
+                longest = Math.Max(longest, FlightRule.PanelEngineLine(o, false, false).Length);
+                longest = Math.Max(longest, FlightRule.PanelEngineLine(o, true, false).Length);
             }
             Check("the widest of them is under the 40 characters the body rect holds", longest <= PanelLineChars);
+        }
+
+        /// <summary>
+        /// A simulated path asked for a disc that carries no throw. The servers are asked with a throw's
+        /// own speed, spin, hyzer, nose and launch and the request is keyed by that throw, so a swing of
+        /// the game's own controls cannot be flown on a path whatever the selection names - and neither
+        /// the override box nor an armed measurement run can invent the throw. The flights are what they
+        /// always were; what is new is that the ruling says so, because a box that promises a path and a
+        /// throw's line that then flies the game's engine is exactly how "the always box does nothing"
+        /// reaches a person.
+        /// </summary>
+        private static void APathNeedsAThrowToAskTheServersAbout()
+        {
+            var noThrow = FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, false, null,
+                                            false, false, false, false);
+            Check("a swing carrying no throw flies the game's engine even with a path selected",
+                  noThrow.Engine == FlightEngineKind.GameUnmodified);
+            Check("and the sentence says a path is made from a throw's numbers, which a swing has none of",
+                  noThrow.Why.Contains("no throw to ask the servers about") &&
+                  noThrow.Why.Contains("speed, spin, hyzer, nose and launch"));
+            Check("and names the box it is excepting, and the key that does give such a throw a path",
+                  noThrow.Why.Contains(FlightRule.AlwaysKey) && noThrow.Why.Contains(FlightRule.ReplayKeyKey));
+            Check("the override box does not change it - this is the one thing it cannot honour",
+                  FlightRule.Decide(FlightEngineOption.TechDiscWithWind, false, false, false, null,
+                                    true, false, false, false).Engine == FlightEngineKind.GameUnmodified);
+            Check("nor does an armed measurement run: its rows carry throw ids and its plain swings do not",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, false,
+                                    "Debug.TestFlightEngine", false, false, false, false)
+                      .Engine == FlightEngineKind.GameUnmodified);
+            Check("and a swing of the game's own controls is the game's engine with the flag on as well, " +
+                  "for the reason the rule has always given - the flag only answers a promise, it does " +
+                  "not make a throw",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, false, null,
+                                    false, false, false, true).Engine == FlightEngineKind.GameUnmodified &&
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, false, null,
+                                    false, false, false, true).Why.Contains("in-game controls"));
+            Check("a Tech Disc throw carries one by being a Tech Disc throw, with nothing else asked",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, true, false, null,
+                                    false, false, false, true).Engine == FlightEngineKind.SimulatedPath);
+            Check("and a throw repeated onto a path asks for that path, which is what the repeat key is for",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, false, null,
+                                    false, false, true, false).Engine == FlightEngineKind.SimulatedPath);
+            Check("a putt with no throw is the game's own either way, and still names the putt rather " +
+                  "than the missing path, which is the truer thing about a putt",
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, null,
+                                    false, false, false, false).Engine == FlightEngineKind.GameUnmodified &&
+                  FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, true, null,
+                                    false, false, false, false).Why.Contains("putt"));
+            Check("and the three game-engine options ignore the flag, because none of them needs a throw " +
+                  "to lay something on a disc",
+                  FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, true, false, null,
+                                    true, false, false, false).Engine == FlightEngineKind.SimpleTunedGameEngine &&
+                  FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, true, false, null,
+                                    true, false, false, false).Engine == FlightEngineKind.TunedGameEngine &&
+                  FlightRule.Decide(FlightEngineOption.BaseGameEngine, false, true, false, null,
+                                    true, false, false, false).Engine == FlightEngineKind.GameUnmodified);
+            Check("the wind is still the option's business here: a path with no throw to fly says the " +
+                  "game's engine, and a path with one still asks for the wind its option names",
+                  FlightRule.Decide(FlightEngineOption.TechDiscWithWind, false, true, false, null,
+                                    false, false, false, true).Why.Contains("wind terms put on it"));
+        }
+
+        /// <summary>
+        /// The engine line with no tuning read. The tuned option is the game's engine with a file's
+        /// numbers on it, and with nothing read it flies what the option that moves nothing flies; a
+        /// line still saying "tuned" makes two selections look like one flight, which is one way a
+        /// person concludes the engine key does nothing.
+        /// </summary>
+        private static void TheEngineLineSaysATuningThatWasNotRead()
+        {
+            var missing = FlightRule.PanelEngineLine(FlightEngineOption.TunedBaseGameEngine, false, false);
+            Check("the tuned option says the file is missing instead of saying it is tuned",
+                  missing == "engine  game physics, no tuning file" &&
+                  missing != FlightRule.PanelEngineLine(FlightEngineOption.TunedBaseGameEngine, false, true));
+            Check("and it is still one line, of the engine, in the width the pane's rect holds",
+                  missing.StartsWith("engine ") && !missing.Contains("\n") && missing.Length <= PanelLineChars);
+            Check("with nothing translated on it, as the other five lines have none",
+                  !missing.Contains("->") && !missing.Contains(" TechDisc") && !missing.Contains("= ") &&
+                  !missing.Contains("aim") && !missing.Contains("(game)"));
+            Check("and no other option's line moves when the tuning is missing, because only that " +
+                  "option lays numbers out of a file",
+                  FlightRule.PanelEngineLine(FlightEngineOption.BaseGameEngine, false, false) ==
+                      FlightRule.PanelEngineLine(FlightEngineOption.BaseGameEngine, false, true) &&
+                  FlightRule.PanelEngineLine(FlightEngineOption.SimpleTunedBaseGame, false, false) ==
+                      FlightRule.PanelEngineLine(FlightEngineOption.SimpleTunedBaseGame, false, true) &&
+                  FlightRule.PanelEngineLine(FlightEngineOption.TechDiscNoWind, false, false) ==
+                      FlightRule.PanelEngineLine(FlightEngineOption.TechDiscNoWind, false, true) &&
+                  FlightRule.PanelEngineLine(FlightEngineOption.TechDiscWithWind, true, false) ==
+                      FlightRule.PanelEngineLine(FlightEngineOption.TechDiscWithWind, true, true));
+            Check("and the wind box still reads the line it reads, with or without a tuning",
+                  FlightRule.PanelEngineLine(FlightEngineOption.TunedBaseGameEngine, true, false) == missing);
+        }
+
+        /// <summary>
+        /// What one press of the engine key says it reached. The selection moved; whether that touches a
+        /// swing made with the game's own controls is the rule's answer, and with the override box off a
+        /// press touches only the throws the Tech Disc sent - which is the state a person is in when two
+        /// presses give the same flight. The words come from the same `Decide` the release calls, so the
+        /// press cannot promise what the throw then declines.
+        /// </summary>
+        private static void TheCyclePressSaysWhichDiscsItReaches()
+        {
+            var pathOff = FlightRule.PressedReachText(FlightEngineOption.TechDiscNoWind, false, false, false, true);
+            Check("a press onto a path says the person's Tech Disc throw flies it and their own swing does not",
+                  pathOff.Contains("your Tech Disc throw - a Tech Disc simulated flight path") &&
+                  pathOff.Contains("a swing of the in-game controls - the game's own physics engine, unmodified") &&
+                  pathOff.Contains("a putt - the game's own physics engine, unmodified"));
+            Check("and names the box whose being off is the reason",
+                  pathOff.Contains(FlightRule.AlwaysKey) && pathOff.Contains("is off"));
+            Check("and for a path it says why a swing of their own cannot be put on one",
+                  pathOff.Contains("A path is made from a throw's own numbers"));
+            var pathOn = FlightRule.PressedReachText(FlightEngineOption.TechDiscWithWind, false, true, false, true);
+            Check("with the box on it says what the box does, and still keeps a swing of their own off the path",
+                  pathOn.Contains("is on") &&
+                  pathOn.Contains("your Tech Disc throw - a Tech Disc simulated flight path") &&
+                  pathOn.Contains("a swing of the in-game controls - the game's own physics engine, unmodified") &&
+                  pathOn.Contains("A path is made from a throw's own numbers"));
+            var simpleOn = FlightRule.PressedReachText(FlightEngineOption.SimpleTunedBaseGame, false, true, false, true);
+            Check("a press onto the speed scalar with the box on says the scalar reaches a swing of their own",
+                  simpleOn.Contains("a swing of the in-game controls - the game's own physics engine with its " +
+                                    "throw speed times 1.1") && !simpleOn.Contains("A path is made"));
+            var tunedNoFile = FlightRule.PressedReachText(FlightEngineOption.TunedBaseGameEngine, false,
+                                                          true, false, false);
+            Check("a press onto the tuned option with nothing read says the flight is the unmodified one",
+                  tunedNoFile.Contains("no tuning file") && tunedNoFile.Contains("tuned-flight.cfg"));
+            Check("and it is one line, whatever it has to say",
+                  !pathOff.Contains("\n") && !pathOn.Contains("\n") && !tunedNoFile.Contains("\n"));
+        }
+
+        /// <summary>
+        /// The line that says which of a tuning file's three answers gave a disc its numbers. A file
+        /// covers some molds and not others, and a disc answered by the base - or by numbers that are
+        /// identity - flies something other than what was fitted, so a throw says which answered.
+        /// </summary>
+        private static void TheTunedNumbersSayWhichOnesTheDiscFlew()
+        {
+            var own = FlightRule.TunedNumbersText("Explorer", "tuned-flight.cfg", "mold", true);
+            Check("a mold with a section of its own is said to fly that section",
+                  own == "tuned flight: Explorer flies its own section of tuned-flight.cfg");
+            Check("a mold answered by its class says so, and does not claim a section it has not got",
+                  FlightRule.TunedNumbersText("Waco", "t.cfg", "class", true)
+                      .Contains("Waco flies the section of its class in t.cfg"));
+            Check("a mold the file does not cover is said to fly the base, and says the file has nothing for it",
+                  FlightRule.TunedNumbersText("Fuse", "t.cfg", "base", true)
+                      .Contains("the base of t.cfg, because t.cfg holds no section for Fuse"));
+            Check("and numbers that are identity say the disc flies the game's aerodynamics as installed, " +
+                  "which is the option changing nothing",
+                  FlightRule.TunedNumbersText("Fuse", "t.cfg", "base", false)
+                      .Contains("these numbers are identity"));
+            Check("an unnamed disc and an unnamed file are still said as something",
+                  FlightRule.TunedNumbersText("", "", "base", true).Contains("this disc flies the base of the tuning"));
+            Check("and every form is one line", !own.Contains("\n"));
         }
 
         private static void TheWindOptionAndTheBoxThatOverridesIt()

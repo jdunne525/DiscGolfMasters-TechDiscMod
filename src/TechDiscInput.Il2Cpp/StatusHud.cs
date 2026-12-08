@@ -447,9 +447,15 @@ namespace TechDiscInput
         ///
         /// It is read again on the box's own redraw, so a press of the cycle key shows up here: the
         /// press writes the selection this line reads, which is the pane's side of that key.
+        ///
+        /// The tuned option is told with the tuning it actually has, because with no tuned-flight.cfg
+        /// read it flies the game's aerodynamics exactly as the option that moves nothing does - the
+        /// one case where the line would otherwise name an engine and give a flight the person cannot
+        /// tell apart from another option's.
         /// </summary>
         private static string EngineLine() =>
-            FlightRule.PanelEngineLine(FlightEngine.Effective(out _), FlightEngine.ForceDisableWind());
+            FlightRule.PanelEngineLine(FlightEngine.Effective(out _), FlightEngine.ForceDisableWind(),
+                                       TunedFlight.HasTuning);
 
         /// <summary>
         /// The release angle in one line - the aim the mouse holds, what the Tech Disc adds,

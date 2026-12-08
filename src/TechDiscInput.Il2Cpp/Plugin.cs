@@ -571,7 +571,13 @@ namespace TechDiscInput
                 "swings and putts included. Both settings hand the disc back to the game's unmodified engine the " +
                 "moment it comes into contact with anything - ground, a trunk, a chain, the basket, a bush - and a " +
                 "measurement run already flies the engine under test on every throw of it without this box, " +
-                "because comparing two engines is what such a run is for.");
+                "because comparing two engines is what such a run is for. One selection cannot be put on a swing " +
+                "of the game's own controls with this box: a simulated path is computed by POST /v2/flights from " +
+                "a throw's own speed, spin, hyzer, nose and launch, and a swing made with the mouse reports none " +
+                "of them until the disc has left, so such a disc flies the game's engine with the tuning this " +
+                "option's other two selections lay on it, and only a throw your Tech Disc sent, a harness row, or " +
+                "a throw Controls.ReplayKey throws again carries numbers a path can be asked for. That is how one " +
+                "throw is compared on two engines: swing, move the selection, press the repeat key.");
             // The putting box. Off is normal play and is the game's own putting mode: the game's putt
             // swing throws the disc at a speed it takes from the distance to the basket, none of the
             // Tech Disc's numbers go on it, and the game's engine flies it. On asks for the throw the
@@ -1076,6 +1082,10 @@ namespace TechDiscInput
             var from = FlightEngine.Effective(out _);
             var to = FlightRule.Next(from);
             WriteFlightOption(to);
+            // The tuned option's line and the press's own sentence both say what the tuning is, so
+            // the file is looked for at the press rather than left to the next throw: a press that
+            // moves to the tuned option is the moment a person wants to know whether there is one.
+            if (FlightRule.KindOf(to) == FlightEngineKind.TunedGameEngine) TunedFlight.Load();
 
             var line = "flight engine: " + FlightRule.Key(from) + " -> " + FlightRule.Key(to) +
                        " (" + FlightRule.PositionText(to) + ", of the five the panel lists) - " +
@@ -1083,9 +1093,26 @@ namespace TechDiscInput
                        FlightRule.OptionKey + " written to the config and the three switches the " +
                        "selection replaced written to match it, so this choice is kept through a " +
                        "restart. The pane's engine line reads " +
-                       "\"" + FlightRule.PanelEngineLine(to, FlightEngine.ForceDisableWind()) + "\" " +
+                       "\"" + FlightRule.PanelEngineLine(to, FlightEngine.ForceDisableWind(),
+                                                          TunedFlight.HasTuning) + "\" " +
                        "and the next throw flies it; a disc already in flight keeps the engine it " +
                        "left with";
+            // Which discs the new option is put on. The selection moved; whether that reaches a swing
+            // made with the game's own controls is the rule's answer, and a press that moves the
+            // selection with TechDisc.AlwaysUseSelectedEngine off reaches only the throws the Tech
+            // Disc sent. This is the press at which "I changed the engine and the disc flew the same"
+            // is said, so the answer is printed here, from the same Decide the release calls.
+            line += ". " + FlightRule.PressedReachText(to, FlightEngine.ForceDisableWind(),
+                                                       FlightEngine.AlwaysOn(), FlightEngine.PuttingUsesSelected(),
+                                                       TunedFlight.HasTuning);
+            var repeat = FlightEngine.ReplayKeyWord();
+            line += ". " + (repeat == null
+                       ? FlightRule.ReplayKeyKey + " names no key, so this press cannot be tested on the " +
+                         "throw that just flew - the comparison would be between two swings that are " +
+                         "not the same swing"
+                       : FlightRule.ReplayKeyKey + " (" + repeat + ") throws the last throw again on the " +
+                         "engine held now, which is how one throw is compared on two engines: swing, " +
+                         "press " + FlightRule.DefaultEngineKey + " to move the selection, press " + repeat);
             // What the new option needs that the old one did not, said at the press rather than
             // left to a throw that then does not do what the line just promised.
             if (FlightRule.KindOf(to) == FlightEngineKind.SimulatedPath)
@@ -2097,6 +2124,13 @@ namespace TechDiscInput
                 // being played. It waits here for the game's own layouts to arrive, and for a hole
                 // that has finished loading before it puts a field under the tee.
                 DrivingRangeWorld.Tick(Time.unscaledTime);
+                // The air the loaded hole is holding, said once per hole: what the game's
+                // aerodynamics will be handed, and what the wind box and the harness override do to
+                // it. A throw's own `wind=` phrase is read after the disc lands; this is the line
+                // that answers "is there any wind here" at the tee, and a calm hole - the Driving
+                // Range's own condition - is the answer a person needs before concluding a flight
+                // selection did nothing.
+                WindHarness.TickHoleWind();
                 // The stance the armed throw wants. This is where a switch that had to wait for
                 // the player to be ready to throw happens, before any swing of this frame - the
                 // person's own or the one a Tech Disc throw asked for.

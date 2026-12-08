@@ -32,7 +32,12 @@
 //     throw however it was thrown - that is what a comparison between two engines is made of,
 //     and the runs that fitted the tuning were thrown with the game's own swing;
 //   * TechDisc.AlwaysUseSelectedEngine says the same thing on purpose: fly the selected engine
-//     however the disc was thrown;
+//     however the disc was thrown - a simulated path excepted, because a path is the one engine
+//     that cannot be given to a disc this build holds no numbers for. The servers are asked with a
+//     throw's own speed, spin, hyzer, nose and launch and the request is keyed by that throw, so a
+//     swing of the game's own controls - which reports nothing until the disc has left - flies the
+//     game's engine with the box's tuning on it, and `Controls.ReplayKey` is the way to get such a
+//     throw onto a path;
 //   * TechDisc.PuttingUsesSelectedEngine is the narrower ask: throw a Tech Disc thrown in the
 //     game's putting mode as the throw it was reported - the selected engine, its own numbers -
 //     and leave the putts made with the game's own controls to the game;
@@ -240,6 +245,12 @@ namespace TechDiscInput
         /// flies the selected engine. A putt swung with the game's own controls stays the game's
         /// either way, because it is not a Tech Disc throw.
         internal const string PuttingKey = "TechDisc.PuttingUsesSelectedEngine";
+
+        /// The box that says the selected engine flies every disc. It is named here rather than
+        /// written out in the sentences below because the rule has one case it cannot honour - a
+        /// simulated path asked for a swing that carries no throw to simulate - and that sentence has
+        /// to name the box it is excepting, which `tools\panel-test.cmd` then checks by key.
+        internal const string AlwaysKey = "TechDisc.AlwaysUseSelectedEngine";
 
         /// The key the selection is cycled with in game, and what `Controls.EngineKey` holds when
         /// nothing names one. `P` is the default because the shipped game binds nothing to it: its
@@ -662,11 +673,18 @@ namespace TechDiscInput
         /// original, because moving a throw between two engines is what the key exists for. Putts
         /// are not covered by that: they keep the rule below, which is the game's own putting mode
         /// unless `TechDisc.PuttingUsesSelectedEngine` is on.</param>
+        /// <param name="canAskForPath">Whether this disc carries a throw the servers can be asked
+        /// about - the throw id armed at the release, which is what a flight request is keyed by.
+        /// True is the ordinary case: a Tech Disc throw, a throw the repeat key swung again, a
+        /// harness row. A swing of the game's own controls arms none, and only a path option reads
+        /// this - see the branch below, which is the one place `TechDisc.AlwaysUseSelectedEngine`
+        /// cannot be honoured.</param>
         internal static FlightDecision Decide(FlightEngineOption option, bool forceDisableWind,
                                               bool thrownByTechDisc, bool putting,
                                               string debugModeName, bool forceAlways,
                                               bool puttingUsesSelected = false,
-                                              bool replayed = false)
+                                              bool replayed = false,
+                                              bool canAskForPath = true)
         {
             var selected = KindOf(option);
             var what = OptionText(option, forceDisableWind);
@@ -675,6 +693,25 @@ namespace TechDiscInput
                 return new FlightDecision(FlightEngineKind.GameUnmodified,
                     "the game's own physics engine exactly as installed, because " + OptionKey + " is set to " +
                     Key(option) + " and that option moves nothing");
+
+            // A path is the one engine that cannot be handed to a disc holding no numbers of its own,
+            // and it is answered before the two boxes and the measurement run because none of them can
+            // make a throw the servers can be asked about: the request is keyed by a throw id and a
+            // swing of the game's own controls arms none. A putt is left to the putting branch below,
+            // whose reason says the truer thing about a putt. Such a disc flies the game's aerodynamics
+            // either way - what changes here is that the ruling says so, in the throw's own log line
+            // and in the panel's `disc flight` line, instead of naming an engine the release then
+            // declines to fly on and leaves to a second sentence further down the log.
+            if (selected == FlightEngineKind.SimulatedPath && !putting && !canAskForPath &&
+                !thrownByTechDisc && !replayed)
+                return new FlightDecision(FlightEngineKind.GameUnmodified,
+                    "the game's own physics engine, unmodified, because the selection is a simulated path and " +
+                    "this disc carries no throw to ask the servers about: a path is made from a throw's own " +
+                    "speed, spin, hyzer, nose and launch and the request is keyed by that throw, which a swing " +
+                    "of the in-game controls does not report until the disc has left. " + AlwaysKey +
+                    " still puts the game's engine and its tuning on such a swing; " + ReplayKeyKey + " throws " +
+                    "the last throw again on the engine selected now, and a repeated throw does carry numbers, " +
+                    "so that one asks for a path");
 
             if (forceAlways)
                 return new FlightDecision(selected,
@@ -802,18 +839,28 @@ namespace TechDiscInput
         /// engine, and the first thing a disc touches hands a borrowed engine back. Both are said
         /// in the throw's own log line, which is where a single throw's engine belongs.
         ///
+        /// The tuned option is the one line that says more than the selection. With no tuning read,
+        /// `TunedBaseGameEngine` has no numbers to put on a disc and flies the game's aerodynamics
+        /// exactly as `GameEngineAsInstalled` does, so "tuned" on the line is the wrong half of a
+        /// comparison: a person who moves the selection between two options and gets the same flight
+        /// twice is told an option did something when what is missing is a file. `tuningRead` is
+        /// whether TunedFlight holds tuning; every other option's line is what it has always been.
+        ///
         /// The panel prints this line verbatim and tools\panel-test.cmd measures it against the
         /// box's width and states it option by option, which is why it is written here rather than
         /// in StatusHud.
         /// </summary>
-        internal static string PanelEngineLine(FlightEngineOption o, bool forceDisableWind)
+        internal static string PanelEngineLine(FlightEngineOption o, bool forceDisableWind,
+                                               bool tuningRead = true)
         {
             switch (o)
             {
                 case FlightEngineOption.SimpleTunedBaseGame:
                     return "engine  game physics, speed x" + SpeedScaleText();
                 case FlightEngineOption.TunedBaseGameEngine:
-                    return "engine  game physics, tuned";
+                    // 36 characters with the file named, inside the box's ~41.
+                    return tuningRead ? "engine  game physics, tuned"
+                                      : "engine  game physics, no tuning file";
                 case FlightEngineOption.TechDiscNoWind:
                     return "engine  Tech Disc flight, no wind";
                 case FlightEngineOption.TechDiscWithWind:
@@ -822,6 +869,70 @@ namespace TechDiscInput
                 default:
                     return "engine  game physics, as installed";
             }
+        }
+
+        /// <summary>
+        /// What the tuned option lays on a disc, in the words a throw's log line carries: which set of
+        /// numbers this mold was given, out of the file that was read, and whether they move anything.
+        ///
+        /// A tuned file holds a section for the molds fitted against flights of their own, a section
+        /// for the three classes, and a base for everything else. A disc that lands on the base flies
+        /// numbers fitted on other discs, and a disc that lands on numbers that are identity flies the
+        /// game's aerodynamics as installed while the pane says "tuned". Both are reasons two throws of
+        /// the same disc read as one flight, so the throw says which of the three answered.
+        /// </summary>
+        /// <param name="moldType">The mold the disc left with, as the file keys its sections.</param>
+        /// <param name="source">The file the numbers came from.</param>
+        /// <param name="which">`mold`, `class` or `base` - which of the file's three ways of answering
+        /// this mold did.</param>
+        /// <param name="moves">Whether those numbers differ from identity.</param>
+        internal static string TunedNumbersText(string moldType, string source, string which, bool moves)
+        {
+            var m = string.IsNullOrEmpty(moldType) ? "this disc" : moldType;
+            var f = string.IsNullOrEmpty(source) ? "the tuning" : source;
+            var from = which == "mold" ? "its own section of " + f
+                       : which == "class" ? "the section of its class in " + f
+                       : "the base of " + f + ", because " + f + " holds no section for " + m;
+            return "tuned flight: " + m + " flies " + from +
+                   (moves ? ""
+                          : " - these numbers are identity, so this disc flies the game's aerodynamics " +
+                            "exactly as installed");
+        }
+
+        /// <summary>
+        /// What a disc flies after the selection was moved to `o`, said at the press of the cycle key.
+        ///
+        /// The selection and the rule about which discs the selection is put on are two things, and a
+        /// press with `TechDisc.AlwaysUseSelectedEngine` off leaves a swing of the game's own controls -
+        /// and every putt - on the game's engine whatever it moves to. That is the state a person is in
+        /// when pressing the engine key twice gives the same flight twice, so the press says it out of
+        /// the same `Decide` the release calls, rather than naming the new option and leaving the rule
+        /// to a throw that then does not fly it.
+        /// </summary>
+        /// <param name="tuningRead">Whether the tuned option has a tuning to lay on a disc; only that
+        /// option reads it, and with nothing read the option flies as `GameEngineAsInstalled` does.</param>
+        internal static string PressedReachText(FlightEngineOption o, bool forceDisableWind,
+                                                bool forceAlways, bool puttingUsesSelected, bool tuningRead)
+        {
+            var tech = Decide(o, forceDisableWind, true, false, null, forceAlways, puttingUsesSelected, false, true);
+            var swing = Decide(o, forceDisableWind, false, false, null, forceAlways, puttingUsesSelected, false, false);
+            var putt = Decide(o, forceDisableWind, false, true, null, forceAlways, puttingUsesSelected, false, false);
+            var sb = new System.Text.StringBuilder();
+            sb.Append("what flies what from the next throw on: your Tech Disc throw - ").Append(Name(tech.Engine))
+              .Append("; a swing of the in-game controls - ").Append(Name(swing.Engine))
+              .Append("; a putt - ").Append(Name(putt.Engine))
+              .Append(" (").Append(AlwaysKey).Append(forceAlways ? " is on, so the selection is put on " +
+                      "every disc it can be" : " is off, so the selection is put on your Tech Disc throws " +
+                      "and putts thrown with them, not on a swing made with the game's own controls")
+              .Append(')');
+            if (KindOf(o) == FlightEngineKind.SimulatedPath && swing.Engine == FlightEngineKind.GameUnmodified)
+                sb.Append(". A path is made from a throw's own numbers, so a swing of your own stays the " +
+                          "game's throw and only the repeat key puts such a throw on a path");
+            if (KindOf(o) == FlightEngineKind.TunedGameEngine && !tuningRead)
+                sb.Append(". ").Append(PanelEngineLine(o, forceDisableWind, false))
+                  .Append(" - no tuning was read, so this option flies the game's aerodynamics exactly as " +
+                          "the option that moves nothing does, until tuned-flight.cfg is where it is looked for");
+            return sb.ToString();
         }
 
         /// <summary>What an engine is, in the words the log and the panel use.</summary>

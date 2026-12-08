@@ -3,7 +3,9 @@
 Written 2026-11-28 for task `ZcQT6oC2hZGm`, updated 2026-11-29 after task `9gw0gdMGyfGR`
 closed most of it, again 2026-11-30 after the left-handed throws of
 [techdisc-lefty-throws.md](techdisc-lefty-throws.md) were measured (item 6 below), and again
-2026-12-06 after the Driving Range card was played from the front end (item 11 below). The record
+2026-12-06 after the Driving Range card was played from the front end (item 11 below), and again
+2026-12-08 after task `9_yMW_XRH6wA` answered the "always use selected engine" report
+(item 14 below). The record
 of what was built and measured is
 [handoff-next-session.md](handoff-next-session.md), sections "Since this file was written:
 one build target, an installer, and a window that scrolls" and "…no on and no off, and the
@@ -284,3 +286,21 @@ panel is what the installer is for".
     sixty measured paths (`FlightPath.AssessDiscAxis`). The other half has not been tried: whether
     the game's release pose should be moved onto the simulator's attitude instead, and what that
     costs the hyzer the game reports.
+14. **The always box's one exception is said rather than honoured, and it is unsaid in game.**
+    `TechDisc.AlwaysUseSelectedEngine` cannot put a simulated path on a swing made with the game's own
+    controls: `POST /v2/flights` is built from a throw's own speed, spin, hyzer, nose and launch and is
+    keyed by that throw, and a mouse swing reports none of them until the disc has left
+    (`FlightRule.Decide`'s `canAskForPath`, read from `LaunchState.ThrownThrowId`). That is why four of
+    the five selections give one flight for such a swing - `BaseGameEngine`, `TunedBaseGameEngine` with
+    no `tuned-flight.cfg` read, and both path options - which is the "the disc flew the same whatever I
+    picked" report of task `9_yMW_XRH6wA` came from; only `SimpleTunedBaseGame` moves such a disc, by
+    the release scalar. What the task changed is that the panel's engine line, the engine key's press
+    line and the throw's own log line now say which disc flies what and why, and
+    `WindHarness.TickHoleWind` writes `WIND HERE:` at the tee, so "no wind" and "this hole is calm" are
+    told apart - the Driving Range's own condition is Calm 0 m/s, and its card is the default, so a wind
+    test there shows nothing on any engine. Not measured in game: this machine's desktop held no
+    foreground window (`GetForegroundWindow()` 0, `shot.ps1` throws), so no injected key reached the game
+    and the walk to a tee could not run; the built dll loaded in `_sandbox\game-full` with the frame loop,
+    the link and no errors. `_sandbox\run-engine-says.sh` with `_sandbox\cfg\ES-says.cfg` (scratch) is
+    that run whenever the desktop answers input again: Canon Park 1, box on, path selected, one F9-hold
+    swing, and the four press lines the engine key writes.

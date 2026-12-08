@@ -574,15 +574,18 @@ namespace TechDiscInput
             {
                 // The rule can name a path for a swing the person made with the mouse - the
                 // override box or a measurement run says so - but a path is only ever asked for a
-                // throw that arrived from the Tech Disc, or for a harness row that armed itself.
-                // With no throw to simulate there is nothing to fly, and the game's own engine
-                // does, which is said here rather than left as "the request has not answered".
+                // throw that arrived from the Tech Disc, for a throw Controls.ReplayKey restated, or
+                // for a harness row that armed itself. With no throw to simulate there is nothing to
+                // fly, and the game's own engine does, which is said here rather than left as "the
+                // request has not answered". FlightRule's own branch now answers most of those discs
+                // before this point; what is left here is a throw that did ask and has no answer yet.
                 var nothingToSimulate = TechDiscLink.ArmedThrowId == null && !FlightEngine.ThrownByTechDisc();
                 TechDiscInputPlugin.Log.LogInfo($"game physics: this throw flies on the game's own physics" +
                                      $" (no simulated path: {c._whyNoPath ?? (nothingToSimulate
                                          ? "this swing is not a Tech Disc throw, and a path is asked for a throw that " +
-                                           "arrives from your Tech Disc or for a harness row - a swing of your own has " +
-                                           "no flight for the servers to compute"
+                                           "arrives from your Tech Disc, one " + FlightRule.ReplayKeyKey + " repeats, or " +
+                                           "a harness row - a swing of your own has no flight for the servers to " +
+                                           "compute, so " + FlightRule.AlwaysKey + " cannot put a path on it either"
                                          : "the request has not answered yet")})");
                 return;
             }

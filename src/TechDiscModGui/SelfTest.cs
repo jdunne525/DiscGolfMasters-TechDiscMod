@@ -991,9 +991,23 @@ namespace TechDiscModGui
                                                  "the game's own physics engine with its throw speed times 1.1"));
 
             var forced = new ModState { FlightEngine = "TechDiscNoWind", AlwaysUseSelectedEngine = true };
-            Check("the override box puts the selected engine on a swing of the game's own",
-                  forced.FlightRuleText().Contains("a throw made with the in-game controls - a Tech Disc simulated flight path"));
-            Check("and says the box is why", forced.FlightRuleText().Contains("TechDisc.AlwaysUseSelectedEngine is on"));
+            // The box says every disc, and a simulated path is the one engine that cannot be put on a
+            // swing of the game's own controls: a flight is computed from a throw's own numbers, and a
+            // swing reports none until the disc has left. The panel used to claim the path here, which
+            // is the sentence that made "the box does nothing" a reasonable thing to say.
+            Check("the override box puts the selected engine on a Tech Disc throw and not on a swing of the " +
+                  "game's own, because a path needs a throw to compute it from",
+                  forced.FlightRuleText().Contains("your Tech Disc throw - a Tech Disc simulated flight path") &&
+                  forced.FlightRuleText().Contains("a throw made with the in-game controls - the game's own " +
+                                                   "physics engine, unmodified"));
+            Check("and says the box is why, and names the key that does move such a throw onto the path",
+                  forced.FlightRuleText().Contains("TechDisc.AlwaysUseSelectedEngine is on") &&
+                  forced.FlightRuleText().Contains("Controls.ReplayKey") &&
+                  forced.FlightRuleText().Contains("carries a throw the servers can be asked about"));
+            Check("and the box on a game-engine option still reaches a swing of the person's own",
+                  new ModState { FlightEngine = "SimpleTunedBaseGame", AlwaysUseSelectedEngine = true }
+                      .FlightRuleText().Contains("a throw made with the in-game controls - the game's own " +
+                                                 "physics engine with its throw speed times 1.1"));
             // The wind box in the same rule text: it is said as overriding the selection, and
             // it is said without changing which engine the three throws fly.
             var windBox = new ModState { FlightEngine = "TechDiscWithWind", ForceDisableWind = true };
@@ -1004,16 +1018,58 @@ namespace TechDiscModGui
                   windBox.FlightRuleText().Contains("your Tech Disc throw - a Tech Disc simulated flight path"));
 
             var measuring = new ModState { FlightEngine = "TechDiscNoWind", TestFlightEngine = true };
-            Check("a session that says it is testing an engine flies it on every throw",
+            Check("a session that says it is testing an engine flies it on every throw of it that carries " +
+                  "numbers, and says which do not",
                   measuring.FlightDebugModeName() == "Debug.TestFlightEngine" &&
-                  measuring.FlightRuleText().Contains("a throw made with the in-game controls - a Tech Disc simulated flight path") &&
-                  measuring.FlightRuleText().Contains("measuring flights (Debug.TestFlightEngine)"));
+                  measuring.FlightRuleText().Contains("your Tech Disc throw - a Tech Disc simulated flight path") &&
+                  measuring.FlightRuleText().Contains("a throw made with the in-game controls - the game's own " +
+                                                      "physics engine, unmodified") &&
+                  measuring.FlightRuleText().Contains("measuring flights (Debug.TestFlightEngine)") &&
+                  measuring.FlightRuleText().Contains("a script row does, a swing " +
+                                                      "of the game's own controls does not"));
             var harness = new ModState { FlightEngine = "TechDiscNoWind", WindOverride = "-5/0/0" };
             Check("a harness key says the same thing without that key",
                   harness.FlightDebugModeName() == "Debug.WindOverride" &&
                   harness.FlightRuleText().Contains("measuring flights (Debug.WindOverride)"));
             Check("and an ordinary session names no measurement run",
                   path.FlightDebugModeName() == "" && !path.FlightRuleText().Contains("measuring flights"));
+
+            // The tuned option's other half. With no tuned-flight.cfg where the plugin reads one, the
+            // option lays nothing on the game's engine and flies exactly what the option that moves
+            // nothing flies; the panel said "tuned" either way, which is one way two selections can
+            // read as one flight. The places are TunedFlight's own search: beside the plugin's dll,
+            // the game's data folder, and the repository's analysis\tuned-physics.
+            var tuneScratch = Path.Combine(Path.GetTempPath(),
+                                           "techdisc-tuning-selftest-" + Guid.NewGuid().ToString("n"));
+            var tunePlugins = Path.Combine(tuneScratch, "BepInEx", "plugins");
+            Directory.CreateDirectory(tunePlugins);
+            var tunedNoFile = new ModState { FlightEngine = "TunedBaseGameEngine", DeployDir = tuneScratch };
+            Check("a tuned option with no tuned-flight.cfg where the plugin looks says the option lays nothing",
+                  tunedNoFile.TuningFileMissing &&
+                  tunedNoFile.Report().Contains("No tuned-flight.cfg is where the plugin looks for one") &&
+                  tunedNoFile.Report().Contains("flies exactly what BaseGameEngine flies"));
+            Check("and a state that has no folders knows nothing about the file and claims nothing",
+                  new ModState { FlightEngine = "TunedBaseGameEngine" }.TuningFileUnknown &&
+                  !new ModState { FlightEngine = "TunedBaseGameEngine" }.Report()
+                      .Contains("No tuned-flight.cfg is where the plugin looks for one"));
+            File.WriteAllText(Path.Combine(tunePlugins, "tuned-flight.cfg"), "liftScale=1.0\n");
+            var tunedFile = new ModState { FlightEngine = "TunedBaseGameEngine", DeployDir = tuneScratch };
+            Check("the same option with the file beside the plugin's dll is simply the tuned option",
+                  tunedFile.TuningFileFound && !tunedFile.TuningFileMissing &&
+                  !tunedFile.Report().Contains("No tuned-flight.cfg is where the plugin looks for one"));
+            // The repository's analysis folder is where the tuner writes it, and a config can name a
+            // file outright.
+            var repo = Path.Combine(tuneScratch, "repo");
+            Directory.CreateDirectory(Path.Combine(repo, "analysis", "tuned-physics"));
+            File.WriteAllText(Path.Combine(repo, "analysis", "tuned-physics", "tuned-flight.cfg"), "liftScale=1.0\n");
+            Check("and the folder the tuner writes into is one of the places the file is looked for",
+                  new ModState { FlightEngine = "TunedBaseGameEngine", RepoDir = repo }.TuningFileFound);
+            var named = Path.Combine(tuneScratch, "my-tune.cfg");
+            File.WriteAllText(named, "liftScale=1.0\n");
+            Check("and TechDisc.TunedFlightFile names a file outright, which the panel reads",
+                  ModState.TuningFileIn(named, tunePlugins, "", "") &&
+                  ModState.TuningFileIn("no-such-tune.cfg", tunePlugins, "", "") == false);
+            try { Directory.Delete(tuneScratch, true); } catch (Exception) { }
         }
 
         /// <summary>

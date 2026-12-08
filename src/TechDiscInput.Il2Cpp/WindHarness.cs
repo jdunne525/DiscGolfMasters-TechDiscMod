@@ -260,6 +260,60 @@ namespace TechDiscInput
             return "WIND ON - the game's own gusts and breeze are in every flight, as they always were";
         }
 
+        /// What the hole being played holds, said at the tee rather than after a throw: the wind the
+        /// game's aerodynamics are handed, what the two switches do to it, and what a disc flying a
+        /// Tech Disc path gets instead.
+        ///
+        /// "The wind isn't taking effect" is asked about a hole, and a hole can genuinely be calm -
+        /// the Driving Range's own course condition is, so every engine flies still air there - and the
+        /// throw's own `wind=` phrase is only read once the disc has landed. This says it while the
+        /// person is standing on the tee, which is the difference between a wind that is off and a
+        /// hole that has none.
+        internal static string HoleWindText()
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append(ReadCourseWind());
+            if (ForcedOff)
+                sb.Append(" - but TechDisc.ForceDisableWind is on, so every sample a flight asks for answers " +
+                          "calm and no wind term goes on a simulated path: nothing in this hole's air reaches a " +
+                          "disc, whichever engine the selection names");
+            else if (Off)
+                sb.Append(" - but Debug.NoWind answers calm to every sample; it is a harness switch, and " +
+                          "normal play leaves it off");
+            else if (OverrideParsed && OverrideSpec.Trim().Length > 0)
+                sb.Append(" - and Debug.WindOverride replaces it with " + OverrideSpec.Trim() +
+                          " along/across/up m/s, steady, for the length of each throw; a harness row's own " +
+                          "wind column outranks that");
+            else
+                sb.Append(" - the game's aerodynamics are handed this reading every step, so a disc flown by " +
+                          "the game's own engine flies it, gust included, whatever the selection names");
+            if (SimulatedFlight.PathSelected())
+                sb.Append(". A disc flown on a Tech Disc path is given the selection's own wind term instead, " +
+                          "because the flight request carries no wind field");
+            return sb.ToString();
+        }
+
+        // The last hole-wind line written, and when it was taken. The reading costs a CourseManager
+        // lookup, so it is asked a few times a second rather than every frame, and a line is written
+        // only when what it would say is new - a hole, a wind condition or a switch moving.
+        private static string _holeWindSeen = "";
+        private static float _holeWindAt = -1f;
+
+        /// One line per hole, and one more whenever the hole's air or a wind switch changes. Called
+        /// from the frame loop. Nothing in a menu is worth a line: with no condition and no
+        /// WeatherManager there is no hole yet, and that reading says so.
+        internal static void TickHoleWind()
+        {
+            float now = UnityEngine.Time.unscaledTime;
+            if (_holeWindAt >= 0f && now - _holeWindAt < 1f) return;
+            _holeWindAt = now;
+            var line = HoleWindText();
+            if (line.StartsWith("no CourseManager condition and no WeatherManager")) return;
+            if (line == _holeWindSeen) return;
+            _holeWindSeen = line;
+            TechDiscInputPlugin.Log.LogInfo("WIND HERE: " + line);
+        }
+
         /// The hole's own wind, from the condition the round loaded. Read-only; nothing here
         /// changes it, and the CourseCondition is what the HUD's wind label reads too.
         private static string ReadCourseWind()

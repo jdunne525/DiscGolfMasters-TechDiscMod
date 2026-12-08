@@ -110,6 +110,10 @@ namespace TechDiscModGui
         /// wind terms the shipped step pushes on a body - its downwind push and the drag the
         /// changed airspeed adds - so the path is still the path, with a wind moving it.
         public bool SimulatedFlightWind;
+        /// TechDisc.TunedFlightFile: a tuned-flight.cfg named by the config. Empty is the plugin's
+        /// own search; a rooted path is used as given. Read so the panel can say whether the tuned
+        /// option has anything to lay on the game's engine.
+        public string TunedFlightFile = "";
         /// <summary>
         /// The engine this config flies a disc on: TechDisc.FlightEngine where it names one of the
         /// five options, the engine one of the three switches it replaced names where it does not,
@@ -120,6 +124,74 @@ namespace TechDiscModGui
         internal FlightEngineOption FlightOption =>
             FlightRule.EffectiveOption(FlightEngine ?? "", SimulatedFlight, TunedFlight,
                                        SimulatedFlightWind, out _);
+
+        /// Whether a tuned-flight.cfg sits where the plugin reads one. The tuned option is the game's
+        /// engine with that file's numbers on it; with no file it lays nothing and flies exactly what
+        /// the option that moves nothing flies, so a radio that offered "tuned" without saying which
+        /// of the two it is offers a comparison that cannot be told apart.
+        ///
+        /// The places are TunedFlight's own search: a path the config names, next to the plugin's dll
+        /// in the game's and the deploy folder's `BepInEx\plugins`, the game's data folder under
+        /// LocalLow, and the repository's `analysis\tuned-physics`, which is where the tuner writes it.
+        /// A state that knows none of those folders knows nothing about the file, which is what
+        /// `TuningFileUnknown` says rather than a wrong "missing".
+        /// </summary>
+        public static bool TuningFileIn(string tunedFlightFile, string modFolder, string dataFolder,
+                                        string repoDir)
+        {
+            var f = (tunedFlightFile ?? "").Trim();
+            var candidates = new System.Collections.Generic.List<string>();
+            if (f.Length > 0)
+            {
+                if (Path.IsPathRooted(f)) candidates.Add(f);
+                else
+                {
+                    if (!string.IsNullOrEmpty(modFolder)) candidates.Add(Path.Combine(modFolder, f));
+                    if (!string.IsNullOrEmpty(dataFolder)) candidates.Add(Path.Combine(dataFolder, f));
+                }
+            }
+            else
+            {
+                const string name = "tuned-flight.cfg";
+                if (!string.IsNullOrEmpty(modFolder)) candidates.Add(Path.Combine(modFolder, name));
+                if (!string.IsNullOrEmpty(dataFolder)) candidates.Add(Path.Combine(dataFolder, name));
+                if (!string.IsNullOrEmpty(repoDir))
+                    candidates.Add(Path.Combine(repoDir, Path.Combine("analysis", "tuned-physics", name)));
+            }
+            foreach (var c in candidates)
+                try { if (File.Exists(c)) return true; } catch (Exception) { }
+            return false;
+        }
+
+        /// The game's data folder the plugin looks in. This is the path `TunedFlight` builds - the
+        /// folder above Roaming, then `Low\Spinoff Games\Disc Golf Masters\TechDiscInput` - so the
+        /// panel and the plugin cannot look in two different places.
+        private static string LocalLowTechDiscFolder()
+        {
+            var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) ?? "";
+            var above = roaming.Length > 0 ? Path.GetDirectoryName(roaming) : "";
+            return Path.Combine(above ?? "", Path.Combine("Low", "Spinoff Games", "Disc Golf Masters", "TechDiscInput"));
+        }
+
+        /// Where the plugin's dll sits in a game or deploy folder, which is the folder `TunedFlight`
+        /// calls ModFolder: the tuning is looked for beside the assembly that reads it.
+        private static string PluginsFolder(string root) =>
+            string.IsNullOrEmpty(root) ? "" : Path.Combine(root, Path.Combine("BepInEx", "plugins"));
+
+        public bool TuningFileFound =>
+            TuningFileIn(TunedFlightFile,
+                         PluginsFolder(string.IsNullOrEmpty(DeployDir) ? GameDir : DeployDir),
+                         LocalLowTechDiscFolder(), RepoDir);
+
+        /// Whether this state knows nothing about where a tuning would be - no game, no deploy
+        /// folder, no repository. A hand-built state (a report before a read, a panel check) is in
+        /// that case, and saying "no tuning file" for it would be the panel claiming something it
+        /// never looked at.
+        public bool TuningFileUnknown =>
+            string.IsNullOrEmpty(DeployDir) && string.IsNullOrEmpty(GameDir) && string.IsNullOrEmpty(RepoDir);
+
+        /// The state worth saying out: the folders are known and none of them holds the file.
+        public bool TuningFileMissing => !TuningFileUnknown && !TuningFileFound;
 
         /// <summary>What decided FlightOption: null when TechDisc.FlightEngine did, a sentence
         /// naming an old switch when one of those did. Said out when it is not null, because the
@@ -353,6 +425,7 @@ namespace TechDiscModGui
             // Off unless the config says otherwise, like SimulatedFlight: a config that never
             // mentions it must not put a tuning on the game's aerodynamics.
             s.TunedFlight = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "TunedFlight"));
+            s.TunedFlightFile = IniFile.Read(cfgText, "TechDisc", "TunedFlightFile") ?? "";
             // Off unless the config says it, like the other two flight keys.
             s.SimulatedFlightWind = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "SimulatedFlightWind"));
             // Off unless the config says it, like the other flight keys: a config that never
@@ -545,6 +618,15 @@ namespace TechDiscModGui
             // stays put, so a report that said only which engine flies would say a windless flight
             // is a windy one.
             s += ". " + FlightRule.WindSentence(option, ForceDisableWind) + ".";
+            // The tuned option's other half: with no tuned-flight.cfg where the plugin reads one it
+            // lays nothing on the game's engine, so it flies what the option that moves nothing
+            // flies and a person moving between the two gets the same flight twice. Said only when
+            // the folders were actually looked at.
+            if (FlightRule.KindOf(option) == FlightEngineKind.TunedGameEngine && TuningFileMissing)
+                s += " No tuned-flight.cfg is where the plugin looks for one, so this option lays no " +
+                     "fitted numbers on the game's engine and flies exactly what " +
+                     FlightRule.Key(FlightEngineOption.BaseGameEngine) + " flies; the tuner " +
+                     "(src\\TechDiscPhysics) writes it into analysis\\tuned-physics.";
             if (FlightRule.WindFlies(option, ForceDisableWind) && !string.IsNullOrWhiteSpace(WindOverride))
                 s += " Debug.WindOverride = " + WindOverride.Trim() + " is the wind it flies.";
             else if (FlightRule.KindOf(option) == FlightEngineKind.SimulatedPath &&
@@ -602,11 +684,16 @@ namespace TechDiscModGui
         public string FlightRuleText()
         {
             var option = FlightOption;
-            var tech = FlightRule.Decide(option, ForceDisableWind, true, false, FlightDebugModeName(), AlwaysUseSelectedEngine);
-            var swing = FlightRule.Decide(option, ForceDisableWind, false, false, FlightDebugModeName(), AlwaysUseSelectedEngine);
-            var putt = FlightRule.Decide(option, ForceDisableWind, false, true, FlightDebugModeName(), AlwaysUseSelectedEngine);
+            var tech = FlightRule.Decide(option, ForceDisableWind, true, false, FlightDebugModeName(),
+                                         AlwaysUseSelectedEngine, PuttingUsesSelectedEngine, false, true);
+            // A swing of the game's own controls carries no throw a flight can be asked about, which
+            // is the one thing the always box cannot override; a Tech Disc throw carries one.
+            var swing = FlightRule.Decide(option, ForceDisableWind, false, false, FlightDebugModeName(),
+                                          AlwaysUseSelectedEngine, PuttingUsesSelectedEngine, false, false);
+            var putt = FlightRule.Decide(option, ForceDisableWind, false, true, FlightDebugModeName(),
+                                         AlwaysUseSelectedEngine, PuttingUsesSelectedEngine, false, false);
             var techPutt = FlightRule.Decide(option, ForceDisableWind, true, true, FlightDebugModeName(),
-                                            AlwaysUseSelectedEngine, PuttingUsesSelectedEngine);
+                                             AlwaysUseSelectedEngine, PuttingUsesSelectedEngine);
             var t = new System.Text.StringBuilder();
             t.Append("which engine flies which disc: your Tech Disc throw - ").Append(FlightRule.Name(tech.Engine));
             t.Append("; a throw made with the in-game controls - ").Append(FlightRule.Name(swing.Engine));
@@ -618,13 +705,31 @@ namespace TechDiscModGui
             if (ForceDisableWind)
                 t.Append(". TechDisc.ForceDisableWind is on, so the wind is off for this engine whichever one " +
                          "the selection names - it overrides " + FlightRule.OptionKey + " about the wind alone");
+            // The one case the always box cannot honour, said where the four readings above would
+            // otherwise look like a contradiction: the box says every disc, and a path is still not
+            // put on a swing that carries no throw to compute one from.
+            if (AlwaysUseSelectedEngine && FlightRule.KindOf(option) == FlightEngineKind.SimulatedPath &&
+                swing.Engine == FlightEngineKind.GameUnmodified)
+                t.Append(". " + FlightRule.AlwaysKey + " cannot put a path on that swing: a path is computed " +
+                         "from a throw's own speed, spin, hyzer, nose and launch, and a swing made with the " +
+                         "game's controls reports none of them until the disc has left. Controls.ReplayKey " +
+                         "throws the last throw again on the engine the selection holds now, which is how " +
+                         "one throw is compared on two engines");
             var measuring = FlightDebugModeName();
             if (!string.IsNullOrEmpty(measuring))
                 t.Append(". This session is measuring flights (" + measuring + "), so the selected engine flies " +
-                         "every throw of it however it was thrown");
+                         "every throw of it however it was thrown" +
+                         (FlightRule.KindOf(option) == FlightEngineKind.SimulatedPath
+                             ? " that carries numbers a flight can be computed from - a script row does, a swing " +
+                               "of the game's own controls does not"
+                             : ""));
             if (AlwaysUseSelectedEngine)
-                t.Append(". TechDisc.AlwaysUseSelectedEngine is on, so the selected engine flies every disc however " +
-                         "it was thrown");
+                t.Append(". TechDisc.AlwaysUseSelectedEngine is on, so the selected engine flies every disc " +
+                         (FlightRule.KindOf(option) == FlightEngineKind.SimulatedPath
+                             ? "that carries a throw the servers can be asked about; the swing of your own above " +
+                               "carries none, so it stays the game's throw unless " + FlightRule.ReplayKeyKey +
+                               " throws it again"
+                             : "however it was thrown, your own swings and putts included"));
             if (PuttingUsesSelectedEngine)
                 t.Append(". TechDisc.PuttingUsesSelectedEngine is on, so a Tech Disc throw made in the game's " +
                          "putting mode keeps its own numbers and flies the selected engine, while a putt you " +

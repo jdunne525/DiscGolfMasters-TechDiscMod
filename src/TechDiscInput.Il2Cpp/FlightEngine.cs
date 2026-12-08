@@ -134,6 +134,9 @@ namespace TechDiscInput
         /// <summary>Whether the force-disable-wind box is on.</summary>
         internal static bool ForceDisableWind() => WindOffOption != null && WindOffOption.Value;
 
+        /// <summary>Whether the "Selected engine for every throw" box is on.</summary>
+        internal static bool AlwaysOn() => AlwaysSelected != null && AlwaysSelected.Value;
+
         /// The name Controls.EngineKey holds, trimmed, empty when the entry is missing or holds
         /// nothing.
         internal static string RawCycleKey() =>
@@ -469,6 +472,17 @@ namespace TechDiscInput
         internal static bool PuttingUsesSelected() => PuttingSelected != null && PuttingSelected.Value;
 
         /// <summary>
+        /// Whether this disc left with a throw the TechDisc servers can be asked about. A flight
+        /// request is keyed by a throw id - `POST /v2/flights` is built from that throw's speed, spin,
+        /// hyzer, nose and launch - and only an armed throw has one: a Tech Disc throw off the link, a
+        /// throw `Controls.ReplayKey` restated, a harness row. A swing of the game's own controls
+        /// reports its speed to this build only after the disc has left, so it has nothing to send,
+        /// and that is why a path cannot be put on such a swing even when
+        /// `TechDisc.AlwaysUseSelectedEngine` asks for the selection on every disc.
+        /// </summary>
+        internal static bool HasThrowToAskFor() => LaunchState.ThrownThrowId != null;
+
+        /// <summary>
         /// Which engine flies this disc, and why. Called at the release by every engine, so they
         /// cannot disagree about one throw. The repeat key's throw is told here as well: the selection
         /// is read at the release, so a press made after the cycle key moved it flies the throw on the
@@ -482,8 +496,7 @@ namespace TechDiscInput
             // rule hands that disc to the game whatever this box says.
             return FlightRule.Decide(SelectedOption(), ForceDisableWind(),
                                      ThrownByTechDisc(), Putting(throwIsPutt), debugKey,
-                                     AlwaysSelected != null && AlwaysSelected.Value,
-                                     PuttingUsesSelected(), ThrownByReplay());
+                                     AlwaysOn(), PuttingUsesSelected(), ThrownByReplay(), HasThrowToAskFor());
         }
 
         /// <summary>What the disc touching something does: a borrowed engine stops holding it, and
