@@ -1,16 +1,22 @@
 # The top of the carry curve, thrown after rows-base.csv. `engine base` again: these are
 # curve points, so the mold's carry at a speed above the fitted axis is the game's own.
-# CAP-90-retry is the Captain thrown again because its first throw met 18 trees and the
-# harness discarded it, which is the driving range's own line rather than the throw.
+#
+# The `*-retry` rows are releases thrown again because the base round lost them: a throw
+# that met something is discarded by the harness, and a swing made before the disc was
+# armed leaves no telemetry row at all. Both are the same release, so the retry stands for
+# it - the id keeps the speed it asked for and only the `-retry` suffix is added. This
+# round's are PUR-20-retry, the session's first swing, which was thrown before the disc was
+# armed, and JUD-55-retry, which met the driving range's own basket.
 # seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind,mold,engine
-1,CAP-90-retry,game,90,1828.8,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
-2,JUD-110,game,110,2235.2,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-3,JUD-120,game,120,2438.4,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-4,PUR-110,game,110,2235.2,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-5,PUR-120,game,120,2438.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-6,CAP-100,game,100,2032,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
-7,CAP-110,game,110,2235.2,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
-8,EXP-100,game,100,2032,0,0,8,0,7/5/0/175,0/0/0,Explorer,base
-9,EXP-110,game,110,2235.2,0,0,8,0,7/5/0/175,0/0/0,Explorer,base
-10,FUS-100,game,100,2032,0,0,8,0,5/6/-1/175,0/0/0,Fuse,base
-11,FUS-110,game,110,2235.2,0,0,8,0,5/6/-1/175,0/0/0,Fuse,base
+1,PUR-20-retry,game,20,406.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+2,JUD-55-retry,game,55,1117.6,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+3,JUD-110,game,110,2235.2,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+4,JUD-120,game,120,2438.4,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+5,PUR-110,game,110,2235.2,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+6,PUR-120,game,120,2438.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+7,CAP-100,game,100,2032,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
+8,CAP-110,game,110,2235.2,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
+9,EXP-100,game,100,2032,0,0,8,0,7/5/0/175,0/0/0,Explorer,base
+10,EXP-110,game,110,2235.2,0,0,8,0,7/5/0/175,0/0/0,Explorer,base
+11,FUS-100,game,100,2032,0,0,8,0,5/6/-1/175,0/0/0,Fuse,base
+12,FUS-110,game,110,2235.2,0,0,8,0,5/6/-1/175,0/0/0,Fuse,base

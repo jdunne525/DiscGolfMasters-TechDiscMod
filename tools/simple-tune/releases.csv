@@ -1,31 +1,48 @@
 # The releases the simple tune is fitted on: launch 8, nose 0, hyzer 0, spin welded to the
 # speed at 20.32 rpm per mph, the Driving Range's own line.
 #
-# BER rows ask for the account's Berg - 1/1/0/174 - because that is the disc the tune is
-# fitted for; the game has no Berg mold, so its two putter molds are thrown at these same
-# releases and the closest one over the whole speed axis is the disc the fit is read on.
-# CAP/EXP/FUS rows ask for the game's own disc numbers, and are the spot check the tune is
-# then read against. The spot discs are asked for two speeds above the speeds they are read
-# at, so that a gain's product at their top is a speed the game was thrown at.
+# Every row asks for the disc that row is thrown with, at that mold's own numbers: PUR rows
+# ask for a 3/3/-1/175 disc because the game's Pure mold is a 3/3/-1/175 disc, and the same
+# for JUD/CAP/EXP/FUS. That is the whole point of the file - the game's throw is scored
+# against the flight of the numbers that throw's mold carries, and not against some other
+# disc's flight.
+# PUR and JUD are asked at every speed on the fitted axis; CAP/EXP/FUS at the seven speeds
+# they are read at, plus two speeds above, so that a gain's product at their top is a speed
+# the flight was asked at.
 #
 # `fade` is carried because a request without it was modelled as fade 3, which is what put
 # a fade-0 disc 74 m over. It is not sent to the endpoint: the flight body takes speed,
-# glide, turn and weight only.
+# glide, turn and weight only, so what the servers do with a fade is their model of these
+# flight numbers rather than a second disc.
 id,disc,mold_type,speed,glide,turn,fade,weight_g,dia_m,mph,rpm,launchAngle,hyzerAngle,noseAngle,wobble,forehand,lefty
-BER-20,Berg,Putter,1,1,0,1,174,0.21,20,406.4,8,0,0,0,false,false
-BER-25,Berg,Putter,1,1,0,1,174,0.21,25,508,8,0,0,0,false,false
-BER-30,Berg,Putter,1,1,0,1,174,0.21,30,609.6,8,0,0,0,false,false
-BER-35,Berg,Putter,1,1,0,1,174,0.21,35,711.2,8,0,0,0,false,false
-BER-40,Berg,Putter,1,1,0,1,174,0.21,40,812.8,8,0,0,0,false,false
-BER-45,Berg,Putter,1,1,0,1,174,0.21,45,914.4,8,0,0,0,false,false
-BER-50,Berg,Putter,1,1,0,1,174,0.21,50,1016,8,0,0,0,false,false
-BER-55,Berg,Putter,1,1,0,1,174,0.21,55,1117.6,8,0,0,0,false,false
-BER-60,Berg,Putter,1,1,0,1,174,0.21,60,1219.2,8,0,0,0,false,false
-BER-65,Berg,Putter,1,1,0,1,174,0.21,65,1320.8,8,0,0,0,false,false
-BER-70,Berg,Putter,1,1,0,1,174,0.21,70,1422.4,8,0,0,0,false,false
-BER-80,Berg,Putter,1,1,0,1,174,0.21,80,1625.6,8,0,0,0,false,false
-BER-90,Berg,Putter,1,1,0,1,174,0.21,90,1828.8,8,0,0,0,false,false
-BER-100,Berg,Putter,1,1,0,1,174,0.21,100,2032,8,0,0,0,false,false
+PUR-20,Pure,Putter,3,3,-1,1,175,0.21,20,406.4,8,0,0,0,false,false
+PUR-25,Pure,Putter,3,3,-1,1,175,0.21,25,508,8,0,0,0,false,false
+PUR-30,Pure,Putter,3,3,-1,1,175,0.21,30,609.6,8,0,0,0,false,false
+PUR-35,Pure,Putter,3,3,-1,1,175,0.21,35,711.2,8,0,0,0,false,false
+PUR-40,Pure,Putter,3,3,-1,1,175,0.21,40,812.8,8,0,0,0,false,false
+PUR-45,Pure,Putter,3,3,-1,1,175,0.21,45,914.4,8,0,0,0,false,false
+PUR-50,Pure,Putter,3,3,-1,1,175,0.21,50,1016,8,0,0,0,false,false
+PUR-55,Pure,Putter,3,3,-1,1,175,0.21,55,1117.6,8,0,0,0,false,false
+PUR-60,Pure,Putter,3,3,-1,1,175,0.21,60,1219.2,8,0,0,0,false,false
+PUR-65,Pure,Putter,3,3,-1,1,175,0.21,65,1320.8,8,0,0,0,false,false
+PUR-70,Pure,Putter,3,3,-1,1,175,0.21,70,1422.4,8,0,0,0,false,false
+PUR-80,Pure,Putter,3,3,-1,1,175,0.21,80,1625.6,8,0,0,0,false,false
+PUR-90,Pure,Putter,3,3,-1,1,175,0.21,90,1828.8,8,0,0,0,false,false
+PUR-100,Pure,Putter,3,3,-1,1,175,0.21,100,2032,8,0,0,0,false,false
+JUD-20,Judge,Putter,2,4,0,0.5,175,0.21,20,406.4,8,0,0,0,false,false
+JUD-25,Judge,Putter,2,4,0,0.5,175,0.21,25,508,8,0,0,0,false,false
+JUD-30,Judge,Putter,2,4,0,0.5,175,0.21,30,609.6,8,0,0,0,false,false
+JUD-35,Judge,Putter,2,4,0,0.5,175,0.21,35,711.2,8,0,0,0,false,false
+JUD-40,Judge,Putter,2,4,0,0.5,175,0.21,40,812.8,8,0,0,0,false,false
+JUD-45,Judge,Putter,2,4,0,0.5,175,0.21,45,914.4,8,0,0,0,false,false
+JUD-50,Judge,Putter,2,4,0,0.5,175,0.21,50,1016,8,0,0,0,false,false
+JUD-55,Judge,Putter,2,4,0,0.5,175,0.21,55,1117.6,8,0,0,0,false,false
+JUD-60,Judge,Putter,2,4,0,0.5,175,0.21,60,1219.2,8,0,0,0,false,false
+JUD-65,Judge,Putter,2,4,0,0.5,175,0.21,65,1320.8,8,0,0,0,false,false
+JUD-70,Judge,Putter,2,4,0,0.5,175,0.21,70,1422.4,8,0,0,0,false,false
+JUD-80,Judge,Putter,2,4,0,0.5,175,0.21,80,1625.6,8,0,0,0,false,false
+JUD-90,Judge,Putter,2,4,0,0.5,175,0.21,90,1828.8,8,0,0,0,false,false
+JUD-100,Judge,Putter,2,4,0,0.5,175,0.21,100,2032,8,0,0,0,false,false
 CAP-30,Captain,DistanceDriver,13,5,-2,2,175,0.21,30,609.6,8,0,0,0,false,false
 CAP-40,Captain,DistanceDriver,13,5,-2,2,175,0.21,40,812.8,8,0,0,0,false,false
 CAP-50,Captain,DistanceDriver,13,5,-2,2,175,0.21,50,1016,8,0,0,0,false,false

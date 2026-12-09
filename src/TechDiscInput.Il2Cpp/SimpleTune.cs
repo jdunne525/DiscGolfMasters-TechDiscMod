@@ -10,11 +10,13 @@
 // coefficients in a cfg file: a law a person can read off a throw.
 //
 // The gain is read at the speed the disc was about to leave with, not at a constant. It replaced a
-// single x1.1, which could not hold the disc it was fitted for: the account's Berg putter's flight
-// is 0.2 m longer than the game's throw at 20 mph and 17 m longer at 100 mph, so one number was
-// wrong at one end by several metres. analysis\simple-tune\fit-report.md is that fit, with the spot
-// check of the law against faster discs beside it - a gain fitted on a putter overshoots the game's
-// speed-7 and speed-13 molds, which is the limitation of one law on every disc.
+// single x1.1, which could not hold the disc it was fitted for: the game's own `Pure` putter mold,
+// scored against TechDisc flights asked with that mold's own numbers (3/3/-1/175 - one disc on both
+// sides of the comparison), lands 0.6 m short of its own flight at 20 mph and 17 m short at 100 mph,
+// so one number was wrong at one end by several metres. analysis\simple-tune\fit-report.md is that
+// fit, with the spot check of the law against faster discs beside it - a gain fitted on a putter
+// overshoots the game's speed-7 and speed-13 molds, which is the limitation of one law on every
+// disc.
 //
 // One prefix on DiscBehaviour.Throw, at normal priority, which is after LaunchTuner's own prefix
 // on the same method (Priority.High): a Tech Disc throw's numbers, or the Launch.* keys', are on

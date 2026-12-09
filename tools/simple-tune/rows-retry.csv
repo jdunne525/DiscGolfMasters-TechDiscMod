@@ -1,0 +1,9 @@
+# The curve points the extension round lost: both of the Captain's throws above the speeds
+# it is read at met foliage, and the harness discards a throw that brushed trees rather than
+# reading a carry off it. `engine base` - they are curve points, the mold's own carry at a
+# speed. The `-retry` id says which release they stand for; the speed they asked for is the
+# one the id names. Thrown once: CAP-100-retry came back clean and CAP-110-retry met foliage
+# again, so the Captain's curve is read to 100 mph and nothing above it is claimed for it.
+# seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind,mold,engine
+1,CAP-100-retry,game,100,2032,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
+2,CAP-110-retry,game,110,2235.2,0,0,8,0,13/5/-2/175,0/0/0,Captain,base

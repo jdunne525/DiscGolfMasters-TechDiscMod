@@ -210,19 +210,32 @@ namespace TechDiscInput
         /// that applies it, the panel that lists the option and the log that says what a throw flew
         /// cannot disagree about it, and there is no config key for it - this option is these numbers.
         ///
-        /// It replaced one constant (x1.1), which could not hold the disc it was fitted for: on the
-        /// account's Berg - a 1/1/0/174 putter, the game holding no Berg mold, so its Pure putter mold
-        /// flies the Berg's releases - TechDisc's flight is 0.2 m longer than the game's throw at 20 mph
-        /// and 17 m longer at 100 mph. One number had to be wrong at one end; a gain that rises with the
-        /// speed is what the measurements ask for. The fit, the laws that were tried and the metres each
-        /// left over are written out in analysis\simple-tune\fit-report.md, read back from throws on the
-        /// Driving Range's flat field with `tools\simple-tune\fit.py`.
+        /// It replaced one constant (x1.1), which could not hold the disc it was fitted for. That
+        /// disc is the game's own `Pure` putter mold - speed 3, glide 3, turn -1, 175 g, read back
+        /// from the throws' own `mold_*` columns - and the TechDisc flights it is fitted against are
+        /// asked with those same numbers, so a game throw is scored against the flight of the disc
+        /// that throw's mold carries rather than against another disc's flight. Measured against
+        /// them, the game's Pure lands 0.6 m short of its own flight at 20 mph and 17 m short at
+        /// 100 mph: one number was wrong at one end by several metres.
+        ///
+        /// The gain rises with the speed, is highest near 76 mph and comes back down to x1.174 at
+        /// the top of the axis. That is what the throws say: the gain each speed needs runs 1.038 at
+        /// 20 mph, up to 1.283 at 80 mph and back to 1.178 at 100 mph (the axis table in
+        /// analysis\simple-tune\fit-report.md) - above roughly 80 mph the game's putter stops buying
+        /// carry per mph, so the speed its throw needs in order to land where its own flight lands
+        /// stops rising there too. The shape is the measurement's, not a taste: a law that kept rising
+        /// past 80 mph would overshoot the 100 mph row, whose own needed gain is 1.178, and no law of
+        /// fewer numbers follows these fourteen as closely - the quadratic and the linear leave 1.09 m
+        /// and 2.21 m RMS against this law's 0.73 m - while what a throw is judged by is kept: a
+        /// faster swing leaves at a faster speed. That report, the laws that were tried and the metres
+        /// each left over, is read back from throws on the Driving Range's flat field with
+        /// `tools\simple-tune\fit.py`.
         ///
         /// Nothing but the release speed is moved. The spin comes along because the game welds it to the
         /// speed, which is the launch state a disc leaving at the gained speed would have had anyway.
         internal static readonly double[] SimpleTuneGain =
         {
-            0.792028571, 0.013643300, -0.000190413, 0.000000929,
+            1.026820824, -0.000568624, 0.000143797, -0.000001234,
         };
 
         /// The release speeds the gain was fitted between, said so the log and the panel can name the
@@ -230,12 +243,13 @@ namespace TechDiscInput
         internal const double SimpleTuneAxisLow = 20.0;
         internal const double SimpleTuneAxisHigh = 100.0;
 
-        /// Where the gain is held. Below 1 the tune would take a disc under the speed the meter
-        /// reported, which the fit never asked for at any speed it measured; above the fitted top it
-        /// would be a polynomial read past the throws that fitted it. A release outside the axis is
-        /// therefore given the gain of the nearest speed that was measured.
-        internal const double SimpleTuneGainMin = 1.0;
-        internal const double SimpleTuneGainMax = 1.19;
+        /// Where the gain is held: the law's own range across the axis, read at every mph and
+        /// rounded outward. Below 1 the tune would take a disc under the speed the meter reported,
+        /// which the fit never asked for at any speed it measured, and outside the axis the law is
+        /// not read at all - see SimpleTuneSpeedScale - because past the throws that fitted it the
+        /// polynomial is a curve nobody measured.
+        internal const double SimpleTuneGainMin = 1.06;
+        internal const double SimpleTuneGainMax = 1.28;
 
         /// Where the gain lives, said in the log. It is not a config key: this option is those
         /// numbers, and a file that could move them would be a selection nobody chose.
@@ -617,13 +631,21 @@ namespace TechDiscInput
             kind == FlightEngineKind.SimpleTunedGameEngine ? SimpleTuneSpeedScale(mph) : 1.0;
 
         /// <summary>The gain at a release speed: the polynomial, inside the clamp above. A speed of
-        /// zero is the game's own speed, which is what a throw with no speed on it should be given.</summary>
+        /// zero is the game's own speed, which is what a throw with no speed on it should be given.
+        ///
+        /// The speed is brought into the axis before the law is read, not the law's answer after.
+        /// With a law that rises across the axis the two do the same thing; this one is highest in
+        /// the middle and comes back down at the top, so reading it at 400 mph would answer with
+        /// its own far end - a number no throw ever asked for - where the nearest measured speed
+        /// answers with x1.174.</summary>
         internal static double SimpleTuneSpeedScale(double mph)
         {
             if (mph <= 0.0) return 1.0;
+            var read = mph < SimpleTuneAxisLow ? SimpleTuneAxisLow
+                       : (mph > SimpleTuneAxisHigh ? SimpleTuneAxisHigh : mph);
             double g = 0.0;
             for (var i = 0; i < SimpleTuneGain.Length; i++)
-                g += SimpleTuneGain[i] * Math.Pow(mph, i);
+                g += SimpleTuneGain[i] * Math.Pow(read, i);
             return g < SimpleTuneGainMin ? SimpleTuneGainMin
                                          : (g > SimpleTuneGainMax ? SimpleTuneGainMax : g);
         }
@@ -654,14 +676,26 @@ namespace TechDiscInput
         internal static string PositionText(FlightEngineOption o) =>
             Position(o) + " of " + Options.Length;
 
-        /// <summary>The gain as it is said in a sentence: the two ends of the axis it was fitted on,
-        /// so the log, the panel and the config card all describe the same law rather than one
-        /// throw's number.</summary>
-        internal static string SpeedScaleText() =>
-            "x" + SimpleTuneSpeedScale(SimpleTuneAxisLow).ToString("0.000", CultureInfo.InvariantCulture) +
-            " at " + SimpleTuneAxisLow.ToString("0", CultureInfo.InvariantCulture) + " mph, rising to x" +
-            SimpleTuneSpeedScale(SimpleTuneAxisHigh).ToString("0.000", CultureInfo.InvariantCulture) +
-            " at " + SimpleTuneAxisHigh.ToString("0", CultureInfo.InvariantCulture) + " mph";
+        /// <summary>The gain as it is said in a sentence: the two ends of the axis and the top in
+        /// between, which are the three readings this law is known by. Read from the law rather
+        /// than typed out, so the log, the panel and the config card cannot disagree about a number
+        /// that moved.</summary>
+        internal static string SpeedScaleText()
+        {
+            var peak = SimpleTuneAxisLow;
+            var best = SimpleTuneSpeedScale(SimpleTuneAxisLow);
+            for (var mph = SimpleTuneAxisLow; mph <= SimpleTuneAxisHigh; mph += 1.0)
+            {
+                var g = SimpleTuneSpeedScale(mph);
+                if (g > best) { best = g; peak = mph; }
+            }
+            return "x" + SimpleTuneSpeedScale(SimpleTuneAxisLow).ToString("0.000", CultureInfo.InvariantCulture) +
+                   " at " + SimpleTuneAxisLow.ToString("0", CultureInfo.InvariantCulture) + " mph, rising to x" +
+                   best.ToString("0.000", CultureInfo.InvariantCulture) + " at " +
+                   peak.ToString("0", CultureInfo.InvariantCulture) + " mph and back to x" +
+                   SimpleTuneSpeedScale(SimpleTuneAxisHigh).ToString("0.000", CultureInfo.InvariantCulture) +
+                   " at " + SimpleTuneAxisHigh.ToString("0", CultureInfo.InvariantCulture) + " mph";
+        }
 
         /// <summary>The same law in the few characters the panel's engine line has: the clamp it
         /// works inside. 38 characters with the two ends at two decimals, inside the ~41 the box's

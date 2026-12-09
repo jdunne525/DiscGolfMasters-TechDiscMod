@@ -6,35 +6,37 @@
 # `noseDeg` is the game's sign (positive nose down); launch 8 with
 # Debug.LaunchAngleMode = Replace so the row's 8 degrees is the whole release angle.
 # The flightNumbers column names each mold's own numbers; a game row is flown by the mold,
-# not by those four, and they are written so a reader can see which disc each row is.
-1,JUD-20,game,20,406.4,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-2,JUD-25,game,25,508,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-3,JUD-30,game,30,609.6,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-4,JUD-35,game,35,711.2,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-5,JUD-40,game,40,812.8,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-6,JUD-45,game,45,914.4,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-7,JUD-50,game,50,1016,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-8,JUD-55,game,55,1117.6,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-9,JUD-60,game,60,1219.2,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-10,JUD-65,game,65,1320.8,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-11,JUD-70,game,70,1422.4,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-12,JUD-80,game,80,1625.6,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-13,JUD-90,game,90,1828.8,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-14,JUD-100,game,100,2032,0,0,8,0,2/4/0/175,0/0/0,Judge,base
-15,PUR-20,game,20,406.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-16,PUR-25,game,25,508,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-17,PUR-30,game,30,609.6,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-18,PUR-35,game,35,711.2,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-19,PUR-40,game,40,812.8,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-20,PUR-45,game,45,914.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-21,PUR-50,game,50,1016,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-22,PUR-55,game,55,1117.6,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-23,PUR-60,game,60,1219.2,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-24,PUR-65,game,65,1320.8,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-25,PUR-70,game,70,1422.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-26,PUR-80,game,80,1625.6,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-27,PUR-90,game,90,1828.8,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
-28,PUR-100,game,100,2032,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+# not by those four, and they are written so a reader can see which disc each row is. The
+# telemetry answers the mold's numbers back in its mold_* columns, which is where the
+# releases file takes them from.
+1,PUR-20,game,20,406.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+2,PUR-25,game,25,508,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+3,PUR-30,game,30,609.6,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+4,PUR-35,game,35,711.2,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+5,PUR-40,game,40,812.8,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+6,PUR-45,game,45,914.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+7,PUR-50,game,50,1016,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+8,PUR-55,game,55,1117.6,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+9,PUR-60,game,60,1219.2,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+10,PUR-65,game,65,1320.8,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+11,PUR-70,game,70,1422.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+12,PUR-80,game,80,1625.6,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+13,PUR-90,game,90,1828.8,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+14,PUR-100,game,100,2032,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+15,JUD-20,game,20,406.4,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+16,JUD-25,game,25,508,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+17,JUD-30,game,30,609.6,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+18,JUD-35,game,35,711.2,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+19,JUD-40,game,40,812.8,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+20,JUD-45,game,45,914.4,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+21,JUD-50,game,50,1016,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+22,JUD-55,game,55,1117.6,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+23,JUD-60,game,60,1219.2,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+24,JUD-65,game,65,1320.8,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+25,JUD-70,game,70,1422.4,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+26,JUD-80,game,80,1625.6,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+27,JUD-90,game,90,1828.8,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+28,JUD-100,game,100,2032,0,0,8,0,2/4/0/175,0/0/0,Judge,base
 29,CAP-30,game,30,609.6,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
 30,CAP-40,game,40,812.8,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
 31,CAP-50,game,50,1016,0,0,8,0,13/5/-2/175,0/0/0,Captain,base

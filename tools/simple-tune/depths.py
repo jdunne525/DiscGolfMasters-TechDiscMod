@@ -7,16 +7,18 @@ each flight is read at its own throw's touch depth (`plans\tuned-flight-within-5
 carry read at the plane the request asked for is not the same number as a disc that met the ground).
 
 `tools\techdisc-flights.py --targets --depths <file>` reads a game telemetry file whose `row_id`
-names the flight. The Berg's flights are named `BER-45`, and the throws they are scored against are
-rows of a game mold - `JUD-45`, `PUR-45` - so the mapping from mold to flight has to be written out
-before the depths can be read:
+names the flight. Each row is scored against the flight asked with that mold's own numbers, so a
+row's own id names its flight - `PUR-45` is read at the depth the Pure throw of 45 mph touched at -
+and the file is written straight from the round's telemetry:
 
-  python tools/simple-tune/depths.py --game analysis/flight-comparison/data/acc-berg-fit.csv \
-         --for JUD --out _sandbox/depths-jud.csv
+  python tools/simple-tune/depths.py --game analysis/flight-comparison/data/acc-pur-fit.csv,analysis/flight-comparison/data/acc-pur-ext.csv \
+         --out _sandbox/depths-fit.csv
 
-which writes BER-<speed> at the depth the Judge throw of that speed touched at, beside the spot
-discs' own rows at their own depths. Run it once per putter mold: which mold the Berg is read on is
-decided from the two readings, not chosen beforehand.
+`--pairs` still maps a mold to another disc's flight ids, for reading a round that asked one
+disc's flight for another mold's throw; the simple tune's own rounds need no mapping, and a fit
+that needed one would be comparing two different discs. `--for` writes one mold's rows only, which
+is how the check round is read on the disc the law was fitted on without reading the spot discs'
+rows into the same file.
 """
 
 import argparse
@@ -24,7 +26,8 @@ import os
 import re
 import sys
 
-DEFAULT_PAIRS = "JUD:BER,PUR:BER,CAP:CAP,EXP:EXP,FUS:FUS"
+# Every mold's rows stand for the flight asked with that mold's own numbers.
+DEFAULT_PAIRS = "PUR:PUR,JUD:JUD,CAP:CAP,EXP:EXP,FUS:FUS"
 
 
 def split_line(line):
@@ -50,7 +53,7 @@ def main():
                          "than one round")
     ap.add_argument("--out", required=True)
     ap.add_argument("--for", dest="mold", default="",
-                    help="write the flight ids this mold's rows stand for (empty: every row's own id)")
+                    help="write this mold's rows only (empty: every row in the file)")
     ap.add_argument("--pairs", default=DEFAULT_PAIRS)
     args = ap.parse_args()
 
@@ -81,7 +84,7 @@ def main():
            "# row_id is the flight's id; touch_above_release is how far below its release the disc",
            "# met the ground, which is the number tools/techdisc-flights.py negates into a depth.",
            "row_id,touch_above_release"]
-    written, skipped, discarded = 0, 0, 0
+    written, skipped, discarded, other = 0, 0, 0, 0
     for line in lines[1:]:
         cells = split_line(line.strip())
         rid = cells[i_id]
@@ -97,12 +100,10 @@ def main():
             skipped += 1
             continue
         code, speed = m.group(1), m.group(2)
-        flight = pairs.get(code, code)
-        if args.mold and code != args.mold and flight != code:
-            # The other putter mold's rows are not this file's depths. The spot discs ride along on
-            # whichever reading is being written, because their flights are scored against their own
-            # throws and are wanted in the same file.
+        if args.mold and code != args.mold:
+            other += 1
             continue
+        flight = pairs.get(code, code)
         try:
             depth = float(cells[i_depth])
         except ValueError:
@@ -116,8 +117,9 @@ def main():
 
     with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(out) + "\n")
-    print("wrote %s: %d depths, %d rows of the other mold left out, %d rows the harness discarded"
-          % (args.out, written, skipped, discarded))
+    print("wrote %s: %d depths, %d rows of another mold left out, %d rows the harness discarded, "
+          "%d rows with no id of the form CODE-<mph>"
+          % (args.out, written, other, discarded, skipped))
     return 0
 
 

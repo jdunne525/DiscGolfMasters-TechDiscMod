@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
-"""tools/simple-tune/fit.py - fit the simple tune's speed gain on the Berg's flights.
+"""tools/simple-tune/fit.py - fit the simple tune's speed gain against a disc's own flights.
 
 The simple tune moves one number: the mph a disc leaves with. `FlightRule` moved it by one
 constant, which cannot hold a disc whose slow throws and fast throws are wrong by different
-amounts. This reads the game's own carry-at-speed curve - thrown in the shipped game on the
-Driving Range's flat field on the `base` engine - against TechDisc's flights of the same releases,
-and answers the gain that minimises the overall carry error over the whole speed axis:
+amounts.
+
+The disc the gain is fitted on is a mold the game actually flies - the `Pure` putter - and
+TechDisc is asked for a disc with that mold's own flight numbers. One disc on both sides: a
+3-speed putter's game throw scored against a 3-speed putter's flight, so what a row leaves over is
+the game's speed scale and not the difference between two different discs. The other molds here
+are asked the same way, each for its own numbers, and they are the spot check.
+
+It reads the game's own carry-at-speed curve - thrown in the shipped game on the Driving Range's
+flat field on the `base` engine - against those flights, and answers the gain that minimises the
+overall carry error over the whole speed axis:
 
   python tools/simple-tune/fit.py ^
-      --game analysis/flight-comparison/data/acc-berg-fit2.csv ^
-      --targets analysis/simple-tune/targets-jud.csv,analysis/simple-tune/targets-pur.csv ^
+      --game analysis/flight-comparison/data/acc-pur-fit.csv ^
+      --targets analysis/simple-tune/targets.csv ^
       --out analysis/simple-tune
 
 and, once a gain is in the plugin and thrown, the round that measured it:
 
-  python tools/simple-tune/fit.py --game ...acc-berg-fit2.csv --targets ...targets-jud.csv,... ^
-      --measured analysis/flight-comparison/data/acc-berg-check.csv ^
+  python tools/simple-tune/fit.py --game ...acc-pur-fit.csv --targets ...targets.csv ^
+      --measured analysis/flight-comparison/data/acc-pur-check.csv ^
       --targets-measured analysis/simple-tune/targets-check.csv ^
       --out analysis/simple-tune
 
@@ -39,10 +47,11 @@ import os
 import re
 import sys
 
-# The game's mold to the flights it is scored against. The Berg's rows are scored on both of the
-# game's putter molds, which is the point: the game holds no Berg mold, so which putter a Berg
-# throw lands closest to is measured rather than assumed.
-DEFAULT_PAIRS = "JUD:BER,PUR:BER,CAP:CAP,EXP:EXP,FUS:FUS"
+# The game's mold to the flights it is scored against. Every mold is scored against the flight of
+# its own numbers - `PUR:PUR` - because a gain fitted by comparing two different discs answers for
+# neither of them. The mapping is here so a round that asked one disc's flight for another mold's
+# throw can still be read, not because this fit needs one.
+DEFAULT_PAIRS = "PUR:PUR,JUD:JUD,CAP:CAP,EXP:EXP,FUS:FUS"
 
 
 def read_csv(path):
@@ -82,6 +91,17 @@ def num(row, key, default=None):
 
 def clean(row):
     return (row.get("clean") or "1").strip() in ("1", "true", "yes")
+
+
+def mold_numbers(row):
+    """A row's disc as four flight numbers and a mass, read from the row's own `mold_*` columns -
+    the game saying what mold it flew, and the flight file saying what numbers it was asked with.
+    The fit is 1:1 only if these two strings match, so the report prints both."""
+    got = [num(row, k) for k in ("mold_speed", "mold_glide", "mold_turn")]
+    g = num(row, "mold_mass_kg")
+    if any(v is None for v in got) or g is None:
+        return "-"
+    return "%g/%g/%g/%g" % (got[0], got[1], got[2], round(g * 1000))
 
 
 def bare_id(row):
@@ -182,9 +202,13 @@ def carry_on(curve, v, gain, clamp):
     """The game's carry at the speed this gain puts this release at.
 
     A gain outside the clamp is scored as the clamp, because that is what the plugin does, and a
-    speed outside the measured axis is scored at the end of the axis: the game was never thrown
-    there, so the best it can say is what its fastest throw did. A row whose release is outside the
-    axis altogether is `None`, and a law is not scored on a row no throw measured."""
+    speed above the end of this mold's measured curve is read at that end: the mold was never thrown
+    up there, so the most the measurement can say is what its fastest throw did. Such a row is
+    flagged, because the error it leaves over is that mold not having been thrown faster rather
+    than the law missing it."""
+    g = min(clamp[1], max(clamp[0], gain(v)))
+    u = min(curve.hi, max(curve.lo, v * g))
+    return curve.at(u)
     g = min(clamp[1], max(clamp[0], gain(v)))
     u = min(curve.hi, max(curve.lo, v * g))
     return curve.at(u)
@@ -315,7 +339,11 @@ def main():
                     help="the saved flights read at each row's own touch depth; a comma list when "
                          "the same flights were read at more than one depth")
     ap.add_argument("--pairs", default=DEFAULT_PAIRS,
-                    help="game mold code to flight code, e.g. JUD:BER,PUR:BER,CAP:CAP")
+                    help="game mold code to flight code; identity by default, because a mold is "
+                         "scored against the flight of its own numbers")
+    ap.add_argument("--fit", default="PUR",
+                    help="the mold code the gain is fitted on - the disc both sides of the "
+                         "comparison are the same disc")
     ap.add_argument("--out", required=True)
     ap.add_argument("--degree", type=int, default=3, help="the highest polynomial degree tried")
     ap.add_argument("--old", type=float, default=1.1, help="the constant this replaces")
@@ -369,11 +397,13 @@ def main():
             t = flight_for(code, asked, num(r, "touch_above_release"))
             rows.append(dict(id=rid, code=code, ask=asked, mph=num(r, "mph"),
                              disc=(r.get("disc") or "").strip(),
+                             numbers=mold_numbers(r),
                              touch=num(r, "touch_carry"), right=num(r, "touch_right"),
                              rest=num(r, "final_carry"),
                              target=num(t, "sim_carry") if t else None,
                              target_right=num(t, "sim_right") if t else None,
                              target_name=(t.get("disc") if t else ""),
+                             target_numbers=mold_numbers(t) if t else "",
                              depth=num(t, "sim_end_below") if t else None))
 
     scored = [r for r in rows if r["target"] is not None and r["touch"] is not None and r["ask"]]
@@ -385,7 +415,7 @@ def main():
         return 2
 
     # The carry curve is every clean throw of the mold, not only the ones a flight was asked for:
-    # the gain's product at the top of the fitted axis is a speed above the speeds the Berg is
+    # the gain's product at the top of the fitted axis is a speed above the speeds the disc is
     # fitted at, and the game has to have been thrown there for the curve to say anything about it.
     thrown = {}
     for r in rows:
@@ -400,13 +430,12 @@ def main():
     curves = {c: Curve([(r["mph"], r["touch"]) for r in v if r["touch"] is not None])
               for c, v in thrown.items()}
 
-    # Which game mold stands for the Berg: the one that lands closest to the Berg's flights at the
-    # game's own speed over the whole axis.
-    berg_codes = sorted([c for c in by_code if pairs.get(c, c) == "BER"])
-    if not berg_codes:
-        print("no mold here is scored against the Berg's flights - check --pairs")
+    # The mold the law is fitted on: the disc whose own flights the gain is asked to answer for.
+    # Every other mold here is scored against its own flights too, and is read as a spot check.
+    fit_code = args.fit.strip().upper()
+    if fit_code not in by_code:
+        print("no %s rows in these rounds to fit on - check --fit" % fit_code)
         return 2
-    fit_code = min(berg_codes, key=lambda c: score(by_code[c], curves[c], lambda v: 1.0)["rms"])
     fit_rows = by_code[fit_code]
     curve = curves[fit_code]
     axis = [r["ask"] for r in fit_rows]
@@ -500,12 +529,14 @@ def main():
     now = score(fit_rows, curve, gain_at, clamp)
 
     L = []
-    L.append("# The simple tune's speed gain, retuned on the Berg")
+    L.append("# The simple tune's speed gain, retuned 1:1 on the game's own mold")
     L.append("")
     L.append("The game's carry at each speed is measured in the shipped game (`%s`: the base rounds' "
              "first touch on the Driving Range's flat field, launch 8, nose 0, spin welded to the "
              "speed, named still air, `base` engine). The target is the TechDisc flight of the same "
-             "release, read at that throw's own touch depth. `%s` rows of `%s` are fitted, %g to %g "
+             "release **asked with that mold's own flight numbers**, read at that throw's own touch "
+             "depth - one disc on both sides, so what a row leaves over is the game's speed scale "
+             "rather than the gap between two different discs. `%s` rows of `%s` are fitted, %g to %g "
              "mph; the mold's carry curve is measured out to %g mph, because a gain at the top of the "
              "axis puts the disc at a speed above the speeds it is fitted at."
              % (", ".join(os.path.basename(p.strip()) for p in args.game.split(",")),
@@ -553,33 +584,42 @@ def main():
              % args.tol)
     L.append("")
 
-    L.append("## Which game mold stands for the Berg")
+    L.append("## One disc on both sides of every row")
     L.append("")
-    L.append("The game holds no Berg mold - its prototype list is DD1, CD1 and Pure, its bag nine "
-             "molds, none of them a Berg - so a Berg release is flown by one of the game's own molds "
-             "and the fit is read on the one that lands closest to the Berg's flights. Both putters "
-             "were thrown at every Berg release for that.")
+    L.append("Each game row is scored against the flight asked with the numbers that row's own mold "
+             "carries. The mold's numbers are read back from the throw's `mold_*` columns - the game "
+             "saying what it flew - and beside them the numbers the flight request was asked with. "
+             "Where the two columns agree, the row and its target are the same disc.")
     L.append("")
-    L.append("| game mold | the Berg's rows it is scored against | RMS carry error against the Berg, "
-             "no gain | worst row |")
-    L.append("|---|---|---|---|")
-    for c in berg_codes:
+    L.append("| mold | rows fitted | the mold's numbers, off the throw | the numbers its flight was "
+             "asked with | RMS carry error, no gain | worst row |")
+    L.append("|---|---|---|---|---|---|")
+    for c in sorted(by_code):
         s = score(by_code[c], curves[c], lambda v: 1.0)
-        numbers = by_code[c][0]["target_name"] and "%s rows at 20 to %g mph" % (s["n"], max(axis))
-        L.append("| %s (%s) | %s | %s m | %s m |" % (
-            c, by_code[c][0]["disc"], numbers, fmt(s["rms"], 2), fmt(s["worst"], 2)))
+        asked = by_code[c][0]["target_numbers"] or "-"
+        L.append("| %s (%s) | %d | `%s` | `%s` | %s m | %s m |" % (
+            c, by_code[c][0]["disc"], s["n"], by_code[c][0]["numbers"], asked,
+            fmt(s["rms"], 2), fmt(s["worst"], 2)))
     L.append("")
-    L.append("`%s` (%s) is the closer of the two over the whole axis, so it is the disc the gain is "
-             "fitted on." % (fit_code, by_code[fit_code][0]["disc"]))
+    L.append("`%s` (%s, `%s`) is the disc the gain is fitted on; the others are read against their "
+            "own flights as the spot check below. One mold is fitted because one law is what the "
+            "option is - five laws, one per mold, would be five numbers a throw cannot be read with."
+            % (fit_code, by_code[fit_code][0]["disc"], by_code[fit_code][0]["numbers"]))
+    L.append("")
+    L.append("The flight endpoint takes speed, glide, turn and weight. `fade` is carried in the "
+             "release file so a reader sees the mold, but it is not sent: what the servers do with a "
+             "fade, a plastic and a mold name is their model of these flight numbers, not a second "
+             "disc. Where that model of the same numbers flies differently is part of what is left "
+             "over here, and no gain on the game's speed can answer a shape it disagrees about.")
     L.append("")
 
     L.append("## The axis, speed by speed")
     L.append("")
-    L.append("`needed` is the speed this mold would have to leave at to land on the Berg's flight, "
+    L.append("`needed` is the speed this mold would have to leave at to land on its own flight, "
              "and `needed/v` the gain that buys it on that row alone. The chosen law is one gain per "
              "speed that follows those as closely as it can; `error` is metres of carry left over.")
     L.append("")
-    L.append("| mph | game carry | Berg carry | needed speed | gain needed | gain on the law | "
+    L.append("| mph | game carry | flight carry | needed speed | gain needed | gain on the law | "
              "carry at x%s | error at x%s | carry on the law | error on it |"
              % (fmt(args.old, 2), fmt(args.old, 2)))
     L.append("|---|---|---|---|---|---|---|---|---|---|")
@@ -593,7 +633,7 @@ def main():
             fmt(new_c, 2), fmt(None if new_c is None else new_c - r["target"], 2)))
     L.append("")
     if unreachable:
-        L.append("`-` in a needed column is a Berg flight this axis cannot reach at any speed thrown "
+        L.append("`-` in a needed column is a flight this axis cannot reach at any speed thrown "
                  "here (%s): the gain there is the clamp and the row keeps the shortfall the fastest "
                  "row offers. That is the ceiling's own error, not the law's." % ", ".join(unreachable))
         L.append("")
@@ -601,18 +641,21 @@ def main():
     L.append("## The same gain on every disc measured here")
     L.append("")
     L.append("Predicted, from each mold's own measured carry curve against its own flights - the "
-             "spot check of a gain fitted on one disc against discs of other speeds.")
+             "spot check of a gain fitted on one disc against discs of other speeds. `curve read "
+             "to` is the fastest throw that mold has in the rounds: where the gain puts a release "
+             "above it, the curve can only answer with its own top and errors.csv flags that row - "
+             "the error there is the mold not having been thrown up there, not the law missing it.")
     L.append("")
-    L.append("| mold | rows | mean, no gain | mean x%s | mean on the law | worst no gain | "
-             "worst x%s | worst on the law |" % (fmt(args.old, 2), fmt(args.old, 2)))
-    L.append("|---|---|---|---|---|---|---|---|")
+    L.append("| mold | rows | curve read to | mean, no gain | mean x%s | mean on the law | "
+             "worst no gain | worst x%s | worst on the law |" % (fmt(args.old, 2), fmt(args.old, 2)))
+    L.append("|---|---|---|---|---|---|---|---|---|")
     for c in sorted(by_code):
         a = score(by_code[c], curves[c], lambda v: 1.0)
         b = score(by_code[c], curves[c], lambda v: args.old)
         d = score(by_code[c], curves[c], gain_at, clamp)
-        L.append("| %s (%s) | %d | %s m | %s m | %s m | %s m | %s m | %s m |" % (
-            c, by_code[c][0]["disc"], a["n"], fmt(a["mean"], 2), fmt(b["mean"], 2), fmt(d["mean"], 2),
-            fmt(a["worst"], 2), fmt(b["worst"], 2), fmt(d["worst"], 2)))
+        L.append("| %s (%s) | %d | %g mph | %s m | %s m | %s m | %s m | %s m | %s m |" % (
+            c, by_code[c][0]["disc"], a["n"], curves[c].hi, fmt(a["mean"], 2), fmt(b["mean"], 2),
+            fmt(d["mean"], 2), fmt(a["worst"], 2), fmt(b["worst"], 2), fmt(d["worst"], 2)))
     L.append("")
     L.append("RMS carry, the same rows:")
     L.append("")
@@ -647,6 +690,22 @@ def main():
                     fmt(max(abs(e) for e in err), 2),
                     fmt(math.sqrt(sum(e * e for e in err) / len(err)), 2)))
         L.append("")
+        L.append("The same rows by mold, the fitted disc first - every one of them scored against "
+                 "the flight of its own mold:")
+        L.append("")
+        L.append("| mold | rows | mean | worst | RMS |")
+        L.append("|---|---|---|---|---|")
+        order = [args.fit] + [c for c in sorted({m["code"] for m in measured}) if c != args.fit]
+        for c in order:
+            e = [m["touch"] - m["target"] for m in measured if m["code"] == c]
+            if e:
+                L.append("| %s (%s)%s | %d | %s m | %s m | %s m |" % (
+                    c, by_code[c][0]["disc"] if c in by_code else "",
+                    " - **fitted on**" if c == args.fit else "",
+                    len(e), fmt(sum(abs(x) for x in e) / len(e), 2),
+                    fmt(max(abs(x) for x in e), 2),
+                    fmt(math.sqrt(sum(x * x for x in e) / len(e)), 2)))
+        L.append("")
 
     L.append("## Sideways")
     L.append("")
@@ -675,13 +734,16 @@ def main():
     L.append("")
     L.append("## What is outside this fit")
     L.append("")
-    L.append("* %g to %g mph is the axis the gain is fitted on and %g mph is where the carry curve was "
-             "measured to; a throw outside the axis is given the clamp, not an extrapolation of the law."
+    L.append("* %g to %g mph is the axis the gain is fitted on and %g mph is where the fitted "
+             "mold's carry curve was measured to; a release outside the axis is given the gain of "
+             "the nearest speed inside it, never the polynomial read past the throws that fitted it."
              % (min(axis), max(axis), curve.hi))
-    L.append("* The Berg's flight is scored against the game's `%s` mold, because that is what a Berg "
-             "release actually flies in this game. The mold's own shape is part of the disagreement, "
-             "and the gain answers the pair rather than a Berg-shaped mold."
-             % by_code[fit_code][0]["disc"])
+    L.append("* The gain is fitted on one mold - `%s` (%s, `%s`) - and every disc is then read on "
+             "that one law. The spot check above says where it overshoots a faster mold, and the "
+             "tuned game engine is the option that answers a disc's own numbers."
+             % (fit_code, by_code[fit_code][0]["disc"], by_code[fit_code][0]["numbers"]))
+    L.append("* The flight is asked with the mold's speed, glide, turn and weight; the servers' own "
+             "fade, plastic and mold model come with them and are not a second disc here.")
     L.append("* First touch on a flat field with the wind off: roll, a hole's terrain and a breeze are "
              "not in the numbers this reads.")
     L.append("* The gain moves the release speed only. Spin comes along because the game welds it to "
@@ -697,20 +759,25 @@ def main():
     with open(errors, "w", encoding="utf-8", newline="\n") as f:
         f.write("# One row per disc-speed pair: the game's own first touch, the flight that release "
                 "made on the TechDisc servers, and what the chosen gain leaves over.\n")
-        f.write("code,disc,row_id,asked_mph,game_carry,target_carry,target_disc,touch_depth,"
-                "needed_gain,gain_on_law,carry_at_old,old_error,carry_on_law,law_error,"
+        f.write("code,disc,row_id,asked_mph,mold_numbers,game_carry,target_carry,target_disc,"
+                "flight_numbers,touch_depth,"
+                "needed_gain,gain_on_law,release_on_law,held_at_curve_top,"
+                "carry_at_old,old_error,carry_on_law,law_error,"
                 "game_right,target_right\n")
         for c in sorted(by_code):
             cur = curves[c]
             for r in by_code[c]:
                 v = r["ask"]
                 u = cur.speed_for(r["target"])
-                old_c = cur.at(v * args.old)
-                new_c = cur.at(min(curve.hi, v * gain_at(v)))
+                on_law = v * gain_at(v)
+                held = 1 if on_law > cur.hi else 0
+                old_c = cur.at(min(cur.hi, v * args.old))
+                new_c = cur.at(min(cur.hi, on_law))
                 f.write(",".join([
-                    c, r["disc"], r["id"], fmt(v, 1), fmt(r["touch"], 3), fmt(r["target"], 3),
-                    r["target_name"], fmt(r["depth"], 3),
-                    fmt(u / v, 4) if u else "", fmt(gain_at(v), 4),
+                    c, r["disc"], r["id"], fmt(v, 1), r["numbers"], fmt(r["touch"], 3),
+                    fmt(r["target"], 3),
+                    r["target_name"], r.get("target_numbers") or "", fmt(r["depth"], 3),
+                    fmt(u / v, 4) if u else "", fmt(gain_at(v), 4), fmt(on_law, 1), str(held),
                     fmt(old_c, 3), fmt(None if old_c is None else old_c - r["target"], 3),
                     fmt(new_c, 3), fmt(None if new_c is None else new_c - r["target"], 3),
                     fmt(r["right"], 3), fmt(r["target_right"], 3)]) + "\n")

@@ -2085,14 +2085,17 @@ namespace TechDiscPanelCheck
                   FlightRule.SpeedScale(FlightEngineKind.SimpleTunedGameEngine, 55) ==
                       FlightRule.SimpleTuneSpeedScale(55) &&
                   FlightRule.SimpleTuneSpeedScale(55) > FlightRule.SimpleTuneSpeedScale(25));
-            Check("and the gain holds across the axis it was fitted on, never falling as a throw gets faster",
-                  SimpleTuneGainRisesAcrossItsAxis());
+            Check("and the gain holds inside the clamp it was fitted to across its axis, and keeps " +
+                  "a faster throw leaving at a faster speed",
+                  SimpleTuneGainHoldsAcrossItsAxis());
             Check("it is clamped at both ends: no throw is taken under the speed the meter reported, " +
-                  "and none above the fitted top",
-                  FlightRule.SimpleTuneGainMin == 1.0 &&
+                  "and a release outside the axis is given the gain of the nearest speed inside it",
+                  FlightRule.SimpleTuneGainMin >= 1.0 &&
                   FlightRule.SimpleTuneSpeedScale(0) == 1.0 &&
-                  FlightRule.SimpleTuneSpeedScale(5) == FlightRule.SimpleTuneGainMin &&
-                  FlightRule.SimpleTuneSpeedScale(400) == FlightRule.SimpleTuneGainMax);
+                  FlightRule.SimpleTuneSpeedScale(5) ==
+                      FlightRule.SimpleTuneSpeedScale(FlightRule.SimpleTuneAxisLow) &&
+                  FlightRule.SimpleTuneSpeedScale(400) ==
+                      FlightRule.SimpleTuneSpeedScale(FlightRule.SimpleTuneAxisHigh));
             Check("the gain is said as the law it is - the two ends of the axis, which is what the " +
                   "panel and the log both read",
                   FlightRule.SpeedScaleText().Contains("at 20 mph") &&
@@ -2185,23 +2188,40 @@ namespace TechDiscPanelCheck
         }
 
         /// <summary>
-        /// The simple tune's gain read at every speed on the axis it was fitted on: a faster throw is
-        /// never given a smaller gain, and every reading stays inside the clamp. A law that dipped on
-        /// the axis would make the mph on the panel disagree with the mph the disc left with, which is
-        /// the one thing this option's whole shape depends on.
+        /// The simple tune's gain read at every speed on the axis it was fitted on. Three things
+        /// hold: every reading is inside the clamp, no reading is under 1 (below 1 the tune would
+        /// take a disc under the speed the meter reported), and the speed a disc leaves with rises
+        /// with the speed the meter reported - which is the ordering a throw is judged by, and the
+        /// one a person reads off the panel against the mph on it.
+        ///
+        /// The gain itself is not monotone. The fitted law rises to its highest near the middle of
+        /// the axis and comes back down at the top, because the game's putter stops buying carry up
+        /// there while its flight numbers keep going; forcing the law to rise across the whole axis
+        /// costs a metre of carry at the top, so the shape is the measurement's and the check is on
+        /// what the throw sees. The clamp is the law's own range on the axis, read at every mph and
+        /// rounded outward, so a release outside the axis is held at a number the throws measured.
         /// </summary>
-        private static bool SimpleTuneGainRisesAcrossItsAxis()
+        private static bool SimpleTuneGainHoldsAcrossItsAxis()
         {
-            var last = 0.0;
+            var lastOut = 0.0;
+            var lo = double.MaxValue;
+            var hi = 0.0;
             for (var mph = FlightRule.SimpleTuneAxisLow;
-                 mph <= FlightRule.SimpleTuneAxisHigh; mph += 5.0)
+                 mph <= FlightRule.SimpleTuneAxisHigh; mph += 1.0)
             {
+                var raw = 0.0;
+                for (var i = 0; i < FlightRule.SimpleTuneGain.Length; i++)
+                    raw += FlightRule.SimpleTuneGain[i] * Math.Pow(mph, i);
                 var gain = FlightRule.SimpleTuneSpeedScale(mph);
-                if (gain < last || gain < FlightRule.SimpleTuneGainMin ||
-                    gain > FlightRule.SimpleTuneGainMax) return false;
-                last = gain;
+                if (raw < lo) lo = raw;
+                if (raw > hi) hi = raw;
+                if (gain < FlightRule.SimpleTuneGainMin || gain > FlightRule.SimpleTuneGainMax) return false;
+                if (gain < 1.0 || mph * gain <= lastOut) return false;
+                lastOut = mph * gain;
             }
-            return last > 1.0;
+            return lastOut > 1.0 && hi > lo &&
+                   Math.Abs(Math.Floor(lo * 100.0) / 100.0 - FlightRule.SimpleTuneGainMin) < 1e-9 &&
+                   Math.Abs(Math.Ceiling(hi * 100.0) / 100.0 - FlightRule.SimpleTuneGainMax) < 1e-9;
         }
 
         /// <summary>
