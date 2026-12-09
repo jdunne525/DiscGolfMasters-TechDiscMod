@@ -179,6 +179,7 @@ namespace TechDiscInput
             new DebugKey("Debug", "ThrowScriptFile", true),
             new DebugKey("Debug", "RecordFlight", false),
             new DebugKey("Debug", "FixDisc", false),
+            new DebugKey("Debug", "DiscListFile", true),
             new DebugKey("Debug", "NoWind", false),
             new DebugKey("Debug", "WindOverride", true),
             new DebugKey("Debug", "AeroProbeFile", true),
@@ -859,16 +860,19 @@ namespace TechDiscInput
         /// in StatusHud.
         /// </summary>
         internal static string PanelEngineLine(FlightEngineOption o, bool forceDisableWind,
-                                               bool tuningRead = true)
+                                               bool tuningRead = true, string tier = null)
         {
             switch (o)
             {
                 case FlightEngineOption.SimpleTunedBaseGame:
                     return "engine  game physics, speed x" + SpeedScaleText();
                 case FlightEngineOption.TunedBaseGameEngine:
-                    // 36 characters with the file named, inside the box's ~41.
-                    return tuningRead ? "engine  game physics, tuned"
-                                      : "engine  game physics, no tuning file";
+                    // 39 characters with the tier named, inside the box's ~41. The tier is the one the
+                    // last disc on this option was looked up in, which is the disc the panel's other
+                    // lines are about; before any throw there is no tier to name.
+                    if (!tuningRead) return "engine  game physics, no tuning file";
+                    return string.IsNullOrEmpty(tier) ? "engine  game physics, tuned"
+                                                      : "engine  game physics, tuned " + tier;
                 case FlightEngineOption.TechDiscNoWind:
                     return "engine  Tech Disc flight, no wind";
                 case FlightEngineOption.TechDiscWithWind:
@@ -898,8 +902,16 @@ namespace TechDiscInput
         {
             var m = string.IsNullOrEmpty(moldType) ? "this disc" : moldType;
             var f = string.IsNullOrEmpty(source) ? "the tuning" : source;
-            var from = which == "mold" ? "its own section of " + f
+            // Which tier of plans\tuned-flight-every-disc.md's transform answered, said out because a
+            // disc that landed on the base flies something nobody fitted, and a disc that landed on
+            // the law flies numbers computed from its own mold rather than numbers fitted on it.
+            var from = which == "correction" ? "its own correction in " + f + ", on top of the numbers of its class"
+                       : which == "disc" ? "its own section in " + f + ", fitted on six throws of it or more,"
+                                          + " so its curve side moved with its sideways accelerations"
+                       : which == "mold" ? "its own section of " + f
                        : which == "class" ? "the section of its class in " + f
+                       : which == "law" ? "the law of " + f + " - the two sideways accelerations computed from"
+                                         + " its own mold numbers, on its own curve asset"
                        : "the base of " + f + ", because " + f + " holds no section for " + m;
             return "tuned flight: " + m + " flies " + from +
                    (moves ? ""

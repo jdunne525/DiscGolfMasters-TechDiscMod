@@ -68,6 +68,12 @@ namespace TechDiscPhysics
         /// row carry them.</summary>
         public double TurnNumber;
         public double FadeNumber;
+        /// <summary>The mold's speed and glide ratings. They fly nothing - the curves and the mass
+        /// do the flying - but they are what the law reads: plans\tuned-flight-every-disc.md's
+        /// transform takes the two accelerations from a mold's own ratings, and a rating nobody
+        /// recorded would be a law fitted on a guess.</summary>
+        public double SpeedRating;
+        public double GlideRating;
         public string Label = "";
     }
 

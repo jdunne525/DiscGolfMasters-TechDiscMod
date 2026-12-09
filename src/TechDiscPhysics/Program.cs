@@ -167,6 +167,28 @@ namespace TechDiscPhysics
             string bounds = o.Value("bounds", "fine").ToLowerInvariant();
             ParamSet tuneParams = bounds == "coarse" ? ParamSet.Coarse() : ParamSet.Fine();
             Console.WriteLine("stage 2 bounds: " + bounds);
+
+            // The roster fit (plans\tuned-flight-every-disc.md): a file whose class tables are accepted
+            // and must not be re-fitted, with the new discs corrected on top of them and the law
+            // regressed over those corrections. Without it the fit is round 6's method unchanged.
+            string classBasisPath = o.Value("class-basis", null);
+            TuningFile classBasis = null;
+            if (classBasisPath != null)
+            {
+                if (!File.Exists(classBasisPath))
+                {
+                    Console.WriteLine("no class basis at " + classBasisPath);
+                    return 1;
+                }
+                List<string> cp = new List<string>();
+                classBasis = TuningFile.FromCfg(File.ReadAllText(classBasisPath), out cp);
+                foreach (string p in cp) problems.Add(p);
+                Console.WriteLine("class basis: " + classBasisPath + " (sections for "
+                                  + string.Join(", ", classBasis.ClassSections().ToArray())
+                                  + "), kept as accepted; a class with no section there is fitted on"
+                                  + " the flights its thrown discs pooled");
+            }
+
             // The measured metres between the model's landing and the shipped game's first touch.
             // It is applied by default when the file is there, because what the game is handed is
             // the edit that puts the shipped disc on TechDisc's flight, not the edit that puts the
@@ -182,7 +204,7 @@ namespace TechDiscPhysics
 
             TuningRun run = Tuner.Run(gameCases, techCases, basis, restarts, seed, 60,
                                       o.Flag("no-calibrate"), wind, Console.WriteLine, tuneParams,
-                                      curveText, bias);
+                                      curveText, bias, classBasis);
             run.UsedCapturedCurves = curveText != null;
             run.GameBiasFile = bias == null || bias.IsEmpty() ? null : biasArg;
             foreach (string p in problems) run.Notes.Add(p);
@@ -205,8 +227,52 @@ namespace TechDiscPhysics
             // `model-combined.cfg` is the same numbers as tuned-flight.cfg, written under the
             // tuner's own name so that "what the game is handed" and "what the model flew" are two
             // files a reader can diff rather than one file and a claim.
-            TuningFile gameFile = Report.GameFileOf(run);
-            if (!gameFile.Base.IsIdentity() || gameFile.Sections.Count > 0)
+            TuningFile gameFile = classBasis != null ? Report.RosterFileOf(run) : Report.GameFileOf(run);
+            if (classBasis != null)
+            {
+                List<string> sectioned = new List<string>();
+                foreach (string d in run.CorrectedDiscs())
+                    if (run.FullDiscSections.Contains(d)) sectioned.Add(d);
+                List<string> corrected = new List<string>();
+                foreach (string d in run.CorrectedDiscs())
+                    if (!run.FullDiscSections.Contains(d)) corrected.Add(d);
+                Report.WriteTuningFile(gameFile, Path.Combine(outDir, "tuned-flight.cfg"),
+                                       "Roster fit: " + run.TechCases.Count + " TechDisc flights of "
+                                       + Report.CountDiscs(run.TechCases) + " discs, wind zero, over the accepted "
+                                       + "class tables of " + classBasisPath + ". Class tables kept as accepted: "
+                                       + string.Join(", ", classBasis.ClassSections().ToArray())
+                                       + "; corrections on three rows of a disc (two sideways accelerations over "
+                                       + "the class): " + string.Join(", ", corrected.ToArray())
+                                       + (sectioned.Count > 0
+                                           ? "; sections of their own, fitted on " + Tuner.MinTechForMoldTune
+                                             + " rows or more (curve side included): "
+                                             + string.Join(", ", sectioned.ToArray())
+                                           : "")
+                                       + "; the law for a disc nobody threw: "
+                                       + (run.Law != null && run.Law.Law.HasTerms() ? run.Law.Law.ToString() : "not fitted")
+                                       + ". Read by TechDisc.TunedFlight: name, then mold type, then class, "
+                                       + "then law, then base.");
+                Console.WriteLine();
+                Console.WriteLine("wrote " + Path.Combine(outDir, "tuned-flight.cfg") + " (roster fit)");
+                foreach (string disc in run.CorrectedDiscs())
+                    Console.WriteLine("  [" + disc + "] on " + run.DiscClass[disc] + ": "
+                                      + run.CorrectionSection[disc]);
+                if (run.Law != null && run.Law.Law.HasTerms())
+                {
+                    Console.WriteLine("  [Law]: " + run.Law.Law);
+                    Console.WriteLine("  law held-out error: turn " + Num3(run.Law.LooRmseTurn)
+                                      + ", fade " + Num3(run.Law.LooRmseFade)
+                                      + " m/s^2 per number, in-sample turn " + Num3(run.Law.FitRmseTurn)
+                                      + ", fade " + Num3(run.Law.FitRmseFade));
+                    List<string> ld = new List<string>(run.Law.LooTurnByDisc.Keys);
+                    ld.Sort(StringComparer.OrdinalIgnoreCase);
+                    foreach (string d in ld)
+                        Console.WriteLine("    " + d + ": held-out turn " + Num3(run.Law.LooTurnByDisc[d])
+                                          + (run.Law.LooFadeByDisc.ContainsKey(d)
+                                             ? ", held-out fade " + Num3(run.Law.LooFadeByDisc[d]) : ", fade not exercised"));
+                }
+            }
+            else if (!gameFile.Base.IsIdentity() || gameFile.Sections.Count > 0)
                 Report.WriteTuningFile(gameFile, Path.Combine(outDir, "tuned-flight.cfg"),
                                        "Fitted " + run.TechCases.Count + " TechDisc flights, wind zero, "
                                        + (run.Calibrate == null ? "on the curves it flies" : "from a model calibrated on "
@@ -330,11 +396,23 @@ namespace TechDiscPhysics
                 // A game row is the game flying itself with the option off, so the model stands for
                 // it with the calibration of its mold alone. A TechDisc row is the game flying the
                 // tuned disc, and tuned-flight.cfg carries the whole edit - stage 1's calibration is
-                // inside it - so that file alone is the tuned flight, exactly as the game reads it.
-                // Composing the calibration under it again would correct the disc twice.
-                Func<string, AeroTuning> which = mold => side == "game" ? cal.For(mold) : file.For(mold);
+                // inside it - so that file alone is the tuned flight, exactly as the game reads it:
+                // the disc's own section by name, then its mold type, then its class, then the law
+                // computed from its mold's fields, then the base. Composing the calibration under it
+                // again would correct the disc twice.
+                Dictionary<string, int> tierCount = new Dictionary<string, int>();
+                Func<FlightCase, AeroTuning> which = c =>
+                {
+                    if (side == "game") return cal.For(c.Throw.MoldType);
+                    TuningTier tier;
+                    AeroTuning t = file.For(c.Throw.Disc, c.Throw.MoldType, c.Throw.SpeedRating,
+                                           c.Throw.TurnNumber, c.Throw.FadeNumber, c.Throw.MassKg, out tier);
+                    string k = tier.ToString();
+                    int n; tierCount.TryGetValue(k, out n); tierCount[k] = n + 1;
+                    return t;
+                };
 
-                Dictionary<string, double> err = MeanAbsOver(cases, sim, which);
+                Dictionary<string, double> err = MeanAbsOverCase(cases, sim, which);
                 double worstC = double.NaN, worstR = double.NaN;
                 string worstLabel = "", worstDisc = "";
                 Dictionary<string, int> nBy = new Dictionary<string, int>();
@@ -343,7 +421,7 @@ namespace TechDiscPhysics
                 foreach (FlightCase c in cases)
                 {
                     FlightResult r;
-                    try { r = sim(c, which(c.Throw.MoldType)); }
+                    try { r = sim(c, which(c)); }
                     catch (Exception) { continue; }
                     double dc = r.CarryM - c.Target.CarryM;
                     double dr = r.RightM - c.Target.RightM;
@@ -387,10 +465,18 @@ namespace TechDiscPhysics
                                       + " m, mean right "
                                       + (sumR[mold] / nBy[mold]).ToString("0.00", CultureInfo.InvariantCulture)
                                       + " m, worst carry "
-                                      + WorstOf(cases, sim, which, mold, true).ToString("0.00", CultureInfo.InvariantCulture)
+                                      + WorstOfCase(cases, sim, which, mold, true).ToString("0.00", CultureInfo.InvariantCulture)
                                       + " m, worst right "
-                                      + WorstOf(cases, sim, which, mold, false).ToString("0.00", CultureInfo.InvariantCulture)
+                                      + WorstOfCase(cases, sim, which, mold, false).ToString("0.00", CultureInfo.InvariantCulture)
                                       + " m");
+                if (tierCount.Count > 0)
+                {
+                    List<string> tiers = new List<string>(tierCount.Keys);
+                    tiers.Sort();
+                    List<string> said = new List<string>();
+                    foreach (string t in tiers) said.Add(t + " " + tierCount[t]);
+                    Console.WriteLine("  tiers the discs were looked up in: " + string.Join(", ", said.ToArray()));
+                }
                 Console.WriteLine("  worst carry " + worstC.ToString("0.00", CultureInfo.InvariantCulture)
                                   + " m (" + worstDisc + " `" + worstLabel + "`), worst right "
                                   + worstR.ToString("0.00", CultureInfo.InvariantCulture) + " m");
@@ -398,9 +484,9 @@ namespace TechDiscPhysics
                 {
                     // The same rows with the option off - the calibration alone, no tune - which is
                     // the flight the tune is buying, and the model's stand for the untuned game.
-                    double offC = WorstOf(cases, sim, mold => cal.For(mold), null, true);
-                    double offR = WorstOf(cases, sim, mold => cal.For(mold), null, false);
-                    Dictionary<string, double> errOff = MeanAbsOver(cases, sim, mold => cal.For(mold));
+                    double offC = WorstOfCase(cases, sim, c => cal.For(c.Throw.MoldType), null, true);
+                    double offR = WorstOfCase(cases, sim, c => cal.For(c.Throw.MoldType), null, false);
+                    Dictionary<string, double> errOff = MeanAbsOverCase(cases, sim, c => cal.For(c.Throw.MoldType));
                     double meanC; errOff.TryGetValue("carry", out meanC);
                     double meanR; errOff.TryGetValue("right", out meanR);
                     Console.WriteLine("  the same rows with the option off, calibration alone: mean carry "
@@ -450,13 +536,18 @@ namespace TechDiscPhysics
                         foreach (FlightCase c in cases)
                         {
                             FlightResult r;
-                            try { r = asGame(c, which(c.Throw.MoldType)); }
+                            try { r = asGame(c, which(c)); }
                             catch (Exception) { continue; }
                             double dc = r.CarryM - c.Target.CarryM;
                             double dr = r.RightM - c.Target.RightM;
                             if (double.IsNaN(dc) || double.IsNaN(dr)) continue;
                             if (double.IsNaN(gC) || Math.Abs(dc) > Math.Abs(gC))
-                            { gC = dc; gLabel = c.Throw.Label; gDisc = c.Throw.MoldType; }
+                            {
+                                gC = dc;
+                                gLabel = c.Throw.Label;
+                                gDisc = string.IsNullOrEmpty(c.Throw.Disc) ? c.Throw.MoldType
+                                       : c.Throw.Disc + ", " + c.Throw.MoldType;
+                            }
                             if (double.IsNaN(gR) || Math.Abs(dr) > Math.Abs(gR)) gR = dr;
                             string k = c.Throw.MoldType ?? "";
                             int n; gN.TryGetValue(k, out n); gN[k] = n + 1;
@@ -473,10 +564,38 @@ namespace TechDiscPhysics
                                               + " m, mean right "
                                               + (gSumR[mold] / gN[mold]).ToString("0.00", CultureInfo.InvariantCulture)
                                               + " m, worst carry "
-                                              + WorstOf(cases, asGame, which, mold, true).ToString("0.00", CultureInfo.InvariantCulture)
+                                              + WorstOfCase(cases, asGame, which, mold, true).ToString("0.00", CultureInfo.InvariantCulture)
                                               + " m, worst right "
-                                              + WorstOf(cases, asGame, which, mold, false).ToString("0.00", CultureInfo.InvariantCulture)
+                                              + WorstOfCase(cases, asGame, which, mold, false).ToString("0.00", CultureInfo.InvariantCulture)
                                               + " m");
+                        // Per disc, because plans\tuned-flight-every-disc.md's gate is the worst row of
+                        // each disc and not the worst row of the run: five fairway drivers averaging 4 m
+                        // can still hold one disc at 18 m.
+                        Dictionary<string, int> dN = new Dictionary<string, int>();
+                        foreach (FlightCase c in cases)
+                        {
+                            string k = string.IsNullOrEmpty(c.Throw.Disc) ? (c.Throw.MoldType ?? "") : c.Throw.Disc;
+                            int n; dN.TryGetValue(k, out n); dN[k] = n + 1;
+                        }
+                        List<string> discs = new List<string>(dN.Keys);
+                        discs.Sort(StringComparer.OrdinalIgnoreCase);
+                        bool allDiscs = true;
+                        foreach (string disc in discs)
+                        {
+                            double dc = WorstOfDisc(cases, asGame, which, disc, true);
+                            double dr = WorstOfDisc(cases, asGame, which, disc, false);
+                            bool dok = !double.IsNaN(dc) && !double.IsNaN(dr)
+                                       && Math.Abs(dc) <= tolerance && Math.Abs(dr) <= tolerance;
+                            if (!dok) allDiscs = false;
+                            Console.WriteLine("    " + disc + " (" + dN[disc] + " throws): worst carry "
+                                              + Fmt(dc) + " m, worst right " + Fmt(dr) + " m  "
+                                              + (double.IsNaN(dc) || double.IsNaN(dr) ? "no rows to read"
+                                                 : (dok ? "inside " : "over ")
+                                                 + tolerance.ToString("0.0", CultureInfo.InvariantCulture) + " m"));
+                        }
+                        Console.WriteLine("    every disc's worst row inside "
+                                          + tolerance.ToString("0.0", CultureInfo.InvariantCulture)
+                                          + " m on carry and sideways: " + (allDiscs ? "yes" : "no"));
                         bool gok = !double.IsNaN(gC) && !double.IsNaN(gR)
                                    && Math.Abs(gC) <= tolerance && Math.Abs(gR) <= tolerance;
                         Console.WriteLine("    worst carry "
@@ -501,16 +620,16 @@ namespace TechDiscPhysics
         /// its own mold is given. `Tuner.MeanAbs` takes one tuning for every case, which for a
         /// sectioned file is not what was flown: the mean a reader compares against the worst row
         /// has to be the mean of the same flights the worst row is read from.</summary>
-        private static Dictionary<string, double> MeanAbsOver(List<FlightCase> cases,
-                                                              Func<FlightCase, AeroTuning, FlightResult> sim,
-                                                              Func<string, AeroTuning> which)
+        private static Dictionary<string, double> MeanAbsOverCase(List<FlightCase> cases,
+                                                                  Func<FlightCase, AeroTuning, FlightResult> sim,
+                                                                  Func<FlightCase, AeroTuning> which)
         {
             Dictionary<string, double> sum = new Dictionary<string, double>();
             Dictionary<string, int> n = new Dictionary<string, int>();
             foreach (FlightCase c in cases)
             {
                 FlightResult r;
-                try { r = sim(c, which(c.Throw.MoldType)); }
+                try { r = sim(c, which(c)); }
                 catch (Exception) { continue; }
                 foreach (FlightMetric m in FlightMetrics.All)
                 {
@@ -547,15 +666,35 @@ namespace TechDiscPhysics
 
         /// <summary>The largest |error| one mold's rows show, so a report can name the disc that
         /// fails rather than only the average that passes.</summary>
-        private static double WorstOf(List<FlightCase> cases, Func<FlightCase, AeroTuning, FlightResult> sim,
-                                      Func<string, AeroTuning> which, string mold, bool carry)
+        private static double WorstOfCase(List<FlightCase> cases, Func<FlightCase, AeroTuning, FlightResult> sim,
+                                         Func<FlightCase, AeroTuning> which, string mold, bool carry)
         {
             double worst = double.NaN;
             foreach (FlightCase c in cases)
             {
                 if (mold != null && (c.Throw.MoldType ?? "") != mold) continue;
                 FlightResult r;
-                try { r = sim(c, which(c.Throw.MoldType)); }
+                try { r = sim(c, which(c)); }
+                catch (Exception) { continue; }
+                double d = carry ? r.CarryM - c.Target.CarryM : r.RightM - c.Target.RightM;
+                if (double.IsNaN(d)) continue;
+                if (double.IsNaN(worst) || Math.Abs(d) > Math.Abs(worst)) worst = d;
+            }
+            return worst;
+        }
+
+        /// <summary>The same question for one disc, by name: the gate is each disc's worst row, so a
+        /// run is reported disc by disc rather than as one worst row over the roster.</summary>
+        private static double WorstOfDisc(List<FlightCase> cases, Func<FlightCase, AeroTuning, FlightResult> sim,
+                                         Func<FlightCase, AeroTuning> which, string disc, bool carry)
+        {
+            double worst = double.NaN;
+            foreach (FlightCase c in cases)
+            {
+                string k = string.IsNullOrEmpty(c.Throw.Disc) ? (c.Throw.MoldType ?? "") : c.Throw.Disc;
+                if (!k.Equals(disc ?? "", StringComparison.OrdinalIgnoreCase)) continue;
+                FlightResult r;
+                try { r = sim(c, which(c)); }
                 catch (Exception) { continue; }
                 double d = carry ? r.CarryM - c.Target.CarryM : r.RightM - c.Target.RightM;
                 if (double.IsNaN(d)) continue;
@@ -623,7 +762,17 @@ namespace TechDiscPhysics
             foreach (FlightCase c in cases)
             {
                 FlightResult r;
-                try { r = sim(c, file.For(c.Throw.MoldType)); }
+                // The disc the row names, not merely its class: a file that gives one disc a section
+                // of its own is asked what that disc flies, and reading the row by mold type alone
+                // would answer with the class table - the same mistake that made a measured game
+                // transfer compare a disc's own game flight against its class's model flight.
+                TuningTier readTier;
+                try
+                {
+                    r = sim(c, file.For(c.Throw.Disc, c.Throw.MoldType, c.Throw.SpeedRating,
+                                        c.Throw.TurnNumber, c.Throw.FadeNumber, c.Throw.MassKg,
+                                        out readTier));
+                }
                 catch (Exception) { continue; }
                 if (double.IsNaN(r.CarryM)) continue;
                 flown++;
@@ -789,6 +938,12 @@ namespace TechDiscPhysics
             return double.IsNaN(v) || double.IsInfinity(v) ? "n/a" : v.ToString("0.000", CultureInfo.InvariantCulture);
         }
 
+        /// A number a reader compares against a gate, in metres, or `-` where nothing was measured.
+        private static string Num3(double v)
+        {
+            return double.IsNaN(v) || double.IsInfinity(v) ? "-" : v.ToString("0.000", CultureInfo.InvariantCulture);
+        }
+
         private static void Num(StringBuilder sb, double v)
         {
             sb.Append(v.ToString("0.0000", CultureInfo.InvariantCulture)).Append(',');
@@ -926,12 +1081,14 @@ namespace TechDiscPhysics
             }
 
             Dictionary<string, string> mold = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, string> disc = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, double[]> model = new Dictionary<string, double[]>();
             foreach (Dictionary<string, string> r in ReadCsvRows(predPath))
             {
                 string id = LabelOf(Value(r, "label"));
                 if (id.Length == 0) continue;
                 mold[id] = Value(r, "mold");
+                disc[id] = Value(r, "disc");
                 double c, rt;
                 if (!TryNum(Value(r, "carry"), out c) || !TryNum(Value(r, "right"), out rt)) continue;
                 model[id] = new double[] { c, rt };
@@ -943,6 +1100,8 @@ namespace TechDiscPhysics
             }
 
             Dictionary<string, List<double[]>> by =
+                new Dictionary<string, List<double[]>>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, List<double[]>> byClass =
                 new Dictionary<string, List<double[]>>(StringComparer.OrdinalIgnoreCase);
             int thrown = 0, noFlight = 0;
             foreach (string f in scoreFiles)
@@ -957,10 +1116,15 @@ namespace TechDiscPhysics
                     if (!TryNum(Value(r, "game_carry"), out gc) || !TryNum(Value(r, "game_right"), out gr)) continue;
                     double[] m;
                     if (!model.TryGetValue(id, out m)) { noFlight++; continue; }
-                    string k = mold.ContainsKey(id) && mold[id].Length > 0 ? mold[id] : "DistanceDriver";
+                    string k = disc.ContainsKey(id) && disc[id].Length > 0 ? disc[id]
+                             : (mold.ContainsKey(id) && mold[id].Length > 0 ? mold[id] : "DistanceDriver");
                     List<double[]> list;
                     if (!by.TryGetValue(k, out list)) { list = new List<double[]>(); by[k] = list; }
                     list.Add(new double[] { gc - m[0], gr - m[1] });
+                    string ck = mold.ContainsKey(id) && mold[id].Length > 0 ? mold[id] : k;
+                    List<double[]> clist;
+                    if (!byClass.TryGetValue(ck, out clist)) { clist = new List<double[]>(); byClass[ck] = clist; }
+                    clist.Add(new double[] { gc - m[0], gr - m[1] });
                 }
             }
             if (by.Count == 0)
@@ -993,11 +1157,27 @@ namespace TechDiscPhysics
                                   + " m sideways of the model; rows spread " + Signed(minC) + " to " + Signed(maxC)
                                   + " m carry, " + Signed(minR) + " to " + Signed(maxR) + " m sideways");
             }
+            // The mold row too, so a file measured disc by disc still answers a caller that asks by
+            // mold - a tuning file's class section, or a row that names no disc. It is the mean of
+            // that mold's throws, which is what one number per mold means; the rows above it are the
+            // same throws resolved to the disc that flew them.
+            List<string> classes = new List<string>(byClass.Keys);
+            classes.Sort(StringComparer.OrdinalIgnoreCase);
+            foreach (string cls in classes)
+            {
+                List<double[]> v = byClass[cls];
+                double sumC = 0, sumR = 0;
+                foreach (double[] d in v) { sumC += d[0]; sumR += d[1]; }
+                transfer.Set(cls, sumC / v.Count, sumR / v.Count);
+            }
             GameTransfer.WriteCsv(transfer, outPath);
             Console.WriteLine("wrote " + outPath + " - " + thrown + " clean throw(s) scored, "
                               + noFlight + " without a model flight of their own");
             Console.WriteLine("a row's spread around its mold's mean is the part one number per mold cannot "
                               + "carry; it is reported here so the 5 m question is read honestly.");
+            Console.WriteLine("a key naming a disc is that disc's own measurement and a key naming a mold is "
+                              + "the mean of that mold's throws; a fit asks the disc first and the mold when "
+                              + "the file has no row for the disc.");
             return 0;
         }
 

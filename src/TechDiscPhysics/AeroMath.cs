@@ -318,6 +318,11 @@ namespace TechDiscPhysics
     public sealed class DiscSpec
     {
         public string MoldType = "DistanceDriver";
+        /// <summary>The mold's own name as the game's `DiscMold.moldName` writes it - `Captain`,
+        /// `Malm`, `Fuse`. A curve capture tagged with mold names is read for this disc and no
+        /// other, which is what keeps two discs of one class off one angle axis; empty means the
+        /// caller knows only the class, and then only an untagged or class-tagged table is read.</summary>
+        public string MoldName = "";
         public MoldClass MoldClass = MoldClass.Driver;
         public double MassKg = 0.175;
         public double DiameterM = 0.210;
@@ -387,12 +392,32 @@ namespace TechDiscPhysics
             };
         }
 
+        /// <summary>The same disc with its mold's name on it, so a per-disc curve capture is read
+        /// for it. Names are what a bag holds; mold types are what a class table is keyed on.</summary>
+        public DiscSpec WithMoldName(string name)
+        {
+            DiscSpec d = Clone();
+            d.MoldName = name ?? "";
+            return d;
+        }
+
+        private DiscSpec Clone()
+        {
+            return new DiscSpec
+            {
+                MoldType = MoldType, MoldName = MoldName, MoldClass = MoldClass,
+                MassKg = MassKg, DiameterM = DiameterM, Jxy = Jxy, Jz = Jz,
+                Turn = Turn, Fade = Fade, Lift = Lift, Drag = Drag, Moment = Moment,
+                InertiaScale = InertiaScale,
+            };
+        }
+
         /// The same disc with captured curve tables in place of the presets.
         public DiscSpec WithCurves(AeroCurve lift, AeroCurve drag, AeroCurve moment)
         {
             return new DiscSpec
             {
-                MoldType = MoldType, MoldClass = MoldClass,
+                MoldType = MoldType, MoldName = MoldName, MoldClass = MoldClass,
                 MassKg = MassKg, DiameterM = DiameterM, Jxy = Jxy, Jz = Jz,
                 Turn = Turn, Fade = Fade,
                 Lift = lift, Drag = drag, Moment = moment, InertiaScale = InertiaScale,

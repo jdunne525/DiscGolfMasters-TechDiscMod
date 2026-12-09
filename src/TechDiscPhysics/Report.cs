@@ -460,6 +460,38 @@ namespace TechDiscPhysics
             return f;
         }
 
+        /// <summary>The file a roster fit hands the game: the class tables, then each corrected disc's
+        /// own section under its name, then the law. A `[DiscName]` section carries the ten numbers -
+        /// the class table with the two corrected accelerations on top - because a section replaces the
+        /// base rather than multiplying it, and a section carrying only the two would leave the disc
+        /// flying identity everywhere else.
+        ///
+        /// The base stays the game's own values: a disc no tier covers flies its curve asset, and the
+        /// leftover base of an earlier file happened to suit one midrange and nothing else - it put an
+        /// untuned disc 29 m short (plans\tuned-flight-every-disc.md).</summary>
+        public static TuningFile RosterFileOf(TuningRun run)
+        {
+            TuningFile f = new TuningFile();
+            f.Base = AeroTuning.Identity();
+            List<string> molds = new List<string>(run.TuneSection.Keys);
+            molds.Sort(StringComparer.OrdinalIgnoreCase);
+            foreach (string mold in molds) f.Sections[mold] = run.CombinedFor(mold);
+            foreach (string disc in run.CorrectedDiscs())
+                f.Sections[disc] = run.CorrectionSection[disc];
+            if (run.Law != null && run.Law.Law.HasTerms()) f.Law = run.Law.Law;
+            return f;
+        }
+
+        /// How many discs a set of rows holds, by mold name - so a fit's note can say whether it was
+        /// fitted on three throws of one disc or on three throws each of several.
+        public static int CountDiscs(List<FlightCase> cases)
+        {
+            HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (FlightCase c in cases)
+                if (!string.IsNullOrEmpty(c.Throw.Disc)) names.Add(c.Throw.Disc);
+            return names.Count;
+        }
+
         /// <summary>The tuner's own bridge: what the model needs to fly each mold the way the game
         /// flies it. Never read by the plugin.</summary>
         public static TuningFile CalibrationFileOf(TuningRun run)
@@ -491,6 +523,11 @@ namespace TechDiscPhysics
         public static AeroTuning TuningFor(TuningRun run, FlightCase c)
         {
             string mold = c.Throw.MoldType;
+            // A roster fit is read by disc, not by class: the disc's own correction where it has one,
+            // its class table where it does not. The classes it keeps are not in `TuneByMold` - they
+            // were accepted rather than fitted - so the lookup goes through the run's own answer.
+            if (run.ClassBasis != null)
+                return run.GameCases.Contains(c) ? run.CalibrationFor(mold) : run.ForDisc(c.Throw.Disc, mold);
             if (run.Tune != null && run.Tune.Cases.Contains(c)) return run.CombinedFor(mold);
             FitStage own;
             if (run.TuneByMold.TryGetValue(mold ?? "", out own) && own.Cases.Contains(c)) return run.CombinedFor(mold);

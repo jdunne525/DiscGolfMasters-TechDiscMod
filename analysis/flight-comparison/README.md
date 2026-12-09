@@ -110,6 +110,28 @@ down clean at this tee and is the aim the matrix was thrown at; the sweep's rows
 - `data/*.csv` - the telemetry, 81 columns, one row per throw, including the discarded ones.
 - `rows-*.csv` - the harness inputs actually thrown, including appended retry rows.
 
+## The roster rounds
+
+`plans/tuned-flight-every-disc.md` threw the whole bag on the Driving Range rather than one disc
+from Canon Park, and those sessions are here:
+
+| file | what it is |
+|---|---|
+| `data/acc-roster-base.csv` | the untuned game, 27 rows: three throws of each of the nine discs |
+| `data/acc-roster-tuned1.csv` | the same 27 rows on class tables alone |
+| `data/acc-roster-acc.csv` | 30 rows on the first per-disc corrections - the round that measured the transfer the shipped tuning is fitted with |
+| `data/acc-roster-acc2.csv` | 34 rows on a fit leaning on a transfer measured against the wrong model flight; kept because [../tuned-physics/acceptance.md](../tuned-physics/acceptance.md) reads that mistake out of it |
+| `data/acc-roster-acc3.csv` | 33 rows on the shipped tuning: every disc inside 10 m |
+| `data/acc-maverick-extra.csv`, `data/acc-maverick-x1.csv`, `data/acc-roster-trust-extra.csv` | the extra throws that take a disc to the six rows its own section is fitted on |
+| `data/acc-roster-wind.csv` | one release thrown twice, tuned and untuned, in a headwind and a crosswind |
+| `acceptance-roster-acc3.csv` and its siblings | each round scored against the TechDisc path of its own row, `game - TechDisc` in metres |
+| `wind-roster.md` | what the wind does to a tuned disc and to an untuned one - the wind cannot be scored against TechDisc, because the API answers still air, so it is measured as a difference |
+
+`tools/acceptance/run-discs.py` throws a roster round and watches it, `tools/acceptance/roster-data.py`
+joins the TechDisc answers and the touch heights into one committed set, `tools/acceptance/all-discs.py`
+writes [../tuned-physics/all-discs.md](../tuned-physics/all-discs.md) from the result, and
+`tools/acceptance/wind-compare.py` writes `wind-roster.md`.
+
 ## What came out
 
 `flight-comparison-report.md` is the analysis; `per-condition.csv` is the same table in machine

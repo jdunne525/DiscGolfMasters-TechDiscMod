@@ -1,0 +1,12 @@
+# Maverick's three extra throws: the rows that take it to the six its own section needs.
+# Round `roster-acc` left one row of the roster over the gate - MAV-R3, 55 mph on the
+# anhyzer line, 14.5 m right of TechDisc's landing - and the two accelerations of a
+# correction are what it has so far. Six rows of one disc is `Tuner.MinTechForMoldTune`,
+# the floor a section of its own may be fitted on, so the disc is thrown more rather than
+# the gate being widened. These three rows put weight on the anhyzer line - two of them
+# are anhyzer at speeds R1..R3 never cover, and one opens the top of the speed axis.
+# Same launch 8, nose 0, spin at 20.32 rpm per mph, calm, Driving Range.
+# seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind,mold,engine
+1,MAV-X1,game,65,1320.8,0,0,8,0,7/4/-1.5/175,0/0/0,Maverick,tuned
+2,MAV-X2,game,45,914.4,-10,0,8,0,7/4/-1.5/175,0/0/0,Maverick,tuned
+3,MAV-X3,game,40,812.8,-10,0,8,0,7/4/-1.5/175,0/0/0,Maverick,tuned

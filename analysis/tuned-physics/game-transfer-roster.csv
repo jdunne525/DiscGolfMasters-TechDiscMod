@@ -1,0 +1,19 @@
+﻿# The metres between what the tuner's model flies and where the shipped game's disc touches
+# the ground with the same numbers: game = model + carryM/rightM. A negative carry is the
+# game touching short of the model. Measured in game, not fitted; see src\TechDiscPhysics\GameTransfer.cs.
+# Read by `fit --game-bias` (which asks the model for the landing the game has to reach)
+# and by `eval --game-bias` (which reads the 5 m question the way the game answers it).
+moldType,carryM,rightM
+Captain,-1.594,-1.311
+DistanceDriver,-1.594,-1.311
+Escape,-3.343,-2.978
+Explorer,-2.706,-1.723
+FairwayDriver,-2.389,-1.905
+Fuse,-2.160,-0.848
+Judge,-1.591,-1.133
+Malm,-2.683,-0.423
+Maverick,-1.607,-2.202
+Midrange,-2.383,-1.159
+Pure,-1.293,-0.293
+Putter,-1.442,-0.713
+Trust,-2.494,-1.314

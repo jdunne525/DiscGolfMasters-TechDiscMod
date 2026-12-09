@@ -1,0 +1,28 @@
+# The roster: every disc this account owns, dumped from the shipped game by
+# Debug.DiscListFile (analysis/tuned-physics/disc-list.csv, `bag` rows - the round's bag,
+# bag "Bag 1"). The numbers are Dgm.DiscMold's own fields, not the wiki's.
+#
+# `inRoster` says whether the disc is thrown in the roster round. Every disc the bag holds is
+# in it: nine discs, three throws each, which is 27 flight requests - inside the 50 the
+# throttle budget holds (plans\tuned-flight-every-disc.md).
+#
+# What this table says about the fit's identifiability, stated here because the report has to
+# say it and the roster cannot be chosen past what the bag holds:
+#   - DistanceDriver has one disc (Captain) and ControlDriver has none, so a class fitted on
+#     one disc is a class nobody pooled.
+#   - turn 0: Explorer, Malm, Trust, Judge - four discs insensitive to turn accel.
+#   - fade 0: Fuse only - one disc insensitive to fade accel.
+#   - turn <= -2: Captain only (-2). fade >= 3: none; the highest fade here is Malm's 2.5, so
+#     the law is never extrapolated past everything it was fitted on by this roster.
+#   - mass and diameter are identical for every disc (0.175 kg, 0.210 m), so a law cannot be
+#     fitted on mass from this bag and does not try.
+disc,moldType,speed,glide,turn,fade,massKg,diameterM,jxy,jz,inRoster,code
+Captain,DistanceDriver,13,5,-2,2,0.175,0.210,0.00386,0.0077,yes,CAP
+Escape,FairwayDriver,9,5,-1,2,0.175,0.210,0.00386,0.0077,yes,ESC
+Explorer,FairwayDriver,7,5,0,2,0.175,0.210,0.00386,0.0077,yes,EXP
+Malm,FairwayDriver,10,4,0,2.5,0.175,0.210,0.00386,0.0077,yes,MAL
+Maverick,FairwayDriver,7,4,-1.5,2,0.175,0.210,0.00386,0.0077,yes,MAV
+Fuse,Midrange,5,6,-1,0,0.175,0.210,0.00406,0.00815,yes,FUS
+Trust,Midrange,5,5,0,2,0.175,0.210,0.00406,0.00815,yes,TRU
+Judge,Putter,2,4,0,0.5,0.175,0.210,0.00423,0.00846,yes,JUD
+Pure,Putter,3,3,-1,1,0.175,0.210,0.00423,0.00846,yes,PUR

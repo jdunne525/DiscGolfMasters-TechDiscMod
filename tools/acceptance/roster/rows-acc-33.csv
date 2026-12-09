@@ -1,0 +1,40 @@
+# The roster's acceptance round: the nine discs the bag holds, three throws each, plus the
+# extra throws that take Trust and Maverick to the six their own sections are fitted on.
+# One condition per row - a row thrown twice would weigh one measurement twice - so the
+# re-asked MAV-X1 replaces the attempt that never released rather than joining it.
+# Every row is thrown on the fitted tuning, so this is the round the 10 m gate is read from,
+# on the Driving Range, calm, launch 8 with Debug.LaunchAngleMode = Replace.
+seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind,mold,engine
+1,CAP-R1,game,55,1117.6,0,0,8,0,13/5/-2/175,0/0/0,Captain,tuned
+2,CAP-R2,game,40,812.8,10,0,8,0,13/5/-2/175,0/0/0,Captain,tuned
+3,CAP-R3,game,55,1117.6,-10,0,8,0,13/5/-2/175,0/0/0,Captain,tuned
+4,ESC-R1,game,55,1117.6,0,0,8,0,9/5/-1/175,0/0/0,Escape,tuned
+5,ESC-R2,game,40,812.8,10,0,8,0,9/5/-1/175,0/0/0,Escape,tuned
+6,ESC-R3,game,55,1117.6,-10,0,8,0,9/5/-1/175,0/0/0,Escape,tuned
+7,EXP-R1,game,55,1117.6,0,0,8,0,7/5/0/175,0/0/0,Explorer,tuned
+8,EXP-R2,game,40,812.8,10,0,8,0,7/5/0/175,0/0/0,Explorer,tuned
+9,EXP-R3,game,55,1117.6,-10,0,8,0,7/5/0/175,0/0/0,Explorer,tuned
+10,MAL-R1,game,55,1117.6,0,0,8,0,10/4/0/175,0/0/0,Malm,tuned
+11,MAL-R2,game,40,812.8,10,0,8,0,10/4/0/175,0/0/0,Malm,tuned
+12,MAL-R3,game,55,1117.6,-10,0,8,0,10/4/0/175,0/0/0,Malm,tuned
+13,MAV-R1,game,55,1117.6,0,0,8,0,7/4/-1.5/175,0/0/0,Maverick,tuned
+14,MAV-R2,game,40,812.8,10,0,8,0,7/4/-1.5/175,0/0/0,Maverick,tuned
+15,MAV-R3,game,55,1117.6,-10,0,8,0,7/4/-1.5/175,0/0/0,Maverick,tuned
+16,FUS-R1,game,55,1117.6,0,0,8,0,5/6/-1/175,0/0/0,Fuse,tuned
+17,FUS-R2,game,40,812.8,10,0,8,0,5/6/-1/175,0/0/0,Fuse,tuned
+18,FUS-R3,game,55,1117.6,-10,0,8,0,5/6/-1/175,0/0/0,Fuse,tuned
+19,TRU-R1,game,55,1117.6,0,0,8,0,5/5/0/175,0/0/0,Trust,tuned
+20,TRU-R2,game,40,812.8,10,0,8,0,5/5/0/175,0/0/0,Trust,tuned
+21,TRU-R3,game,55,1117.6,-10,0,8,0,5/5/0/175,0/0/0,Trust,tuned
+22,JUD-R1,game,55,1117.6,0,0,8,0,2/4/0/175,0/0/0,Judge,tuned
+23,JUD-R2,game,40,812.8,10,0,8,0,2/4/0/175,0/0/0,Judge,tuned
+24,JUD-R3,game,55,1117.6,-10,0,8,0,2/4/0/175,0/0/0,Judge,tuned
+25,PUR-R1,game,55,1117.6,0,0,8,0,3/3/-1/175,0/0/0,Pure,tuned
+26,PUR-R2,game,40,812.8,10,0,8,0,3/3/-1/175,0/0/0,Pure,tuned
+27,PUR-R3,game,55,1117.6,-10,0,8,0,3/3/-1/175,0/0/0,Pure,tuned
+28,TRU-X1,game,65,1320.8,0,0,8,0,5/5/0/175,0/0/0,Trust,tuned
+29,TRU-X2,game,45,914.4,-10,0,8,0,5/5/0/175,0/0/0,Trust,tuned
+30,TRU-X3,game,40,812.8,0,0,8,0,5/5/0/175,0/0/0,Trust,tuned
+31,MAV-X1,game,65,1320.8,0,0,8,0,7/4/-1.5/175,0/0/0,Maverick,tuned
+32,MAV-X2,game,45,914.4,-10,0,8,0,7/4/-1.5/175,0/0/0,Maverick,tuned
+33,MAV-X3,game,40,812.8,-10,0,8,0,7/4/-1.5/175,0/0/0,Maverick,tuned

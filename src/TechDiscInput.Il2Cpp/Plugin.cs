@@ -210,6 +210,7 @@ namespace TechDiscInput
         internal static ConfigEntry<int> _maxFoliageHits;
         internal static ConfigEntry<bool> _fixDisc;
         internal static ConfigEntry<string> _fixDiscMold;
+        internal static ConfigEntry<string> _discListFile;
         internal static ConfigEntry<string> _aeroProbeFile;
         internal static ConfigEntry<string> _attitudeProbeFile;
 
@@ -391,6 +392,8 @@ namespace TechDiscInput
                 "Harness only, and off by default: the disc the player holds is replaced just before the game builds a throw, so every throw in a run is flown by the same mold. The round restart between throws deals a disc out, and the disc it deals is not the same disc each time - a session at one tee was recorded with a distance driver on one throw and mid-range discs on others - so a row that changed only its speed would also have changed its disc, and the aerodynamics read the mold's speed/glide/turn/fade, its mass and its diameter. With Debug.FixDiscMold naming a mold, the disc is built from the game's own prototype list and the run says which disc it flew; with no name, the first throw's disc is captured and pinned for the rest. Every telemetry row carries the mold, so this can be checked. tools\\mod.cmd play-normal writes false.");
             _fixDiscMold = Config.Bind("Debug", "FixDiscMold", "",
                 "A mold name to pin the throws to, matched case-insensitively against the game's disc prototypes (for example Captain). Only read while Debug.FixDisc is on. Empty pins to whatever disc the first throw was dealt.");
+            _discListFile = Config.Bind("Debug", "DiscListFile", "",
+                "Harness only, and empty by default: the game's own disc list is written to this CSV, so a roster of discs is taken from the game rather than guessed. One row per distinct mold - source,moldName,moldType,speed,glide,turn,fade,massKg,diameterM,jxy,jz,count,plastics - with `prototype` rows for the molds the game's prototype list holds (count = the prototype entries sharing that mold, which is the same mold under several plastics and stamps) and `bag` rows for the discs the loaded round dealt into the player's bag. The prototype half is written as soon as that list is loaded, which is on the menu; the bag half waits for a round. Nothing is changed to read it, and nothing is written twice. src\\TechDiscPhysics fits the discs these rows name (plans\\tuned-flight-every-disc.md). Empty, the default, writes nothing and reads nothing.");
             _aeroProbeFile = Config.Bind("Debug", "AeroProbeFile", "",
                 "Harness only, and empty by default: the flying disc's own coefficient curves are sampled over angle and appended to this CSV as curve,angleRadians,value,moldType,moldName rows - one block per mold, on that mold's first throw of the session. src\\TechDiscPhysics reads the file with fit --curves, which puts the shipped curve asset where its own preset coefficient sets stand, and plans\\tuned-flight-within-5m.md names that stand-in as the floor under every error above it. The sample reads the disc's AnimationCurve fields, not GetCl/GetCd/GetCm, so the tuned flight's own scales are not recorded as the asset. Empty writes nothing and samples nothing. The angles are radians, sampled -1.57 to 1.57 every 0.01, which is finer than the assets' own key spacing.");
             _attitudeProbeFile = Config.Bind("Debug", "AttitudeProbeFile", "",
@@ -450,6 +453,7 @@ namespace TechDiscInput
             FlightRecorder.MaxFoliageHits = _maxFoliageHits == null ? 0 : _maxFoliageHits.Value;
             DiscHarness.Fix = _fixDisc != null && _fixDisc.Value;
             DiscHarness.MoldName = _fixDiscMold == null ? "" : (_fixDiscMold.Value ?? "");
+            DiscHarness.ListFilePath = _discListFile == null ? "" : (_discListFile.Value ?? "");
             AeroProbe.FilePath = _aeroProbeFile == null ? "" : (_aeroProbeFile.Value ?? "");
             AttitudeTrail.FilePath = _attitudeProbeFile == null ? "" : (_attitudeProbeFile.Value ?? "");
             FlightRecorder.RecordOn = _recordFlight;
@@ -2134,6 +2138,9 @@ namespace TechDiscInput
                 // throwing hand if Debug.LeftyMode names one. Both are test features; with the
                 // keys off this does nothing at all.
                 LeftyHarness.Tick(player);
+                // The game's disc list, when Debug.DiscListFile names a file. Off, nothing is read
+                // and no file is written.
+                DiscHarness.DumpLists(player);
                 // A run that drives the game itself: walking the front end until a hole is loaded,
                 // then throwing the script file's rows. Off, this looks at nothing.
                 MeasurementRun.Tick(player);

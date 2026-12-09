@@ -1,0 +1,19 @@
+﻿# The game's disc list, written by Debug.DiscListFile. Nothing was changed
+# by the mod to reach these numbers: they are the mold fields the shipped
+# build's flight reads, off Dgm.DiscMold.
+# source,moldName,moldType,speed,glide,turn,fade,massKg,diameterM,jxy,jz,count,plastics
+# source `prototype` = a mold the game's prototype list holds, count = the
+# prototype entries sharing it (the same mold under several plastics and stamps).
+# source `bag` = a disc the round dealt into the player's bag, count = how many.
+prototype,DD1,DistanceDriver,11.0000,6.0000,-1.0000,2.0000,0.1750,0.2100,0.0039,0.0077,5,Q-Line Premier
+prototype,CD1,FairwayDriver,9.0000,5.0000,-1.0000,2.0000,0.1750,0.2100,0.0039,0.0077,12,C- Line S- Line
+prototype,Pure,Putter,3.0000,3.0000,-1.0000,1.0000,0.1750,0.2100,0.0042,0.0085,1,Default Plastic
+bag,Captain,DistanceDriver,13.0000,5.0000,-2.0000,2.0000,0.1750,0.2100,0.0039,0.0077,1,Captain:Burst:Captain_Prime_Burst:GoldLine_Yellow
+bag,Escape,FairwayDriver,9.0000,5.0000,-1.0000,2.0000,0.1750,0.2100,0.0039,0.0077,1,Escape:Fuzion:Escape_Fuzion:GoldLine_White
+bag,Explorer,FairwayDriver,7.0000,5.0000,0.0000,2.0000,0.1750,0.2100,0.0039,0.0077,1,Explorer:GoldLine:Gold_Explorer:GoldLine_Blue1
+bag,Malm,FairwayDriver,10.0000,4.0000,0.0000,2.5000,0.1750,0.2100,0.0039,0.0077,1,Malm:K1:Malm_K1:Grand_Pink
+bag,Maverick,FairwayDriver,7.0000,4.0000,-1.5000,2.0000,0.1750,0.2100,0.0039,0.0077,1,Maverick:Fuzion:Maverick_Fuzion:GoldLine_White
+bag,Fuse,Midrange,5.0000,6.0000,-1.0000,0.0000,0.1750,0.2100,0.0041,0.0082,1,Fuse:Opto:opto_fuse:Opto_Yellow
+bag,Trust,Midrange,5.0000,5.0000,0.0000,2.0000,0.1750,0.2100,0.0041,0.0082,1,Trust:GrandOrbit:Trust_Royal_Grand:GrandOrbit_Turquoise
+bag,Judge,Putter,2.0000,4.0000,0.0000,0.5000,0.1750,0.2100,0.0042,0.0085,1,Judge:Burst:Judge_Prime_Burst:Burst_Pink
+bag,Pure,Putter,3.0000,3.0000,-1.0000,1.0000,0.1750,0.2100,0.0042,0.0085,1,Pure:ZeroMedium:Pure_Zero_Medium:ZeroLine_White2

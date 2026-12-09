@@ -109,3 +109,7 @@ _deploy/
 # python bytecode the tools\*.py scripts leave behind; the .py files are the source
 __pycache__/
 *.pyc
+
+# The per-round BepInEx configs tools/acceptance/run-discs.py writes: run artifacts with
+# this machine's paths in them, reproducible from tools/acceptance/roster/*.csv.
+tools/acceptance/cfg/

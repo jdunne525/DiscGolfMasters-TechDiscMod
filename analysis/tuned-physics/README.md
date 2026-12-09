@@ -27,6 +27,14 @@ worst row 3.99 m of carry and 2.98 m sideways - and it is the number the option 
 | `game-transfer.csv` | the measured metres between the model's landing and the shipped game's first touch, per mold. `fit --game-bias` and `eval --game-bias` read it |
 | `game-transfer-range.csv` | the same measurement on the Driving Range's flat field, one mold: the same throw read on ground that never drops away. Not the bias this tuning is fitted with |
 | `game-transfer-r5.csv` | the measurement the tuning in `tuned-flight.cfg` was fitted with, kept so that file can be reproduced |
+| `tuned-flight-all-discs.cfg` | the roster's edit, and the file `plans/tuned-flight-every-disc.md` ships: the accepted class tables, the law for a disc nobody threw, and a header per thrown disc - a correction of two accelerations, or a section of its own for the two discs thrown six times. `tools\build-deploy-il2cpp.ps1` stages it beside `tuned-flight.cfg`; `TechDisc.TunedFlightFile` names it |
+| `game-transfer-roster.csv` | the game's first touch against the model's flight of the same throw, per disc, measured at `tuned-flight-all-discs.cfg`. The bias `fit --game-bias` was fitted the roster on |
+| `all-discs.md` | what the roster measured, written by `tools\acceptance\all-discs.py` from the committed files: the disc list the game dumped, every throw and its TechDisc answer, the three readings each disc could have been given, the tuning's sections, the gate per disc, and what was not measured |
+| `roster-fit.md` | the fit that wrote `tuned-flight-all-discs.cfg` - which flights it fitted, the leave-one-out answer for each law term, the held-out error per disc |
+| `disc-list.csv` | the game's own disc list, written by `Debug.DiscListFile`: `prototype` rows for the molds the prototype list holds, `bag` rows for the discs a dealt round holds. The roster is chosen from the bag rows |
+| `curve-capture-all-discs.csv` | one captured `cl`/`cd`/`cm` block per thrown mold, which is stage 0's answer to whether a class flies one curve asset |
+| `data\roster-flights\` | every TechDisc path the roster was scored against, with one `index.csv` |
+| `data\roster-targets.csv` | those paths read at the height each row's own game throw touched |
 | `attitude-trails.md` | the model against a game throw frame by frame - position, roll, nose, spin - which is what says the rotational law is the game's and not a law that happens to land right |
 | `acceptance.md` | the in-game 5 m test: how a throw is scored, the rounds, the metres per row |
 | `report.md` | what was fitted, on which flights, the numbers, the residuals per condition, and what the option does to each recorded release |
@@ -55,6 +63,28 @@ exactly by that command with `--game-bias game-transfer-r5.csv` in place of `gam
 round 6 measured the transfer afresh and the numbers it gave are what `game-transfer.csv` holds
 now. A fit on the fresher measurement moves each mold's numbers by a few hundredths, except the
 Midrange's fade acceleration (2.604 to 1.694 m/s2 per fade number), and reads the same 5 m answer.
+
+## The roster: every disc this account owns
+
+`tuned-flight.cfg` holds three discs. [all-discs.md](all-discs.md) is the whole roster - the nine
+molds the bag dealt, three throws each on the Driving Range, and the fitted transform that put
+them inside 10 m of their own TechDisc flights. Re-fit the roster with:
+
+```bat
+dotnet run --project src\TechDiscPhysics -- fit ^
+    --sim analysis\tuned-physics\data\roster-targets.csv ^
+    --curves analysis\tuned-physics\curve-capture-all-discs.csv ^
+    --class-basis analysis\tuned-physics\tuned-flight.cfg ^
+    --game-bias analysis\tuned-physics\game-transfer-roster.csv ^
+    --restarts 12 --out _sandbox\roster-fit
+```
+
+`--class-basis` keeps round 6's accepted class tables - a class whose only thrown disc was one of
+those three is that disc's numbers, and the plan forbids re-fitting an accepted disc - and
+`--game-bias` is measured at the tuning being replaced, not invented: `tools\acceptance\roster-data.py`
+and `transfer` together produce it from a thrown round. `tools\acceptance\all-discs.py` then writes
+the document from what round 7 threw, and `tests\TechDiscPhysics.Tests\RosterTests.cs` asserts the
+gate from the committed files.
 
 ## The Driving Range round: faster throws, harder lean
 

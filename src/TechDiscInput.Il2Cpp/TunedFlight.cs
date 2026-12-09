@@ -108,10 +108,21 @@ namespace TechDiscInput
         /// nothing" flies.
         internal static bool HasTuning { get { return Loaded != null; } }
 
-        /// Which of a tuning file's three ways of answering a mold answered - the mold's own section,
-        /// the section of its class, or the base. `TuningFile.For` tries them in that order and keeps
-        /// no record of which one gave, so a throw's log line that has to say what the disc flew asks
-        /// the dictionary the same way.
+        /// Which of a tuning file's tiers answered for this disc: its own correction, its mold type's
+        /// section, its class's section, the law computed from its mold's own fields, or the base.
+        /// `TuningFile.For` tries them in that order and keeps no record of which gave, so a throw's log
+        /// line that has to say what the disc flew asks the same order. plans\tuned-flight-every-disc.md
+        /// wants the tier named: a disc that landed on the base flies numbers nobody fitted for it.
+        internal static string TierOf(TuningTier tier)
+        {
+            if (tier == TuningTier.Correction) return "correction";
+            if (tier == TuningTier.Disc) return "disc";
+            if (tier == TuningTier.Class) return "class";
+            if (tier == TuningTier.Law) return "law";
+            return "base";
+        }
+
+        /// Which tier answered, in the word the log line and the panel use.
         private static string WhichSection(string moldType)
         {
             if (Loaded == null) return "base";
@@ -175,6 +186,23 @@ namespace TechDiscInput
         // own aerodynamics again.
         private static bool _onCurrentDisc;
         private static string _whyOn = "";
+        // Which tier of the tuning file the last Tech Disc throw was looked up in - "correction",
+        // "class", "law", "base" - said at the throw and carried into the telemetry row's flight note,
+        // because a row that does not say which numbers its disc flew cannot be read against a row
+        // that does.
+        private static string _tier = "";
+
+        /// The tier the last tuned throw was given, as a word. Empty before the first tuned throw.
+        internal static string LastTier { get { return _tier; } }
+
+        /// <summary>The tier in the words a telemetry row carries, or nothing when no tuned throw has
+        /// been flown. The row's `flight` column is where a measurement file says what flew the disc,
+        /// and "game physics" is the answer both the game's engine and the tuned one give.</summary>
+        internal static string TierNote()
+        {
+            if (_tier.Length == 0 || !TuningSelected()) return "";
+            return " (tuned numbers: " + _tier + ")";
+        }
         private static string _contactEnd;
         private static float _thrownAt = -1f;
         private static Rigidbody _rbOn;
@@ -338,11 +366,21 @@ namespace TechDiscInput
             if (Loaded == null)
                 return "FLIGHT TUNING ON but nothing was read, so the game's own aerodynamics fly every disc: " +
                        string.Join("; ", Problems.ToArray());
-            List<string> sections = Loaded.SectionNames();
+            List<string> corrections = Loaded.DiscSections();
             return "FLIGHT TUNING ON from " + SourcePath + " - the game's own DiscFlightBehaviour flies every " +
                    "disc, wind included, with base " + Loaded.Base +
-                   (sections.Count > 0 ? " and a section per mold (" + string.Join(", ", sections.ToArray()) + ")"
-                                       : " - no sections, so every mold flies the base") +
+                   (corrections.Count > 0 ? " and a header of its own per thrown disc ("
+                                          + string.Join(", ", corrections.ToArray())
+                                          + "): a correction moves that disc's two sideways accelerations"
+                                            + " over its class, a section moves its curve side too and is"
+                                            + " fitted on six throws of it or more"
+                                          : "") +
+                   (Loaded.ClassSections().Count > 0 ? " over class tables ("
+                                          + string.Join(", ", Loaded.ClassSections().ToArray()) + ")"
+                                          : "") +
+                   (Loaded.Law != null && Loaded.Law.HasTerms()
+                       ? " and a law for a disc nobody threw: " + Loaded.Law
+                       : " and no law, so a disc no section covers flies the base") +
                    (Loaded.Changes("DistanceDriver") || Loaded.Changes("Midrange") || Loaded.Changes("Putter")
                        ? "" : " (identity for every mold: these numbers change nothing)") +
                    "; fitted by src\\TechDiscPhysics against the saved flights, wind off";
@@ -603,18 +641,29 @@ namespace TechDiscInput
                         " names the option and TechDisc.TunedFlightFile names a file to read.");
                     return;
                 }
-                // Which numbers this disc flies: its mold's section, or the base when the file has
-                // no section for it. Set here, at the throw, because the mold is known here and
-                // the coefficient reads that follow have no disc to ask.
+                // Which numbers this disc flies: its own correction by mold name, then its mold type's
+                // section, then its class's, then the law computed from the mold's own fields, then the
+                // base. Set here, at the throw, because the mold is known here and the coefficient
+                // reads that follow have no disc to ask.
                 string moldKey = thrownMold == null ? "DistanceDriver" : thrownMold.moldType.ToString();
-                Tuning = Loaded.For(moldKey);
-                // Which numbers the disc left with, said once per throw. The file holds a section for
-                // the molds that were fitted against flights of their own and a base for the rest, and
-                // a disc that lands on the base - or on numbers that are identity - flies something
-                // other than what was fitted, which is the difference between two throws of the same
-                // disc reading as one flight and as a change.
+                string discName = thrownMold == null || thrownMold.moldName == null
+                                  ? "" : thrownMold.moldName;
+                double speedRating = thrownMold == null ? 0.0 : thrownMold.speed;
+                double turnRating = thrownMold == null ? 0.0 : thrownMold.turn;
+                double fadeRating = thrownMold == null ? 0.0 : thrownMold.fade;
+                double massKg = thrownMold == null ? 0.175 : thrownMold.mass;
+                TuningTier tier;
+                Tuning = Loaded.For(discName, moldKey, speedRating, turnRating, fadeRating, massKg, out tier);
+                _tier = TierOf(tier);
+                // Which numbers the disc left with, said once per throw. The file holds a correction for
+                // the discs that were thrown and fitted, a section for each class, and a law for the rest,
+                // and a disc that lands on the base - or on numbers that are identity - flies something
+                // other than what was fitted, which is the difference between two throws of the same disc
+                // reading as one flight and as a change.
                 TechDiscInputPlugin.Log.LogInfo(FlightRule.TunedNumbersText(
-                    moldKey, SourcePath, WhichSection(moldKey), Loaded.Changes(moldKey)));
+                    discName.Length > 0 ? discName + " (" + moldKey + ")" : moldKey,
+                    SourcePath, _tier,
+                    Loaded.Changes(discName, moldKey, speedRating, turnRating, fadeRating, massKg)));
                 Release r = new Release();
                 // The throw's own numbers, and what the disc actually left with when the throw
                 // carries none yet: UpdateThrowData back-fills launchRPM from the measured spin

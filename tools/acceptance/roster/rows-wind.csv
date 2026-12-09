@@ -1,0 +1,30 @@
+# The wind round: the same discs in moving air, the tuned engine against the game's
+# own, so what the fitted numbers do to a disc in a breeze is measured rather than
+# reasoned out. 8 m/s is the range's Moderate Breeze; the column is written per row and
+# is steady for the throw (no gust), so a repeat of a row repeats.
+# seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind,mold,engine
+# These rows are not scored against TechDisc paths: the API answers still air.
+1,W-CAP-HEAD-T,game,55,1117.6,0,0,8,0,13/5/-2/175,-8.0/0/0,Captain,tuned
+2,W-CAP-HEAD-B,game,55,1117.6,0,0,8,0,13/5/-2/175,-8.0/0/0,Captain,base
+3,W-CAP-CROSS-T,game,55,1117.6,0,0,8,0,13/5/-2/175,0/8.0/0,Captain,tuned
+4,W-CAP-CROSS-B,game,55,1117.6,0,0,8,0,13/5/-2/175,0/8.0/0,Captain,base
+5,W-MAL-HEAD-T,game,55,1117.6,0,0,8,0,10/4/0/175,-8.0/0/0,Malm,tuned
+6,W-MAL-HEAD-B,game,55,1117.6,0,0,8,0,10/4/0/175,-8.0/0/0,Malm,base
+7,W-MAL-CROSS-T,game,55,1117.6,0,0,8,0,10/4/0/175,0/8.0/0,Malm,tuned
+8,W-MAL-CROSS-B,game,55,1117.6,0,0,8,0,10/4/0/175,0/8.0/0,Malm,base
+9,W-FUS-HEAD-T,game,55,1117.6,0,0,8,0,5/6/-1/175,-8.0/0/0,Fuse,tuned
+10,W-FUS-HEAD-B,game,55,1117.6,0,0,8,0,5/6/-1/175,-8.0/0/0,Fuse,base
+11,W-FUS-CROSS-T,game,55,1117.6,0,0,8,0,5/6/-1/175,0/8.0/0,Fuse,tuned
+12,W-FUS-CROSS-B,game,55,1117.6,0,0,8,0,5/6/-1/175,0/8.0/0,Fuse,base
+13,W-JUD-HEAD-T,game,55,1117.6,0,0,8,0,2/4/0/175,-8.0/0/0,Judge,tuned
+14,W-JUD-HEAD-B,game,55,1117.6,0,0,8,0,2/4/0/175,-8.0/0/0,Judge,base
+15,W-JUD-CROSS-T,game,55,1117.6,0,0,8,0,2/4/0/175,0/8.0/0,Judge,tuned
+16,W-JUD-CROSS-B,game,55,1117.6,0,0,8,0,2/4/0/175,0/8.0/0,Judge,base
+17,W-MAV-HEAD-T,game,55,1117.6,0,0,8,0,7/4/-1.5/175,-8.0/0/0,Maverick,tuned
+18,W-MAV-HEAD-B,game,55,1117.6,0,0,8,0,7/4/-1.5/175,-8.0/0/0,Maverick,base
+19,W-MAV-CROSS-T,game,55,1117.6,0,0,8,0,7/4/-1.5/175,0/8.0/0,Maverick,tuned
+20,W-MAV-CROSS-B,game,55,1117.6,0,0,8,0,7/4/-1.5/175,0/8.0/0,Maverick,base
+21,W-TRU-HEAD-T,game,55,1117.6,0,0,8,0,5/5/0/175,-8.0/0/0,Trust,tuned
+22,W-TRU-HEAD-B,game,55,1117.6,0,0,8,0,5/5/0/175,-8.0/0/0,Trust,base
+23,W-TRU-CROSS-T,game,55,1117.6,0,0,8,0,5/5/0/175,0/8.0/0,Trust,tuned
+24,W-TRU-CROSS-B,game,55,1117.6,0,0,8,0,5/5/0/175,0/8.0/0,Trust,base

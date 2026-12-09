@@ -228,6 +228,14 @@ namespace TechDiscPhysics
         }
     }
 
+    /// <summary>Which tier of the transform a disc was given: its own correction, a section of its
+    /// own fitted on more rows, its class table, the law computed from its mold's fields, or the
+    /// file's base. plans\tuned-flight-every-disc.md wants the log line to say which, because a disc
+    /// that got the base is a disc nobody tuned. `Disc` is the tier a disc reaches when its own rows
+    /// are six or more - `Tuner.MinTechForMoldTune` - so its curve-side numbers can be moved without
+    /// memorising three throws; a `Correction` moves only the two accelerations.</summary>
+    public enum TuningTier { Correction, Disc, Class, Law, Base }
+
     /// <summary>A tuning file with sections per mold: the numbers one disc is given, and the
     /// numbers another disc is given.
     ///
@@ -253,6 +261,42 @@ namespace TechDiscPhysics
         public AeroTuning Base = AeroTuning.Identity();
         public readonly Dictionary<string, AeroTuning> Sections =
             new Dictionary<string, AeroTuning>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>The transform for a disc nobody threw, or null when the file carries no [Law]
+        /// block. It reaches only the two sideways accelerations.</summary>
+        public FlightLaw Law;
+
+        /// The names a section can carry that name a class or a mold type rather than a disc, so a
+        /// reader can tell the class tables from the per-disc corrections.
+        private static readonly string[] ClassNames =
+            { "Driver", "Midrange", "Putter", "DistanceDriver", "FairwayDriver", "ControlDriver" };
+
+        public static bool IsClassSection(string name)
+        {
+            foreach (string c in ClassNames)
+                if (c.Equals((name ?? "").Trim(), StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        /// The sections that name a disc rather than a class - the corrections and the discs
+        /// fitted on six rows of their own.
+        public List<string> DiscSections()
+        {
+            List<string> names = new List<string>();
+            foreach (string n in Sections.Keys)
+                if (!IsClassSection(n)) names.Add(n);
+            names.Sort(StringComparer.OrdinalIgnoreCase);
+            return names;
+        }
+
+        /// The sections that name a class or a mold type - the class tables.
+        public List<string> ClassSections()
+        {
+            List<string> names = new List<string>();
+            foreach (string n in Sections.Keys)
+                if (IsClassSection(n)) names.Add(n);
+            names.Sort(StringComparer.OrdinalIgnoreCase);
+            return names;
+        }
 
         /// The base plus every section, so a reader can count what a file covers.
         public List<string> SectionNames()
@@ -280,6 +324,87 @@ namespace TechDiscPhysics
             return !(For(moldType).IsIdentity());
         }
 
+        /// <summary>The roster's lookup: the disc's own section first, then its mold type's, then its
+        /// class's, then the law computed from the mold's own fields, then the base. The tier says
+        /// which, because "no section" is not a safe default - the base is another class's coefficient
+        /// scales and puts an untuned disc 29 m short - and the law tier is identity plus the law's two
+        /// accelerations, so a disc nobody threw flies its own curve asset with a sideways correction
+        /// under it rather than somebody else's curves.
+        ///
+        /// `turnRating` and `fadeRating` are the mold's own flight numbers: the law's terms are per
+        /// point of them, and a mold whose number is 0 gets an acceleration multiplied to nothing.
+        /// The law applies only when it has terms; a file with no [Law] block ends at the base, which
+        /// is what a file written before this tier existed does.</summary>
+        public AeroTuning For(string moldName, string moldType, double speedRating, double turnRating,
+                              double fadeRating, double massKg, out TuningTier tier)
+        {
+            string n = (moldName ?? "").Trim();
+            string t = (moldType ?? "").Trim();
+            AeroTuning found;
+            if (n.Length > 0 && Sections.TryGetValue(n, out found) && !IsClassSection(n))
+            {
+                tier = IsCorrectionOnly(found, ClassOrBase(t)) ? TuningTier.Correction : TuningTier.Disc;
+                return found;
+            }
+            if (t.Length > 0 && Sections.TryGetValue(t, out found))
+            {
+                tier = TuningTier.Class;
+                return found;
+            }
+            if (Sections.TryGetValue(Molds.ClassOf(t).ToString(), out found))
+            {
+                tier = TuningTier.Class;
+                return found;
+            }
+            if (Law != null && Law.HasTerms())
+            {
+                tier = TuningTier.Law;
+                return Law.TuningFor(speedRating, turnRating, fadeRating, Molds.ClassOf(t), massKg);
+            }
+            tier = TuningTier.Base;
+            return Base ?? AeroTuning.Identity();
+        }
+
+        /// <summary>The numbers a disc's class answers with, or the base when its class has no
+        /// section. It is what a disc's own header is measured against to say whether that header is
+        /// a correction - the same numbers with the two accelerations moved - or a section of its own
+        /// that also moves the curve side.</summary>
+        public AeroTuning ClassOrBase(string moldType)
+        {
+            string t = (moldType ?? "").Trim();
+            AeroTuning found;
+            if (t.Length > 0 && Sections.TryGetValue(t, out found)) return found;
+            if (Sections.TryGetValue(Molds.ClassOf(t).ToString(), out found)) return found;
+            return Base ?? AeroTuning.Identity();
+        }
+
+        /// <summary>Whether a disc's header moves nothing but its turn and fade accelerations. The
+        /// eight curve-side numbers stay where its class put them in that case, which is what a
+        /// correction is; a header that moves one of them is a section fitted on enough rows to
+        /// earn it, and the tier the log names says which the disc is flying.</summary>
+        public static bool IsCorrectionOnly(AeroTuning section, AeroTuning under)
+        {
+            if (section == null || under == null) return false;
+            return Same(section.LiftScale, under.LiftScale)
+                   && Same(section.DragScale, under.DragScale)
+                   && Same(section.MomentScale, under.MomentScale)
+                   && Same(section.MomentOffset, under.MomentOffset)
+                   && Same(section.AoaOffsetDeg, under.AoaOffsetDeg)
+                   && Same(section.SpinBleedRadPerStep, under.SpinBleedRadPerStep)
+                   && Same(section.TransverseDragPerStep, under.TransverseDragPerStep)
+                   && Same(section.InertiaScale, under.InertiaScale);
+        }
+
+        private static bool Same(double a, double b) { return Math.Abs(a - b) < 1e-9; }
+
+        /// Whether this disc is moved at all, by whichever tier it got.
+        public bool Changes(string moldName, string moldType, double speedRating, double turnRating,
+                            double fadeRating, double massKg)
+        {
+            TuningTier tier;
+            return !For(moldName, moldType, speedRating, turnRating, fadeRating, massKg, out tier).IsIdentity();
+        }
+
         public string ToCfg()
         {
             StringBuilder sb = new StringBuilder();
@@ -294,12 +419,30 @@ namespace TechDiscPhysics
             sb.AppendLine("# name, or the class name Driver / Midrange / Putter) gives that mold the numbers");
             sb.AppendLine("# under it instead of the base - one set of ten numbers cannot hold a distance");
             sb.AppendLine("# driver, a fairway driver and a midrange inside 5 m of TechDisc's flight.");
+            sb.AppendLine("# A [DiscName] header (DiscMold.moldName, e.g. [Malm]) is a disc thrown and given");
+            sb.AppendLine("# a correction of its own, and wins over its class. A [Law] block is the");
+            sb.AppendLine("# transform for a disc nobody threw: the two sideways accelerations from the");
+            sb.AppendLine("# mold's own fields, on the game's own curves. The order a disc is looked up in");
+            sb.AppendLine("# is name, then mold type, then class, then law, then base.");
             AppendKeys(sb, Base, null);
-            foreach (KeyValuePair<string, AeroTuning> kv in Sections)
+            List<string> names = SectionNames();
+            foreach (string name in names)
+            {
+                AeroTuning t;
+                if (!Sections.TryGetValue(name, out t)) continue;
+                sb.AppendLine();
+                sb.AppendLine("[" + name + "]");
+                sb.AppendLine(IsClassSection(name)
+                    ? "# " + name + ": the class table, fitted on the thrown discs of this class pooled"
+                      + (Law == null ? "" : "; a disc of it thrown and corrected is under its own header")
+                    : "# " + name + ": this disc's own correction, on top of the numbers of its class");
+                AppendKeys(sb, t, null);
+            }
+            if (Law != null && Law.HasTerms())
             {
                 sb.AppendLine();
-                sb.AppendLine("[" + kv.Key + "]");
-                AppendKeys(sb, kv.Value, null);
+                sb.AppendLine("[Law]");
+                sb.Append(Law.ToCfg());
             }
             return sb.ToString();
         }
@@ -321,16 +464,17 @@ namespace TechDiscPhysics
 
         private static string Fmt(double v) { return v.ToString("0.000000", CultureInfo.InvariantCulture); }
 
-        /// <summary>Read a file. `[Name]` opens a section; keys before the first header are the
-        /// base. A key whose value is not a number is reported and skipped, and the mold's own
-        /// value stands; an unknown key is reported, because a typo in a key name is a number
-        /// nobody applied.</summary>
+        /// <summary>Read a file. `[Name]` opens a section; `[Law]` is the transform; keys before the
+        /// first header are the base. A key whose value is not a number is reported and skipped, and
+        /// the mold's own value stands; an unknown key is reported, because a typo in a key name is a
+        /// number nobody applied.</summary>
         public static TuningFile FromCfg(string text, out List<string> problems)
         {
             problems = new List<string>();
             TuningFile file = new TuningFile();
             file.Base = AeroTuning.Identity();
             AeroTuning at = file.Base;
+            FlightLaw law = null;
             if (string.IsNullOrEmpty(text)) { problems.Add("the file is empty"); return file; }
             string[] lines = text.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
             for (int i = 0; i < lines.Length; i++)
@@ -341,6 +485,13 @@ namespace TechDiscPhysics
                 {
                     string name = line.Substring(1, line.Length - 2).Trim();
                     if (name.Length == 0) { problems.Add("line " + (i + 1) + " is an empty section header"); continue; }
+                    if (name.Equals("Law", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (file.Law == null) file.Law = new FlightLaw();
+                        law = file.Law;
+                        at = null;
+                        continue;
+                    }
                     AeroTuning section;
                     if (!file.Sections.TryGetValue(name, out section))
                     {
@@ -348,6 +499,7 @@ namespace TechDiscPhysics
                         file.Sections[name] = section;
                     }
                     at = section;
+                    law = null;
                     continue;
                 }
                 int eq = line.IndexOf('=');
@@ -358,7 +510,8 @@ namespace TechDiscPhysics
                 if (!double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out d)
                     || double.IsNaN(d) || double.IsInfinity(d))
                 { problems.Add(key + " is not a number: " + val); continue; }
-                if (!AeroTuning.SetKey(at, key, d)) problems.Add("unknown key " + key);
+                if (law != null) { if (!FlightLaw.SetKey(law, key, d)) problems.Add("unknown law key " + key); }
+                else if (at != null && !AeroTuning.SetKey(at, key, d)) problems.Add("unknown key " + key);
             }
             return file;
         }

@@ -145,6 +145,20 @@ if (Test-Path $tuning) {
 } else {
     Write-Host "no $tuning - dotnet run --project src\TechDiscPhysics -- fit writes it; TechDisc.TunedFlight would find nothing to apply"
 }
+
+# The roster's tuning, under its own name: analysis\tuned-physics\tuned-flight-all-discs.cfg is
+# the file plans\tuned-flight-every-disc.md ships - class tables, the law, and a header per disc -
+# and it is the one the acceptance round was thrown with. It is staged beside the older file rather
+# than over it, because the older file is what round 6's accepted numbers are read from; a game is
+# told to play on this one by naming it in TechDisc.TunedFlightFile.
+$roster = "$RepoDir\analysis\tuned-physics\tuned-flight-all-discs.cfg"
+if (Test-Path $roster) {
+    Copy-Item $roster (Join-Path $DeployDir 'BepInEx\plugins\tuned-flight-all-discs.cfg') -Force
+    Write-Host "staged $roster -> $DeployDir\BepInEx\plugins\tuned-flight-all-discs.cfg"
+    Write-Host '        TechDisc.TunedFlightFile = tuned-flight-all-discs.cfg plays the roster on it'
+} else {
+    Write-Host "no $roster - tools\acceptance\all-discs.py and the fit write it"
+}
 Write-Host ''
 Write-Host 'Next: tools\install-mod.ps1 -GameDir "<Disc Golf Masters install>"'
 Write-Host '      (it detects the IL2CPP build by GameAssembly.dll and uses this deploy folder)'

@@ -451,11 +451,15 @@ namespace TechDiscInput
         /// The tuned option is told with the tuning it actually has, because with no tuned-flight.cfg
         /// read it flies the game's aerodynamics exactly as the option that moves nothing does - the
         /// one case where the line would otherwise name an engine and give a flight the person cannot
-        /// tell apart from another option's.
+        /// tell apart from another option's. Under the tuned word goes the tier that disc's numbers
+        /// came from - correction, its own section, class, law or base - because two discs of one class
+        /// can fly different numbers from one file, and a disc that landed on the base flies nothing
+        /// fitted on it. It is the tier of the disc that last flew on this option, the same disc the
+        /// panel's distance and angle lines are about; before a throw there is none to name.
         /// </summary>
         private static string EngineLine() =>
             FlightRule.PanelEngineLine(FlightEngine.Effective(out _), FlightEngine.ForceDisableWind(),
-                                       TunedFlight.HasTuning);
+                                       TunedFlight.HasTuning, TunedFlight.LastTier);
 
         /// <summary>
         /// The release angle in one line - the aim the mouse holds, what the Tech Disc adds,

@@ -173,6 +173,61 @@ the answer carries the disc's tilt and not its spin rate. What can settle it is 
 trail, which is what the spin column above is, read into stage 1 as a number of its own rather than
 through the landing it implies; see [todo item 12](../../plans/todo-left-open.md).
 
+## Round 7: every disc this account owns, on the Driving Range
+
+`plans/tuned-flight-every-disc.md` widened the roster from three discs to the nine the bag
+holds, and the gate from 5 m to 10 m worst row per disc. Round 7 is that round: 33 rows, three
+throws of every disc at the plan's fixed releases (55 mph hyzer 0, 40 mph hyzer +10, 55 mph
+hyzer -10), plus three more each for Trust and Maverick, which needed their curve side moved
+and a disc's own section is fitted on `Tuner.MinTechForMoldTune` = 6 rows. Calm, Driving Range,
+`Debug.NoWind`, each flight scored against the TechDisc path of its own release read at the
+height that throw touched.
+
+| disc | clean rows | worst carry | worst sideways | inside 10 m |
+|---|---|---|---|---|
+| Captain | 3 | 2.95 | 1.90 | yes |
+| Escape | 3 | 7.78 | 4.41 | yes |
+| Explorer | 3 | 2.66 | 3.43 | yes |
+| Fuse | 3 | 2.03 | 2.37 | yes |
+| Judge | 3 | 3.61 | 2.20 | yes |
+| Malm | 3 | 5.46 | 1.99 | yes |
+| Maverick | 6 | 8.17 | 6.89 | yes |
+| Pure | 3 | 2.58 | 0.85 | yes |
+| Trust | 6 | 1.91 | 3.75 | yes |
+
+33/33 clean, no row over the tolerance, worst row 8.17 m of carry and 6.89 m sideways. The
+three discs round 6 was accepted on stay inside their own 5 m here. `all-discs.md` is the
+document the plan asked for and `tools/acceptance/all-discs.py` writes it from these files.
+
+The rounds that got there, in the order they were thrown:
+
+| round | rows | worst carry | worst sideways | what was tried |
+|---|---|---|---|---|
+| `roster-base` | 27 | 27.03 m | 46.75 m | the untuned game against each disc's own TechDisc flight |
+| `roster-tuned1` | 27 | 17.90 m | 26.26 m | class tables only, no per-disc header |
+| `roster-acc` | 30 | 3.99 m | 14.50 m | corrections per disc; one anhyzer row of Maverick over |
+| `roster-acc2` | 34 | 20.08 m | 11.88 m | sections for Trust and Maverick, fitted against a **wrong** transfer - see below |
+| `roster-acc3` | 33 | **8.17 m** | **6.89 m** | the same sections fitted against a corrected transfer: **pass** |
+
+`roster-acc2` is kept because it says what the mistake was. `predict` read the tuning file by
+mold type, so a disc with a section of its own was predicted on its class's table while the game
+had flown the section. `transfer` then measured the gap between those two different flights and
+reported Trust's game disc as 11.6 m long of the model, which the next fit paid for by pulling
+Trust's section 11.6 m short. The game, told to fly the pulled-short section, landed 11-20 m
+short of TechDisc. With `predict` asking the disc first - as `eval`, the fit and the plugin
+already do - the same throws measure Trust's transfer at -2.6 m carry and -0.6 m sideways,
+the numbers round 7 is fitted on.
+
+Two things this round establishes rather than assumes:
+
+* A transfer is measured *at a tuning*. It is a property of the game's response to those numbers,
+  so a fit may lean on it but may not move a disc's curve side by tens of metres and expect the
+  same offset back. `game-transfer-roster.csv` is measured at the shipped tuning, and its rows
+  spread by up to 6 m around each disc's mean, which is why the gate is read from a thrown round.
+* The law earns nothing here. Leave-one-out dropped every law term but the two bases, so for the
+  discs this account owns a fitted header beats a transform computed from the mold's fields; the
+  law is what answers for a disc nobody threw, and it is kept for that.
+
 ## What the game's disc costs the model
 
 `game-transfer.csv` is the measured distance between what the tuner's model flies and where the

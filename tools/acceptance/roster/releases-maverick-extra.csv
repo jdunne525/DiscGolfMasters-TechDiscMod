@@ -1,0 +1,7 @@
+# Maverick's three extra flight requests - the rows that take it to six.
+# Same disc numbers, weight and diameter as roster/releases.csv; two anhyzer rows at
+# speeds the roster's R1..R3 do not cover and one row at the top of the speed axis.
+id,disc,mold_type,speed,glide,turn,fade,weight_g,dia_m,mph,rpm,launchAngle,hyzerAngle,noseAngle,wobble,forehand,lefty
+MAV-X1,Maverick,FairwayDriver,7,4,-1.5,2,175,0.210,65,1320.8,8,0,0,0,false,false
+MAV-X2,Maverick,FairwayDriver,7,4,-1.5,2,175,0.210,45,914.4,8,-10,0,0,false,false
+MAV-X3,Maverick,FairwayDriver,7,4,-1.5,2,175,0.210,40,812.8,8,-10,0,0,false,false

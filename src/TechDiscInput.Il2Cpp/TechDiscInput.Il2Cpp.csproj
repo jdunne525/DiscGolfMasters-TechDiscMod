@@ -59,9 +59,12 @@
          the two agree because they compile the same AeroTuning.cs. It is plain System code - no
          Unity, no Il2Cpp, nothing that touches a disc; TunedFlight.cs is the only file in the
          plugin that does. AeroMath.cs comes along because AeroTuning's curve-edit numbers are
-         read through it. The tuner's flight integrator stays in the tuner. -->
+         read through it, and FlightLaw.cs because a tuning file carries a [Law] block that the
+         lookup has to compute - plain arithmetic on a mold's own ratings, no flights. The tuner's
+         flight integrator stays in the tuner. -->
     <Compile Include="..\TechDiscPhysics\AeroTuning.cs" Link="AeroTuning.cs" />
     <Compile Include="..\TechDiscPhysics\AeroMath.cs" Link="AeroMath.cs" />
+    <Compile Include="..\TechDiscPhysics\FlightLaw.cs" Link="FlightLaw.cs" />
   </ItemGroup>
 
   <ItemGroup>

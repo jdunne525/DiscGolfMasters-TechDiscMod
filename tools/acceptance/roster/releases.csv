@@ -1,0 +1,35 @@
+# The roster's flight requests: three throws of each disc the bag holds.
+# Written by tools/acceptance/make-rows.py from roster/discs.csv.
+#
+# The four flight numbers and the weight come from Dgm.DiscMold as the game's bag dump
+# wrote it, so a request asks for the disc this account owns rather than a wiki's version
+# of it. `fade` is carried because a request without it was modelled as fade 3, which is
+# what put a fade-0 disc 74 m over. Launch 8 degrees, nose 0, hyzer per row.
+id,disc,mold_type,speed,glide,turn,fade,weight_g,dia_m,mph,rpm,launchAngle,hyzerAngle,noseAngle,wobble,forehand,lefty
+CAP-R1,Captain,DistanceDriver,13,5,-2,2,175,0.210,55,1117.6,8,0,0,0,false,false
+CAP-R2,Captain,DistanceDriver,13,5,-2,2,175,0.210,40,812.8,8,10,0,0,false,false
+CAP-R3,Captain,DistanceDriver,13,5,-2,2,175,0.210,55,1117.6,8,-10,0,0,false,false
+ESC-R1,Escape,FairwayDriver,9,5,-1,2,175,0.210,55,1117.6,8,0,0,0,false,false
+ESC-R2,Escape,FairwayDriver,9,5,-1,2,175,0.210,40,812.8,8,10,0,0,false,false
+ESC-R3,Escape,FairwayDriver,9,5,-1,2,175,0.210,55,1117.6,8,-10,0,0,false,false
+EXP-R1,Explorer,FairwayDriver,7,5,0,2,175,0.210,55,1117.6,8,0,0,0,false,false
+EXP-R2,Explorer,FairwayDriver,7,5,0,2,175,0.210,40,812.8,8,10,0,0,false,false
+EXP-R3,Explorer,FairwayDriver,7,5,0,2,175,0.210,55,1117.6,8,-10,0,0,false,false
+MAL-R1,Malm,FairwayDriver,10,4,0,2.5,175,0.210,55,1117.6,8,0,0,0,false,false
+MAL-R2,Malm,FairwayDriver,10,4,0,2.5,175,0.210,40,812.8,8,10,0,0,false,false
+MAL-R3,Malm,FairwayDriver,10,4,0,2.5,175,0.210,55,1117.6,8,-10,0,0,false,false
+MAV-R1,Maverick,FairwayDriver,7,4,-1.5,2,175,0.210,55,1117.6,8,0,0,0,false,false
+MAV-R2,Maverick,FairwayDriver,7,4,-1.5,2,175,0.210,40,812.8,8,10,0,0,false,false
+MAV-R3,Maverick,FairwayDriver,7,4,-1.5,2,175,0.210,55,1117.6,8,-10,0,0,false,false
+FUS-R1,Fuse,Midrange,5,6,-1,0,175,0.210,55,1117.6,8,0,0,0,false,false
+FUS-R2,Fuse,Midrange,5,6,-1,0,175,0.210,40,812.8,8,10,0,0,false,false
+FUS-R3,Fuse,Midrange,5,6,-1,0,175,0.210,55,1117.6,8,-10,0,0,false,false
+TRU-R1,Trust,Midrange,5,5,0,2,175,0.210,55,1117.6,8,0,0,0,false,false
+TRU-R2,Trust,Midrange,5,5,0,2,175,0.210,40,812.8,8,10,0,0,false,false
+TRU-R3,Trust,Midrange,5,5,0,2,175,0.210,55,1117.6,8,-10,0,0,false,false
+JUD-R1,Judge,Putter,2,4,0,0.5,175,0.210,55,1117.6,8,0,0,0,false,false
+JUD-R2,Judge,Putter,2,4,0,0.5,175,0.210,40,812.8,8,10,0,0,false,false
+JUD-R3,Judge,Putter,2,4,0,0.5,175,0.210,55,1117.6,8,-10,0,0,false,false
+PUR-R1,Pure,Putter,3,3,-1,1,175,0.210,55,1117.6,8,0,0,0,false,false
+PUR-R2,Pure,Putter,3,3,-1,1,175,0.210,40,812.8,8,10,0,0,false,false
+PUR-R3,Pure,Putter,3,3,-1,1,175,0.210,55,1117.6,8,-10,0,0,false,false

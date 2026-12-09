@@ -1,0 +1,31 @@
+# The roster's baseline round: 27 throws of the game's aerodynamics as installed, one disc # per row, on the Driving Range's flat field in named still air.
+# seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind,mold,engine
+# `noseDeg` is the game's sign (positive nose down); launch 8 with
+# Debug.LaunchAngleMode = Replace so the row's 8 degrees is the whole release angle.
+1,CAP-R1,game,55,1117.6,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
+2,CAP-R2,game,40,812.8,10,0,8,0,13/5/-2/175,0/0/0,Captain,base
+3,CAP-R3,game,55,1117.6,-10,0,8,0,13/5/-2/175,0/0/0,Captain,base
+4,ESC-R1,game,55,1117.6,0,0,8,0,9/5/-1/175,0/0/0,Escape,base
+5,ESC-R2,game,40,812.8,10,0,8,0,9/5/-1/175,0/0/0,Escape,base
+6,ESC-R3,game,55,1117.6,-10,0,8,0,9/5/-1/175,0/0/0,Escape,base
+7,EXP-R1,game,55,1117.6,0,0,8,0,7/5/0/175,0/0/0,Explorer,base
+8,EXP-R2,game,40,812.8,10,0,8,0,7/5/0/175,0/0/0,Explorer,base
+9,EXP-R3,game,55,1117.6,-10,0,8,0,7/5/0/175,0/0/0,Explorer,base
+10,MAL-R1,game,55,1117.6,0,0,8,0,10/4/0/175,0/0/0,Malm,base
+11,MAL-R2,game,40,812.8,10,0,8,0,10/4/0/175,0/0/0,Malm,base
+12,MAL-R3,game,55,1117.6,-10,0,8,0,10/4/0/175,0/0/0,Malm,base
+13,MAV-R1,game,55,1117.6,0,0,8,0,7/4/-1.5/175,0/0/0,Maverick,base
+14,MAV-R2,game,40,812.8,10,0,8,0,7/4/-1.5/175,0/0/0,Maverick,base
+15,MAV-R3,game,55,1117.6,-10,0,8,0,7/4/-1.5/175,0/0/0,Maverick,base
+16,FUS-R1,game,55,1117.6,0,0,8,0,5/6/-1/175,0/0/0,Fuse,base
+17,FUS-R2,game,40,812.8,10,0,8,0,5/6/-1/175,0/0/0,Fuse,base
+18,FUS-R3,game,55,1117.6,-10,0,8,0,5/6/-1/175,0/0/0,Fuse,base
+19,TRU-R1,game,55,1117.6,0,0,8,0,5/5/0/175,0/0/0,Trust,base
+20,TRU-R2,game,40,812.8,10,0,8,0,5/5/0/175,0/0/0,Trust,base
+21,TRU-R3,game,55,1117.6,-10,0,8,0,5/5/0/175,0/0/0,Trust,base
+22,JUD-R1,game,55,1117.6,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+23,JUD-R2,game,40,812.8,10,0,8,0,2/4/0/175,0/0/0,Judge,base
+24,JUD-R3,game,55,1117.6,-10,0,8,0,2/4/0/175,0/0/0,Judge,base
+25,PUR-R1,game,55,1117.6,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+26,PUR-R2,game,40,812.8,10,0,8,0,3/3/-1/175,0/0/0,Pure,base
+27,PUR-R3,game,55,1117.6,-10,0,8,0,3/3/-1/175,0/0/0,Pure,base

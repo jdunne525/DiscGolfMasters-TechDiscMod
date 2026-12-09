@@ -1,0 +1,2 @@
+row_id,disc,mph,rpm,hyzer_deg,elev_deg,clean,discard_reason,game_carry,game_right,game_touch_below,touch_above_release,sim_carry,sim_right,sim_read_below,carry_error,right_error,result
+MAV-X1,Maverick,65.000,1320.800,0.000,8.000,1,,123.274,19.020,1.260,-1.260,119.200,35.024,1.260,4.075,-16.004,fail

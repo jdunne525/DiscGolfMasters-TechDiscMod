@@ -58,6 +58,14 @@ panel is what the installer is for".
   passed to ISCC; `techdisc-mod.iss` refuses to compile without it.
 * README.md is the player's document (install, first launch, token, playing, uninstall) with the
   `img/` images in it; `img/CfgtoolScreenshot1.png` is a capture of the panel as it ships.
+* **Every disc this account owns is tuned and thrown** (`plans\tuned-flight-every-disc.md`). Nine molds
+  from the bag, 33 rows on the Driving Range, worst row 8.17 m of carry and 6.89 m sideways against
+  each disc's own TechDisc flight; the accepted three discs stay inside their own 5 m. The tuning is
+  `analysis\tuned-physics\tuned-flight-all-discs.cfg` — accepted class tables, the law for a disc nobody
+  threw, and a header per thrown disc — and `analysis\tuned-physics\all-discs.md` says what was measured,
+  written by `tools\acceptance\all-discs.py` from committed files. `tests\TechDiscPhysics.Tests\RosterTests.cs`
+  asserts the gate from those files. The wind is measured as tuned-against-untuned in
+  `analysis\flight-comparison\wind-roster.md`, because the TechDisc API answers still air.
 
 ## Still open
 
@@ -341,3 +349,26 @@ panel is what the installer is for".
     so the thing that instantiates them is not a `GenericListView` under that name — and to add the course to
     whatever it reads. Until then a wind layout is flown with `Debug.DrivingRangeOnHole` and
     `TechDisc.DrivingRangeLayout`, and item 15's thrown-wind measurement waits on the same walk.
+17. **A game transfer is measured at a tuning, and a big move of the curve side invalidates it.**
+    Round `roster-acc2` (`analysis\tuned-physics\acceptance.md`) is that measured: Trust's own section,
+    fitted against a transfer measured under the tuning before it, landed 11-20 m short in the game.
+    A fit may lean on `analysis\tuned-physics\game-transfer-roster.csv` for accelerations; moving lift,
+    drag and moment by tens of percent changes what the game answers the same numbers with. What is
+    left is to fit the curve side against the game's own response - two thrown rounds of one disc give
+    a per-disc slope of game metres per model metre - or to re-measure the transfer after every such
+    move and refit, which is the loop this session ran one step at a time.
+18. **Classes with one thrown disc, and molds never dealt.** `DistanceDriver`'s class table is Captain's
+    numbers, so a second distance driver dealt into a bag rides on them; `CD1` and `DD1` are in the
+    prototype list and were never dealt, so nothing measured them. Both are stated in
+    `analysis\tuned-physics\all-discs.md`. A bag with more discs, or a save that can be dealt one, is
+    what closes this.
+19. **The law earned nothing on this roster.** Leave-one-out kept only the two base terms, so the
+    transform says one turn acceleration and one fade acceleration for every disc — which the fitted
+    per-disc headers contradict, since they differ by more than the law's base does. A law that
+    generalizes needs flights of molds outside this bag (item 18), and mass and diameter are identical
+    for every mold the game holds, so no term in them can be tested at all.
+20. **`trail` and a single `throw` read the tuning by mold type.** `predict` was fixed to ask the disc
+    first — the bug that made round `roster-acc2` overshoot, see `analysis\tuned-physics\acceptance.md` —
+    but a captured attitude trail records no disc name, so those two commands fly a disc with its own
+    section on its class's table. Either the trail's rows carry the disc, or the commands say in their
+    output which section they used.

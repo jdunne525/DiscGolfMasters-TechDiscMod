@@ -211,6 +211,47 @@ namespace TechDiscPhysics
                 new Param("turnAccelPerTurnNumber", -2.0, 2.5, 0.0),
                 new Param("fadeAccelPerFadeNumber", -1.0, 2.5, 0.0));
         }
+
+        /// <summary>The correction a disc's own three rows are allowed to move: its two accelerations
+        /// and nothing else. plans\tuned-flight-every-disc.md's rule is that a disc's numbers come from
+        /// its mold plus at most a two-number correction, because three rows that were allowed to move
+        /// lift and moment would fit the tee they were thrown from rather than the disc - and three
+        /// rows are twelve residuals, so two parameters is a fit rather than a memorisation.
+        ///
+        /// Each is a delta on its class table (a fit starts at 0, which is the class number, and
+        /// reports what it added). The band is the class answer's own size either way: a disc's turn
+        /// may be worth about twice what its class's is, which is the spread the three accepted discs
+        /// already showed - Captain's fade worth +0.205 and Explorer's -0.358 per point - with room
+        /// beyond it for a disc whose class table was fitted on a different disc entirely.
+        ///
+        /// The acceleration whose flight number is 0 is not passed: it multiplies to nothing and a fit
+        /// would be choosing a number no flight exercises.</summary>
+        public static ParamSet Correction(bool turn, bool fade)
+        {
+            List<Param> items = new List<Param>();
+            if (turn) items.Add(new Param("turnAccelPerTurnNumber", -2.0, 2.0, 0.0));
+            if (fade) items.Add(new Param("fadeAccelPerFadeNumber", -2.0, 2.0, 0.0));
+            return new ParamSet(items.ToArray());
+        }
+
+        /// <summary>A disc's own section: the six curve-side numbers plus whichever of the two
+        /// accelerations its rows actually exercise. A disc whose turn number is 0 on every row it
+        /// threw leaves turn out - the fit would choose a number no flight of that disc multiplies to
+        /// anything but zero, and the plan says such a value must not be quoted as tuned - and its
+        /// section then carries its class's turn number instead.</summary>
+        public static ParamSet Section(bool turn, bool fade)
+        {
+            List<Param> items = new List<Param>();
+            items.Add(new Param("liftScale", 0.40, 3.0, 1.0));
+            items.Add(new Param("dragScale", 0.40, 3.0, 1.0));
+            items.Add(new Param("momentScale", -1.5, 2.0, 1.0));
+            items.Add(new Param("momentOffset", -0.03, 0.03, 0.0));
+            items.Add(new Param("aoaOffsetDeg", -10.0, 10.0, 0.0));
+            items.Add(new Param("spinBleedRadPerStep", 0.0, 0.05, 0.02));
+            if (turn) items.Add(new Param("turnAccelPerTurnNumber", -4.0, 14.0, 0.0));
+            if (fade) items.Add(new Param("fadeAccelPerFadeNumber", -4.0, 14.0, 0.0));
+            return new ParamSet(items.ToArray());
+        }
     }
 
     /// <summary>One residual per throw per metric, normalised by the size of the quantity, so

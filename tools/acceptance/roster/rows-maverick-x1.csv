@@ -1,0 +1,9 @@
+# Maverick's top-speed row, re-asked on its own. The first attempt at it in the round
+# `maverick-extra` armed and never released - the first throw after a boot is the one the
+# game sometimes refuses - and `plans/tuned-flight-every-disc.md` lets a row that did not
+# land be re-asked once. `MAV-X2` and `MAV-X3` landed clean in that round and are not
+# thrown twice here: the six rows Maverick's own section is fitted on are R1..R3 plus
+# these three, and a row thrown twice would weigh the fit twice for one condition.
+# Same launch 8, nose 0, spin at 20.32 rpm per mph, calm, Driving Range.
+# seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind,mold,engine
+1,MAV-X1,game,65,1320.8,0,0,8,0,7/4/-1.5/175,0/0/0,Maverick,tuned

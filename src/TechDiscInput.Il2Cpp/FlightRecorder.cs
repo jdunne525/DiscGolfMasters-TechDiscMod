@@ -339,7 +339,11 @@ namespace TechDiscInput
             Add(sb, _rowId);
             Add(sb, _mode);
             Add(sb, LaunchState.Source);
-            Add(sb, _flightNote);
+            // Which numbers the disc flew, when the tuned engine was on: the tier the throw was looked
+            // up in. "game physics" is what the game's engine and the tuned one both answer, and a row
+            // that does not say which numbers its disc flew cannot be read against a row that does
+            // (plans\tuned-flight-every-disc.md: no scoring a row the log does not name).
+            Add(sb, _flightNote + TunedFlight.TierNote());
             Add(sb, _engineNote);
             Add(sb, _course);
             // Whether this throw was made on the driving range, and at what height its ground is.
@@ -518,7 +522,9 @@ namespace TechDiscInput
                     if (string.IsNullOrEmpty(r._course) || r._course == "?")
                         r._course = cm.layoutToPlay != null ? cm.layoutToPlay.name : "?";
                     var pin = cm.GetCurrentPinVariant();
-                    r._pin = pin != null ? pin.ToString() : "?";
+                    // `GetCurrentPinVariant` returns the variant by value, so there is nothing to
+                    // compare with null here; the name is what the row wants.
+                    r._pin = pin.ToString();
                 }
             }
             catch (Exception e)

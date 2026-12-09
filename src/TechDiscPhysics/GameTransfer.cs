@@ -91,6 +91,19 @@ namespace TechDiscPhysics
             return Zero();
         }
 
+        /// <summary>The transfer a disc flies: its own row when the file measured that disc, the row of
+        /// its mold type when it did not, nothing when the file holds neither. A roster throws several
+        /// discs of one mold type, and their touches differ from the model by different amounts - one
+        /// number for the class would move every disc of it by the same metres, which is what a class
+        /// mean says about a disc it was not measured on. Files written before discs were named hold
+        /// only mold rows, and those still answer.</summary>
+        public GameTransfer For(string discName, string moldType)
+        {
+            GameTransfer t;
+            if (discName != null && discName.Length > 0 && _by.TryGetValue(discName, out t)) return t;
+            return For(moldType);
+        }
+
         /// <summary>`moldType,carryM,rightM` rows, `#` comments and the header ignored. A repeated
         /// mold keeps the last row and says so, because two rows for one mold is two measurements
         /// and the fit cannot be asked twice.</summary>

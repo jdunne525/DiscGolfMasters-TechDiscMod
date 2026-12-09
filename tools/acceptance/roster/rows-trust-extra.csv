@@ -1,0 +1,12 @@
+# Trust's three extra throws: the rows that take it to the six its own section needs.
+# `plans/tuned-flight-every-disc.md` keeps a full ten-number section behind
+# `Tuner.MinTechForMoldTune = 6`, so a disc that needs curve-side numbers has to be thrown
+# six times, and Trust's three roster rows leave it 14-17 m short of TechDisc on carry -
+# a curve-side difference the two accelerations of a correction cannot reach.
+# The three rows open the axes R1..R3 do not cover rather than repeating them: the top of
+# the speed axis on the flat line, mid speed on the anhyzer line, and slow speed on the
+# flat line. Same launch 8, nose 0, spin at 20.32 rpm per mph, calm, Driving Range.
+# seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind,mold,engine
+1,TRU-X1,game,65,1320.8,0,0,8,0,5/5/0/175,0/0/0,Trust,tuned
+2,TRU-X2,game,45,914.4,-10,0,8,0,5/5/0/175,0/0/0,Trust,tuned
+3,TRU-X3,game,40,812.8,0,0,8,0,5/5/0/175,0/0/0,Trust,tuned
