@@ -32,7 +32,10 @@
     full, and is still handed to the plugin build, so an override still matches.
 
 .PARAMETER DeployDir
-    Stage from a specific deploy folder instead of the one this machine's install points at.
+    Stage from a specific deploy folder instead of the one this machine's install points at. The
+    binaries are staged from it; the plugin's config is not - that comes from tools\normal-play.cfg
+    whatever folder is staged, because a deploy folder's own config is what this machine's last run
+    left behind.
 
 .PARAMETER NoBuild
     Stage what is already deployed instead of building the plugin first.
@@ -133,15 +136,66 @@ Copy-Item (DgmPath $DeployDir 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll') `
 $BepInExCfg = DgmPath $DeployDir 'BepInEx\config\BepInEx.cfg'
 if (Test-Path $BepInExCfg) { Copy-Item $BepInExCfg (DgmPath $PayloadDir 'mod\BepInEx\config\BepInEx.cfg') -Force }
 
-# The plugin's config: what the mod does at the next launch. Shipped with the launch override
-# off, so a swing throws with the game's own values until a Tech Disc throw arrives - the mod
-# itself loads, because an installed mod loads.
-$ModCfg = DgmPath $DeployDir 'BepInEx\config\com.techdisc.input.cfg'
-if (-not (Test-Path $ModCfg)) { $ModCfg = DgmPath $RepoDir 'tools\normal-play.cfg' }
+# The plugin's config: what the mod does at the next launch. It comes from the repo's own
+# tools\normal-play.cfg, not from the deploy folder, because the deploy folder's file is what this
+# machine's last run left behind - BepInEx rewrites it on every change in game, and a session that
+# was measuring an engine leaves TechDisc.AlwaysUseSelectedEngine and TechDisc.PuttingUsesSelectedEngine
+# on and TechDisc.FlightEngine on the engine it was testing. A setup program handed out with those on
+# would fly a person's own swings and their putts on that engine, and that is not what the setup
+# program promises. tools\normal-play.cfg is the file tools\mod.cmd play-normal writes back for play,
+# so shipping it is installing the game as shipped, with the mod loaded.
+$ModCfg = DgmPath $RepoDir 'tools\normal-play.cfg'
+if (-not (Test-Path $ModCfg)) { throw "no tools\normal-play.cfg to ship as the plugin's config: $ModCfg" }
 Copy-Item $ModCfg (DgmPath $PayloadDir 'mod\BepInEx\config\com.techdisc.input.cfg') -Force
 $Shipped = Get-Content (DgmPath $PayloadDir 'mod\BepInEx\config\com.techdisc.input.cfg') -Raw
-if ($Shipped -notmatch '(?m)^Enabled\s*=\s*false\s*$') {
+
+# The shipped config read as keys rather than as text. A BepInEx config's comment lines are the
+# plugin's own descriptions and name other keys in their prose, so a pattern over the file answers
+# about a paragraph; this reads the line that sets a key.
+function ShippedCfgValue([string]$Text, [string]$Key) {
+    foreach ($line in $Text -split "`r?`n") {
+        if ($line.StartsWith('#') -or -not $line.Contains('=')) { continue }
+        $k, $v = $line.Split('=', 2)
+        if ($k.Trim() -eq $Key) { return $v.Trim() }
+    }
+    return $null
+}
+if ((ShippedCfgValue $Shipped 'Enabled') -ne 'false') {
     throw "the config the installer would ship does not have the launch override off: $ModCfg"
+}
+
+# The switches that change how a disc flies, what the wind on a disc is, or what the plugin does to
+# the game's own screens, each refused in the shipped config. Every one of them is a measurement
+# run's setup or a box a person ticks in the panel; none of them is a release's default, and this is
+# the one place a run's config could reach somebody else's game.
+foreach ($k in @('AlwaysUseSelectedEngine', 'PuttingUsesSelectedEngine', 'ForceDisableWind',
+                 'SimulatedFlight', 'TunedFlight', 'SimulatedFlightWind', 'TestFlightEngine',
+                 'DrivingRangeOnHole', 'NoWind', 'RecordFlight', 'FixDisc', 'EnableUIDriver',
+                 'LogPowerSamples')) {
+    if ((ShippedCfgValue $Shipped $k) -eq 'true') {
+        throw "the config the installer would ship turns $k on ($k = true in $ModCfg)"
+    }
+}
+# Keys that name something a run asks for - a wind that is not the hole's, a file of throws to read,
+# a CSV to write, a disc to force, a tuning file, a layout to press, a token file. Normal play names
+# none of them, and a path out of this machine would name a file nobody else has.
+foreach ($k in @('WindOverride', 'FlightLogFile', 'ThrowScriptFile', 'TunedFlightFile',
+                 'DrivingRangeLayout', 'DrivingRangeBaseLayout', 'TokenFile',
+                 'FixDiscMold', 'SessionTag', 'ThrowLogFile')) {
+    $v = ShippedCfgValue $Shipped $k
+    if ($v) { throw "the config the installer would ship names $k ($k = $v in $ModCfg)" }
+}
+# The flight selection a person meets on first launch. BaseGameEngine is the game's own aerodynamics
+# with nothing moved, which is what the setup program says it installs; the app's own default when
+# the key is empty is the simple tune, whose 1.1 on the release speed is a change to a flight.
+if ((ShippedCfgValue $Shipped 'FlightEngine') -ne 'BaseGameEngine') {
+    throw "the config the installer would ship does not select BaseGameEngine ($ModCfg)"
+}
+# And no credential: the plugin reads the Play token from a file next to the game's own data and the
+# config only names such a file, which normal play leaves unnamed. The panel is the only thing that
+# writes a token, and it writes it outside the mod's folder.
+if ($Shipped -match '(?im)bearer\s+[A-Za-z0-9._-]') {
+    throw "the config the installer would ship carries a bearer token: $ModCfg"
 }
 
 # What the setup program hands the loader, checked in the payload rather than in the deploy
