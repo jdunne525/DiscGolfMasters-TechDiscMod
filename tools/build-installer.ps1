@@ -24,12 +24,12 @@
 
 .PARAMETER Version
     Written into the setup program and its file name. Left out, it is worked out from git by
-    tools\mod-version.psm1, which tools\mod-version.cmd runs: the release tag this repo's initial
-    release was cut at (v0.1.0), plus the commits since it on the last number, plus the first 8
-    characters of the newest commit - e.g. 0.1.16+ca6fca8a. The same string is passed to the plugin
-    build, so the setup program and the plugin it carries are named for one version; the script
-    checks the dll it staged before it compiles. Passing -Version overrides the automatic string in
-    full, and is still handed to the plugin build, so an override still matches.
+    tools\mod-version.psm1, which tools\mod-version.cmd runs: the newest release tag reachable from
+    HEAD (v0.1.43 now; v0.1.0 was the first release), plus the commits since it on the last number,
+    plus the first 8 characters of the newest commit - e.g. 0.1.16+ca6fca8a. The same string is
+    passed to the plugin build, so the setup program and the plugin it carries are named for one
+    version; the script checks the dll it staged before it compiles. Passing -Version overrides the
+    automatic string in full, and is still handed to the plugin build, so an override still matches.
 
 .PARAMETER DeployDir
     Stage from a specific deploy folder instead of the one this machine's install points at. The

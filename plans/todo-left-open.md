@@ -75,7 +75,11 @@ panel is what the installer is for".
   `WHICH ENGINE FLIES A DISC: the game's own physics engine exactly as installed
   (TechDisc.FlightEngine = BaseGameEngine) … (TechDisc.AlwaysUseSelectedEngine is off)`,
   `DEBUG CONTROLS ON`, the Driving Range offered in its 4 layouts, telemetry and the measurement
-  script off, the play token read from its own file and the API connected.
+  script off, the play token read from its own file and the API connected. What was committed after
+  that commit is documents and a scratch-run path only — README's version paragraph naming the tag
+  it reads, the plans and the two tool comments naming it, a fifth step in the wizard's own
+  `install-notes.txt` on the Driving Range card, and `tools\drive-to-hole.sh` reading the log of the
+  game it starts — so nothing the setup program carries changed, and those ride in the next build.
 * **Every disc this account owns is tuned and thrown** (`plans\tuned-flight-every-disc.md`). Nine molds
   from the bag, 33 rows on the Driving Range, worst row 8.17 m of carry and 6.89 m sideways against
   each disc's own TechDisc flight; the accepted three discs stay inside their own 5 m. The tuning is

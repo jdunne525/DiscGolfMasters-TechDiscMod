@@ -8,8 +8,9 @@
 
     The scheme:
 
-      base    the newest release tag reachable from HEAD. `v0.1.0` is the initial release, so
-              the tag gives the three numbers and the build number that release handed out.
+      base    the newest release tag reachable from HEAD. `v0.1.0` was the initial release and
+              `v0.1.43` the next one cut this way, so the tag gives the three numbers and the
+              build number that release handed out.
       build   the base's last number plus the commits since that tag, which is what makes the
               last number go up by itself: one commit, one build number. A tag cut at the next
               release (v0.1.16, v0.2.0) starts the count from the number that release is named

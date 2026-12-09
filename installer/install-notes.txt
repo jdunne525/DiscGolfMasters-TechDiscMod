@@ -42,6 +42,11 @@ When it finishes
    identified.
 4. Throw your Tech Disc. The disc in the game flies with your speed, spin, hyzer, nose angle
    and launch angle, and a box on the left of the screen shows those numbers.
+5. The game's course lists gain a "Driving Range" card: one flat field with the basket 1000 m
+   out and nothing standing on it, and four layouts that differ only in the air over it. It is
+   built at runtime over a scene the game already has, and every course the game ships stays in
+   the list beside it. Untick "Offer the Driving Range course" in the panel to put the lists
+   back to exactly what the game ships.
 
 Online play
 -----------

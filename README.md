@@ -661,9 +661,10 @@ dotnet test tests\TechDiscPhysics.Tests
 ```
 
 **The version** is one string, and nothing types it by hand. `tools\mod-version.psm1` (run it with
-`tools\mod-version.cmd`) reads the release tag the last release was cut at (`v0.1.0`, the initial release), adds the commits since it
-to the last number, and puts the first 8 characters of the newest commit on the end:
-`0.1.16+ca6fca8a`. The plugin build stamps it, so the version the game logs at startup
+`tools\mod-version.cmd`) reads the release tag the last release was cut at - the newest tag the
+commit being built can reach, `v0.1.43` at the time of writing, where the first release was
+`v0.1.0` - adds the commits since it to the last number, and puts the first 8 characters of the
+newest commit on the end: `0.1.16+ca6fca8a`. The plugin build stamps it, so the version the game logs at startup
 (`TechDiscInput v0.1.16+ca6fca8a awake`) is that string; `tools\build-installer.cmd` names the
 setup program for the same string and refuses to compile a setup program whose version is not the
 plugin's; and `tools\mod.cmd status` reads the version out of the plugin dll the game loads. A tag

@@ -207,7 +207,8 @@ now one string, and it is worked out rather than typed.
 
 * **The scheme** (`tools\mod-version.psm1`, the only place it is written; `tools\mod-version.cmd`
   runs it): the newest release tag reachable from HEAD gives the base and the build number that
-  release handed out - the initial release is `v0.1.0`, which is tagged in git - and the commits
+  release handed out - `v0.1.0` was the initial release and `v0.1.43` the next release cut this
+  way, both tagged in git - and the commits
   since that tag are added to the last number, so the build number climbs by one per commit with
   nobody editing a file. The first 8 characters of HEAD's hash go on the end after a `+`, so a
   version read anywhere names the commit it came from. At this commit the answer is
@@ -1234,7 +1235,7 @@ Written 2026-11-29 at the end of task `9gw0gdMGyfGR`.
   `BepInEx\core\BepInEx.Unity.IL2CPP.dll`, `dotnet\coreclr.dll`, the plugin dll and its config are in
   the payload at the exact paths the ini will name.
 * **The version has one home**: `tools\mod-version.psm1`, which works it out from git (the release
-  tag `v0.1.0`, the commits since it, and HEAD's hash - see "one version string, worked out from
+  tag, the commits since it, and HEAD's hash - see "one version string, worked out from
   git" above). It was `<Version>1.0.0</Version>` in `src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj`
   read by `tools\build-installer.ps1` while the plugin logged `0.0.1` from its own const, which is
   the disagreement that task closed. `techdisc-mod.iss` `#error`s without `AppVersion`.
@@ -1547,7 +1548,7 @@ what has not" before claiming anything about the TechDisc side.
 | Repo | `G:\work\git\DiscGolfMasters_TechDiscMod` |
 | Standing brief | `G:\work\git\pithagoras\data\task-briefs\U6kwEJAlN8Kz\task-brief.md` — attempt 4 of up to 5, work alone, finish with the literal completion marker in a fenced code block, commit neither the brief nor `_sandbox/` |
 | Steam install | `G:\Games\steam_joe\steamapps\common\Disc Golf Masters` — two files added by `tools\install-mod.ps1` (`winhttp.dll`, `doorstop_config.ini`) and nothing else; `tools\mod.cmd uninstall` removes them. Its BepInEx, plugin, config and log live in `_sandbox\deploy-il2cpp`. An install made by `TechDiscMod-Setup.exe` keeps BepInEx, `dotnet` and `TechDiscMod\` in the mod's own folder — `C:\Games\DiscGolfMasters_TechDiscMod` unless another was chosen — and its ini points there, which is what every tool here reads rather than assuming; a mod folder chosen inside the game is still read correctly |
-| Installer | `installer\techdisc-mod.iss` + `tools\build-installer.cmd` → `installer\TechDiscMod-Setup-<version>.exe` (gitignored, built from this repo; `<version>` comes from `tools\mod-version.psm1`, e.g. `0.1.17+0ee9c3a2`); payload staged at `_sandbox\installer-payload` with the mod's files under `mod\`; Inno Setup 6.7.4 at `_sandbox\innosetup\` |
+| Installer | `installer\techdisc-mod.iss` + `tools\build-installer.cmd` → `installer\TechDiscMod-Setup-<version>.exe` (gitignored, built from this repo; `<version>` comes from `tools\mod-version.psm1`, e.g. `0.1.17+0ee9c3a2`); payload staged at `_sandbox\installer-payload` with the mod's files under `mod\`, and the plugin's config always staged from `tools\normal-play.cfg` rather than from the deploy folder, with the build refusing a payload config that carries a run's switches; Inno Setup 6.7.4 at `_sandbox\innosetup\` |
 | Game copy used for testing | `_sandbox\game-full` |
 | Deploy folder | `_sandbox\deploy-il2cpp` (BepInEx 6 Unity.IL2CPP `6.0.0-be.793`); plugin at `BepInEx\plugins\TechDiscInput.Il2Cpp.dll` |
 | Mod runtime log | `_sandbox\deploy-il2cpp\BepInEx\LogOutput.log` |
