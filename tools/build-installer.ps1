@@ -151,12 +151,14 @@ $Shipped = Get-Content (DgmPath $PayloadDir 'mod\BepInEx\config\com.techdisc.inp
 
 # The shipped config read as keys rather than as text. A BepInEx config's comment lines are the
 # plugin's own descriptions and name other keys in their prose, so a pattern over the file answers
-# about a paragraph; this reads the line that sets a key.
-function ShippedCfgValue([string]$Text, [string]$Key) {
+# about a paragraph; this reads the line that sets a key. The variables are named in full: PowerShell
+# names are case-insensitive, and `$v` here would have written over `$V`, the version object this
+# script prints at the end - which is how a build named for git once reported itself as hand-typed.
+function ShippedCfgValue([string]$Text, [string]$CfgKey) {
     foreach ($line in $Text -split "`r?`n") {
         if ($line.StartsWith('#') -or -not $line.Contains('=')) { continue }
-        $k, $v = $line.Split('=', 2)
-        if ($k.Trim() -eq $Key) { return $v.Trim() }
+        $partKey, $partVal = $line.Split('=', 2)
+        if ($partKey.Trim() -eq $CfgKey) { return $partVal.Trim() }
     }
     return $null
 }
@@ -168,22 +170,22 @@ if ((ShippedCfgValue $Shipped 'Enabled') -ne 'false') {
 # the game's own screens, each refused in the shipped config. Every one of them is a measurement
 # run's setup or a box a person ticks in the panel; none of them is a release's default, and this is
 # the one place a run's config could reach somebody else's game.
-foreach ($k in @('AlwaysUseSelectedEngine', 'PuttingUsesSelectedEngine', 'ForceDisableWind',
+foreach ($CfgKey in @('AlwaysUseSelectedEngine', 'PuttingUsesSelectedEngine', 'ForceDisableWind',
                  'SimulatedFlight', 'TunedFlight', 'SimulatedFlightWind', 'TestFlightEngine',
                  'DrivingRangeOnHole', 'NoWind', 'RecordFlight', 'FixDisc', 'EnableUIDriver',
                  'LogPowerSamples')) {
-    if ((ShippedCfgValue $Shipped $k) -eq 'true') {
-        throw "the config the installer would ship turns $k on ($k = true in $ModCfg)"
+    if ((ShippedCfgValue $Shipped $CfgKey) -eq 'true') {
+        throw "the config the installer would ship turns $CfgKey on ($CfgKey = true in $ModCfg)"
     }
 }
 # Keys that name something a run asks for - a wind that is not the hole's, a file of throws to read,
 # a CSV to write, a disc to force, a tuning file, a layout to press, a token file. Normal play names
 # none of them, and a path out of this machine would name a file nobody else has.
-foreach ($k in @('WindOverride', 'FlightLogFile', 'ThrowScriptFile', 'TunedFlightFile',
+foreach ($CfgKey in @('WindOverride', 'FlightLogFile', 'ThrowScriptFile', 'TunedFlightFile',
                  'DrivingRangeLayout', 'DrivingRangeBaseLayout', 'TokenFile',
                  'FixDiscMold', 'SessionTag', 'ThrowLogFile')) {
-    $v = ShippedCfgValue $Shipped $k
-    if ($v) { throw "the config the installer would ship names $k ($k = $v in $ModCfg)" }
+    $CfgVal = ShippedCfgValue $Shipped $CfgKey
+    if ($CfgVal) { throw "the config the installer would ship names $CfgKey ($CfgKey = $CfgVal in $ModCfg)" }
 }
 # The flight selection a person meets on first launch. BaseGameEngine is the game's own aerodynamics
 # with nothing moved, which is what the setup program says it installs; the app's own default when
