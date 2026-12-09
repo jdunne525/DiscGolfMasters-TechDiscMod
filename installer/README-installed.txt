@@ -29,8 +29,9 @@ Where things are
     plugins\TechDiscInput.Il2Cpp.dll     the plugin
     config\com.techdisc.input.cfg        the mod's few choices
     config\BepInEx.cfg                   the loader's switches
-    LogOutput.log           what the plugin printed at the last launch
-    logs\                  past launches
+    LogOutput.log           what the plugin printed at the last launch - each launch writes a new
+                            one over it, so this is the launch you are reading about, not the
+                            history of them
   dotnet\                   .NET 6 coreclr the loader starts the game's domain with
   TechDiscMod\              the control panel and the command-line switches
     TechDiscModGui.exe      the panel: the same thing in a window
