@@ -108,6 +108,16 @@ def flag(row, key):
     return (row.get(key) or "").strip().lower() in ("1", "true", "yes", "y")
 
 
+def csv_rows(path):
+    """A CSV file the way this tool's own files are written: the header is the first line that is
+    not a comment. The game's telemetry rows, the release files and the depth files all carry the
+    comment lines that say what they are, so a plain csv.DictReader would read a comment as the
+    header and find no column in the file."""
+    with open(path, encoding="utf-8", newline="") as f:
+        lines = [line for line in f if line.strip() and not line.lstrip().startswith("#")]
+    return list(csv.DictReader(lines))
+
+
 def load_releases(path, limit, only=""):
     out = []
     with open(path, encoding="utf-8", newline="") as f:
@@ -442,7 +452,7 @@ def targets(args):
     if not index.exists():
         print(f"no {index} - run the fetch first")
         return 1
-    rows = list(csv.DictReader(open(index, encoding="utf-8", newline="")))
+    rows = csv_rows(index)
     # The depth each flight is read at, from the game's own throws: plans\tuned-flight-within-5m.md
     # cause 2 is a carry read at the plane the request asked for being compared with a disc that
     # met this hole's fairway at its own height. Where a game row says its disc touched at 0.8 m
@@ -450,7 +460,7 @@ def targets(args):
     # --target-drop, which is the depth the tees measured sit at.
     depths = {}
     if args.depths:
-        for r in csv.DictReader(open(args.depths, encoding="utf-8", newline="")):
+        for r in csv_rows(args.depths):
             rid = (r.get("row_id") or "").strip()
             if rid.startswith("script-"):
                 rid = rid[len("script-"):]

@@ -535,7 +535,8 @@ namespace TechDiscInput
                 "Which flight engine a disc thrown with your Tech Disc is flown on. The app's radio writes " +
                 "this key, and its five options are its five values: SimpleTunedBaseGame (the first option in " +
                 "the panel, and the engine a session falls back on when this key names nothing) is the " +
-                "game's own physics engine with the throw's speed times 1.1 " +
+                "game's own physics engine with the throw's speed times a gain fitted on that speed " +
+                "(x1.000 at 20 mph, rising to x1.181 at 100 mph, the axis it was fitted on) " +
                 "on the release and nothing else moved - the game's aerodynamics, wind, terrain, spin and " +
                 "scoring all as installed; BaseGameEngine is the game's own physics engine exactly as " +
                 "installed, which moves nothing; TunedBaseGameEngine is that engine with the tuning " +
@@ -1246,7 +1247,8 @@ namespace TechDiscInput
             }
 
             var moved = FlightEngine.Selected() == FlightEngineKind.SimpleTunedGameEngine
-                ? "with the release speed times " + FlightRule.SpeedScaleText() + " on it and nothing else moved "
+                ? "with the release speed times a gain fitted on that speed (" +
+                      FlightRule.SpeedScaleText() + ") on it and nothing else moved "
                 : FlightEngine.Selected() == FlightEngineKind.TunedGameEngine
                   ? "with TechDisc's fitted tuning on it "
                   : "exactly as installed, which moves nothing ";

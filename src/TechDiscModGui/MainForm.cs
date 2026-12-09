@@ -1252,7 +1252,7 @@ namespace TechDiscModGui
             switch (o)
             {
                 case FlightEngineOption.SimpleTunedBaseGame:
-                    return "Simple tune, speed x" + FlightRule.SpeedScaleText() + " (" + key + ")";
+                    return "Simple tune, speed " + FlightRule.SpeedScaleShort() + " (" + key + ")";
                 case FlightEngineOption.BaseGameEngine:
                     return "Game engine as installed (" + key + ")";
                 case FlightEngineOption.TunedBaseGameEngine:

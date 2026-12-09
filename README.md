@@ -81,7 +81,7 @@ is the game's own throw — a drive's numbers are never put on a putt swing — 
 Tech Disc thrown in putting mode as the throw it was reported instead.
 
 The box on the left of the screen shows it all while a hole is loaded: `TECH DISC` in green,
-the link's state, which physics engine the mod is loaded with (`engine  game physics, speed x1.1`,
+the link's state, which physics engine the mod is loaded with (`engine  game physics, speed x1.00-1.18`,
 `engine  Tech Disc flight, with wind`), the release angle, and the throw's numbers as your Tech
 Disc recorded them — `speed 58.3 mph`, `spin -1120.0 rpm`, `hyzer +10.0°`, `nose +4.0°`,
 `launch +7.0°` — with the distance the game scored for that disc under them once it has landed
@@ -301,7 +301,7 @@ one key, `TechDisc.FlightEngine`:
 
 | the radio option | what flies a disc thrown with your **Tech Disc** |
 | --- | --- |
-| `SimpleTunedBaseGame` - first in the panel, and the app's default | the game's own physics engine with the throw's speed times **1.1** on the release and nothing else moved |
+| `SimpleTunedBaseGame` - first in the panel, and the app's default | the game's own physics engine with the throw's speed times **a gain read off that speed** - `x1.000 at 20 mph up to x1.181 at 100 mph` - on the release and nothing else moved |
 | `BaseGameEngine` | the game's own physics engine exactly as installed, nothing moved |
 | `TunedBaseGameEngine` | that engine with `TechDisc.TunedFlight`'s fitted numbers on it |
 | `TechDiscNoWind` | a Tech Disc path (`TechDisc.SimulatedFlight`) flown in still air |
@@ -347,7 +347,7 @@ Which engine flies which disc is a rule, stated once in
   basket, a brush of grass - the borrowed engine is done with it: from that frame the game's
   unmodified aerodynamics fly the rest of the flight. A simulated path is handed back; the tuned
   numbers come off the disc. The simple tune is the one option with nothing to hand back: its
-  scalar is on the release alone, so the game's own aerodynamics have flown that disc from the
+  gain is on the release alone, so the game's own aerodynamics have flown that disc from the
   first frame of its flight, and the log says that rather than claiming a handback. The game's
   collision callback and the foliage sweep both feed this,
   and each says in the log what the disc met. A contact in the first quarter-second after the
@@ -451,23 +451,53 @@ covers, or `DEBUG CONTROLS OFF` with the reason the switch says none of them are
 ### The simple tune of the base game
 
 The panel's first radio option, and the one a session falls back on when its config names no
-engine. One number: the throw's speed at the release, times **1.1**, and nothing else about the
-flight moved. The game's own `DiscFlightBehaviour` flies the disc on this hole's own wind and this
-hole's own terrain, and the game grounds it, scores it and takes the lie; nothing is asked of the
-Tech Disc servers and no fitted coefficient is laid on the disc. The game welds spin to speed, so
-the disc gets the RPM the game would have given a disc leaving at the faster speed - the old RPM on
-a faster disc would describe two different throws.
+engine. One number per throw: the throw's speed at the release, times a gain read off that speed,
+and nothing else about the flight moved. The game's own `DiscFlightBehaviour` flies the disc on
+this hole's own wind and this hole's own terrain, and the game grounds it, scores it and takes the
+lie; nothing is asked of the Tech Disc servers and no fitted coefficient is laid on the disc. The
+game welds spin to speed, so the disc gets the RPM the game would have given a disc leaving at the
+faster speed - the old RPM on a faster disc would describe two different throws.
 
-It is one constant, `FlightRule.SimpleTuneSpeedScale` in `src/TechDiscInput.Il2Cpp/FlightRule.cs`,
-and there is no config key for it: the option *is* that number, and a file that could move it would
-be a selection nobody chose. It is put on a disc thrown with your Tech Disc - a disc thrown with
-the game's own controls, and a putt, leave at the speed the game gave them - and it is applied after
-every launch value the mod writes, so it multiplies the speed this disc actually left with. The
-release line says it, in the shape `simple tune: mph 55.0 -> 60.5 (x1.1), the speed at the
-release and nothing else, rpm welded to it at <the game's own speed-to-spin figure for 60.5 mph>
-(SimpleTunedBaseGame)` - the shape is what the patch prints, and no throw has been made with this
-option in the shipped game yet. The value is expected to be readjusted, and that constant is the
-only place its being 1.1 is written.
+The gain is a cubic in the mph the disc was about to leave with:
+
+```
+scale(mph) = 0.792028571 + 0.013643300*mph - 0.000190413*mph^2 + 0.000000929*mph^3
+```
+
+`x1.000 at 20 mph, rising to x1.181 at 100 mph`, and held inside `x1.00` to `x1.19`: below 20 mph
+the polynomial reads under 1, which would take a disc under the speed the meter reported, and
+above 100 mph it would be a curve read past the throws that fitted it - a release outside the axis
+is given the gain of the nearest speed inside it. Four numbers in `FlightRule.SimpleTuneGain`,
+read through `FlightRule.SimpleTuneSpeedScale(mph)` in
+`src/TechDiscInput.Il2Cpp/FlightRule.cs`, and there is no config key for them: the option *is*
+that law, and a file that could move it would be a selection nobody chose.
+
+It replaced one constant, `x1.1`, because one number could not hold the disc it was tuned for.
+That disc is the account's Berg - a `1/1/0/174` putter the game has no mold for, so the game's
+`Pure` putter mold flies the Berg's releases - and measured against its own TechDisc flights the
+game's throw is 0.2 m short at 20 mph and 17 m short at 100 mph: one number was wrong by several
+metres at one end. `tools\simple-tune\fit.py` fits it from throws on the Driving Range's flat
+field, reading each flight at the depth that throw's first touch reached, and
+`analysis\simple-tune\fit-report.md` is what it wrote - the axis speed by speed, the laws that
+were tried and the metres each left (no gain 11.4 m RMS, `x1.10` 3.2 m, this law 0.24 m with a
+worst row of 0.43 m), and why this law was taken over a table of six nodes that would have bought
+back a third of a metre. That report spot checks the same law on the game's faster molds and says
+plainly that a gain fitted on a putter overshoots them: thrown at 60 mph the game's `7`-speed
+Explorer lands 18.6 m long of its own flight and the `13`-speed Captain 41.7 m long, while the
+`5`-speed Fuse is 0.5 m short and the Pure the law was fitted on is inside 0.32 m. One law on
+every disc is what this
+option is; a faster disc's own numbers are
+[the tuned game engine](#flying-the-disc-on-the-tuned-game-engine)'s job.
+
+The gain is put on a disc thrown with your Tech Disc - a disc thrown with the game's own controls,
+and a putt, leave at the speed the game gave them - and it is applied after every launch value the
+mod writes, so it multiplies the speed this disc actually left with. The release line says the
+speed it read the gain at: `simple tune: mph 40.0 -> 43.7 (x1.093 at 40.0 mph), the speed at the
+release and nothing else, rpm welded to it at 888.0 (SimpleTunedBaseGame)`. Those are the shipped
+game's own numbers, from the thrown check round (`tools\simple-tune\rows-check.csv`, 16 clean
+rows): the Pure mold's first touch lands within 0.32 m of the Berg's flight at every speed the axis
+measures, and `mph 20.0 -> 20.0` at the bottom of the axis is the clamp holding the game's own
+speed, not a gain that failed to run.
 
 ### Flying the disc on the tuned game engine
 
@@ -621,7 +651,7 @@ the game folder clean.
 | the disc flies short and even, and the panel's line under the radios says a Tech Disc path is selected | that path is simulated in **still air** - the request carries no wind - and down to a flat plane rather than this hole's terrain, so the game takes the disc back at the real ground. Choose **"Game engine as installed"** for the hole's own physics, or **"TechDisc path, with wind"** for a wind on the disc |
 | the disc flies nothing like your Tech Disc throw, and the box's and the panel's engine line reads `engine  game physics, tuned` | that engine is the game's own physics with fitted numbers, not the server's flight: it is closer, not identical, and it knows drive-shaped throws. Choose **"Game engine as installed"** for the game as installed |
 | the disc flies as though the hole has no breeze | the panel's **"Wind off for the selected engine"** box is ticked (`TechDisc.ForceDisableWind`): the game's wind samples answer calm for whichever engine is selected, and the option that asks for a wind is left without one. `Debug.NoWind` is the harness's own version of the same calm |
-| a throw carries further than the last session's, with nothing else changed | the selected engine is the simple tune - the game's own flight with the release speed times 1.1. The release line says `simple tune: mph ... -> ... (x1.1)`, and **"Game engine as installed"** flies the speed the game gave |
+| a throw carries further than the last session's, with nothing else changed | the selected engine is the simple tune - the game's own flight with the release speed times a gain fitted on that speed. The release line says `simple tune: mph ... -> ... (x1.121 at 55.0 mph)`, and **"Game engine as installed"** flies the speed the game gave |
 | the ground under you is a flat green plane, and the log says `driving range: field built in scene …` | the Driving Range is what is loaded - `TechDisc.DrivingRangeCourse` playing one of its four layout cards, or `Debug.DrivingRangeOnHole` putting the field on whichever hole is loaded. That plane is the ground the tunes are measured on, and the line ends with the layout and its air - `the air over the field is Moderate Breeze 8.0 m/s of layout Driving Range Moderate Breeze, from …`; leave the hole and its own terrain comes back |
 | a wind layout was picked and the screen still says no wind | the harness is answering the wind samples, not the hole: `Debug.NoWind` or `TechDisc.ForceDisableWind` answers calm in front of `GetWindAtPos`, and the field's build line says so - `Debug.NoWind or TechDisc.ForceDisableWind is on, so the wind samples are answered calm by the harness rather than by this hole's weather`. A layout's wind is the hole's weather and those two switches outrank it, which is what makes a wind testable on any engine |
 | the Driving Range is in the log's card lines but no Driving Range card is on the COURSES grid | measured, and open: that grid draws the courses its own prefab carries, and a course added to the game's layout lists, the offline list and the menu's master course list is not drawn on it. `Debug.DrivingRangeOnHole` with `TechDisc.DrivingRangeLayout` flies the same field with the same air without a card, and `plans\driving-range-course.md` says which seams were tried |

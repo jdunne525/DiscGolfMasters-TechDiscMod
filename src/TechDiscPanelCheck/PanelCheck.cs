@@ -1711,7 +1711,7 @@ namespace TechDiscPanelCheck
             Check("the same swing does not take the tuning either",
                   swingTuned.Engine == FlightEngineKind.GameUnmodified);
             var swingSimple = FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, false, false, null, false);
-            Check("nor the speed scalar: a swing of the person's own keeps the speed the game gave it",
+            Check("nor the speed gain: a swing of the person's own keeps the speed the game gave it",
                   swingSimple.Engine == FlightEngineKind.GameUnmodified);
 
             var putt = FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, false, true, null, false);
@@ -1722,7 +1722,7 @@ namespace TechDiscPanelCheck
             Check("a putt thrown while a Tech Disc throw is armed is still the game's own throw",
                   techPutt.Engine == FlightEngineKind.GameUnmodified);
             var simplePutt = FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, true, true, null, false);
-            Check("and a putt is not given the scalar either",
+            Check("and a putt is not given the gain either",
                   simplePutt.Engine == FlightEngineKind.GameUnmodified);
         }
 
@@ -1746,7 +1746,7 @@ namespace TechDiscPanelCheck
                   on.Engine == FlightEngineKind.SimulatedPath);
             Check("and the sentence says which key is why", on.Why.Contains(FlightRule.PuttingKey) &&
                   on.Why.Contains("putting mode"));
-            Check("the tuning and the scalar are put on it the same way they are on any Tech Disc throw",
+            Check("the tuning and the gain are put on it the same way they are on any Tech Disc throw",
                   FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, true, true, null, false, true).Engine
                       == FlightEngineKind.TunedGameEngine &&
                   FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, true, true, null, false, true).Engine
@@ -1784,7 +1784,7 @@ namespace TechDiscPanelCheck
             Check("a game-controls throw repeated onto a Tech Disc path asks for that path",
                   FlightRule.Decide(FlightEngineOption.TechDiscNoWind, false, false, false, null, false, false, true)
                       .Engine == FlightEngineKind.SimulatedPath);
-            Check("and onto the speed-scalar option it flies that scalar, and onto the tuned option the tuning",
+            Check("and onto the speed-gain option it flies that gain, and onto the tuned option the tuning",
                   FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, false, false, null, false, false, true)
                       .Engine == FlightEngineKind.SimpleTunedGameEngine &&
                   FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, true, false, null, false, false, true)
@@ -2081,19 +2081,32 @@ namespace TechDiscPanelCheck
             Check("spacing and case in a hand-typed value are ignored",
                   FlightRule.TryParseOption(" tech disc with wind ", out var loose) && loose == FlightEngineOption.TechDiscWithWind);
 
-            Check("the simple tune moves the speed by 1.1 - the one number it is",
-                  FlightRule.SimpleTuneSpeedScale == 1.1 &&
-                  FlightRule.SpeedScale(FlightEngineKind.SimpleTunedGameEngine) == 1.1);
-            Check("the scalar is printed as 1.1, the number the panel and the log both show",
-                  FlightRule.SpeedScaleText() == "1.1");
+            Check("the simple tune is a gain read off the throw's speed, which is what one constant could not be",
+                  FlightRule.SpeedScale(FlightEngineKind.SimpleTunedGameEngine, 55) ==
+                      FlightRule.SimpleTuneSpeedScale(55) &&
+                  FlightRule.SimpleTuneSpeedScale(55) > FlightRule.SimpleTuneSpeedScale(25));
+            Check("and the gain holds across the axis it was fitted on, never falling as a throw gets faster",
+                  SimpleTuneGainRisesAcrossItsAxis());
+            Check("it is clamped at both ends: no throw is taken under the speed the meter reported, " +
+                  "and none above the fitted top",
+                  FlightRule.SimpleTuneGainMin == 1.0 &&
+                  FlightRule.SimpleTuneSpeedScale(0) == 1.0 &&
+                  FlightRule.SimpleTuneSpeedScale(5) == FlightRule.SimpleTuneGainMin &&
+                  FlightRule.SimpleTuneSpeedScale(400) == FlightRule.SimpleTuneGainMax);
+            Check("the gain is said as the law it is - the two ends of the axis, which is what the " +
+                  "panel and the log both read",
+                  FlightRule.SpeedScaleText().Contains("at 20 mph") &&
+                  FlightRule.SpeedScaleText().Contains("at 100 mph") &&
+                  FlightRule.SpeedScaleShort().Length == 10);
             Check("every other engine flies at the game's own speed",
-                  FlightRule.SpeedScale(FlightEngineKind.GameUnmodified) == 1.0 &&
-                  FlightRule.SpeedScale(FlightEngineKind.TunedGameEngine) == 1.0 &&
-                  FlightRule.SpeedScale(FlightEngineKind.SimulatedPath) == 1.0);
+                  FlightRule.SpeedScale(FlightEngineKind.GameUnmodified, 55) == 1.0 &&
+                  FlightRule.SpeedScale(FlightEngineKind.TunedGameEngine, 55) == 1.0 &&
+                  FlightRule.SpeedScale(FlightEngineKind.SimulatedPath, 55) == 1.0);
             Check("the simple tune's sentence says only the speed moved",
-                  FlightRule.OptionText(FlightEngineOption.SimpleTunedBaseGame, false).Contains("times 1.1") &&
+                  FlightRule.OptionText(FlightEngineOption.SimpleTunedBaseGame, false)
+                      .Contains(FlightRule.SpeedScaleText()) &&
                   FlightRule.OptionText(FlightEngineOption.SimpleTunedBaseGame, false).Contains("nothing else"));
-            Check("and a Tech Disc throw on it flies the game's engine with that scalar on it",
+            Check("and a Tech Disc throw on it flies the game's engine with that gain on it",
                   FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, true, false, null, false).Engine
                       == FlightEngineKind.SimpleTunedGameEngine);
             Check("the base game engine's sentence says installed, not tuned",
@@ -2172,6 +2185,26 @@ namespace TechDiscPanelCheck
         }
 
         /// <summary>
+        /// The simple tune's gain read at every speed on the axis it was fitted on: a faster throw is
+        /// never given a smaller gain, and every reading stays inside the clamp. A law that dipped on
+        /// the axis would make the mph on the panel disagree with the mph the disc left with, which is
+        /// the one thing this option's whole shape depends on.
+        /// </summary>
+        private static bool SimpleTuneGainRisesAcrossItsAxis()
+        {
+            var last = 0.0;
+            for (var mph = FlightRule.SimpleTuneAxisLow;
+                 mph <= FlightRule.SimpleTuneAxisHigh; mph += 5.0)
+            {
+                var gain = FlightRule.SimpleTuneSpeedScale(mph);
+                if (gain < last || gain < FlightRule.SimpleTuneGainMin ||
+                    gain > FlightRule.SimpleTuneGainMax) return false;
+                last = gain;
+            }
+            return last > 1.0;
+        }
+
+        /// <summary>
         /// The pane's first line: which physics engine the app is loaded with. It is the app's
         /// selection rather than one throw's ruling - see FlightRule.PanelEngineLine - so it is
         /// checked as one line per option, in the words the settings screen lists them in, at the
@@ -2203,13 +2236,13 @@ namespace TechDiscPanelCheck
                   !FlightRule.PanelEngineLine(FlightEngineOption.SimpleTunedBaseGame, false).Contains("Tech Disc"));
 
             Check("the three game-physics options say the game's own physics, and each says what " +
-                  "is put on it - nothing, the fitted tuning, or the one scalar",
+                  "is put on it - nothing, the fitted tuning, or the gain on the speed",
                   FlightRule.PanelEngineLine(FlightEngineOption.BaseGameEngine, false) ==
                       "engine  game physics, as installed" &&
                   FlightRule.PanelEngineLine(FlightEngineOption.TunedBaseGameEngine, false) ==
                       "engine  game physics, tuned" &&
                   FlightRule.PanelEngineLine(FlightEngineOption.SimpleTunedBaseGame, false) ==
-                      "engine  game physics, speed x1.1");
+                      "engine  game physics, speed " + FlightRule.SpeedScaleShort());
 
             Check("the wind box shows on the line for the option that asks for a wind, in words " +
                   "that say the wind was turned off rather than never asked for",
@@ -2393,9 +2426,10 @@ namespace TechDiscPanelCheck
                   !FlightRule.PressedReachText(FlightEngineOption.TechDiscWithWind, false, false, false, true)
                       .Contains("made in putting mode"));
             var simpleOn = FlightRule.PressedReachText(FlightEngineOption.SimpleTunedBaseGame, false, true, false, true);
-            Check("a press onto the speed scalar with the box on says the scalar reaches a swing of their own",
+            Check("a press onto the speed gain with the box on says the gain reaches a swing of their own",
                   simpleOn.Contains("a swing of the in-game controls - the game's own physics engine with its " +
-                                    "throw speed times 1.1") && !simpleOn.Contains("A path is made"));
+                                    "throw speed times a gain fitted on that speed") &&
+                  !simpleOn.Contains("A path is made"));
             var tunedNoFile = FlightRule.PressedReachText(FlightEngineOption.TunedBaseGameEngine, false,
                                                           true, false, false);
             Check("a press onto the tuned option with nothing read says the flight is the unmodified one",
@@ -2514,7 +2548,7 @@ namespace TechDiscPanelCheck
             Check("and the override box is not needed for that",
                   FlightRule.Decide(FlightEngineOption.TunedBaseGameEngine, false, false, false, "Debug.NoWind", false).Engine
                       == FlightEngineKind.TunedGameEngine);
-            Check("a run throws the simple tune's scalar on every throw of it",
+            Check("a run throws the simple tune's gain on every throw of it",
                   FlightRule.Decide(FlightEngineOption.SimpleTunedBaseGame, false, false, false, "Debug.NoWind", false).Engine
                       == FlightEngineKind.SimpleTunedGameEngine);
 
@@ -2556,8 +2590,8 @@ namespace TechDiscPanelCheck
             Check("a contact that reports nothing still reads as something touched the disc",
                   t.Contains("something") && t.Contains("fitted tuning"));
             var simple = FlightRule.ContactRevertSentence(FlightEngineKind.SimpleTunedGameEngine, "Terrain");
-            Check("the speed scalar has nothing to hand back: it was on the release only",
-                  simple.Contains("nothing to hand back") && simple.Contains("1.1"));
+            Check("the speed gain has nothing to hand back: it was on the release only",
+                  simple.Contains("nothing to hand back") && simple.Contains(FlightRule.SpeedScaleShort()));
         }
 
         /// <summary>Four numbers in the shape a flight request carries them.</summary>

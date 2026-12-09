@@ -623,8 +623,9 @@ namespace TechDiscModGui
             var none = new ModState();
             Check("a config that names no engine flies the app's default",
                   none.FlightOption == FlightEngineOption.SimpleTunedBaseGame && none.FlightOptionSource == null);
-            Check("the report says the speed times 1.1 and nothing else about the flight",
-                  none.Report().Contains("times 1.1") && none.Report().Contains("nothing else about the flight"));
+            Check("the report says a gain fitted on the speed and nothing else about the flight",
+                  none.Report().Contains("times a gain fitted on that speed") &&
+                  none.Report().Contains("nothing else about the flight"));
             Check("and names the key and its value",
                   none.Report().Contains("TechDisc.FlightEngine = SimpleTunedBaseGame"));
 
@@ -722,8 +723,8 @@ namespace TechDiscModGui
                 Check("option " + i + "'s label names the key and the value that click writes",
                       labels[i].Contains(FlightRule.OptionKey) &&
                       labels[i].Contains(FlightRule.Key(FlightRule.Options[i])));
-            Check("the first label is the simple tune, and says the scalar it applies",
-                  labels[0].Contains("Simple tune") && labels[0].Contains("1.1"));
+            Check("the first label is the simple tune, and says the gain it applies",
+                  labels[0].Contains("Simple tune") && labels[0].Contains(FlightRule.SpeedScaleShort()));
             Check("the second says the game's engine as installed", labels[1].Contains("as installed"));
             Check("the third says TechDisc's fitted numbers on the game's engine", labels[2].Contains("fitted"));
             Check("the fourth says a TechDisc path flown in still air", labels[3].Contains("TechDisc path") && labels[3].Contains("no wind"));
@@ -942,15 +943,17 @@ namespace TechDiscModGui
                       .Contains("your Tech Disc throw - the game's own physics engine with the fitted tuning on it"));
             // The simple tune is the option a report has to be clearest about, because it
             // changes one number and leaves the game flying the disc: the panel must say the
-            // throw speed times 1.1 on a Tech Disc throw and the game unmodified on a putt,
+            // throw speed times a gain fitted on that speed on a Tech Disc throw and the game
+            // unmodified on a putt,
             // or it reads as an engine nobody is flying.
             var tune = new ModState { FlightEngine = "SimpleTunedBaseGame" };
-            Check("the simple tune is said as the game's engine with the scalar on the throw",
-                  tune.FlightRuleText().Contains("your Tech Disc throw - the game's own physics engine with its throw speed times 1.1"));
-            Check("and the scalar is not said to touch a putt or a swing of the game's own",
+            Check("the simple tune is said as the game's engine with the gain on the throw",
+                  tune.FlightRuleText().Contains("your Tech Disc throw - the game's own physics engine " +
+                                                 "with its throw speed times a gain fitted on that speed"));
+            Check("and the gain is not said to touch a putt or a swing of the game's own",
                   tune.FlightRuleText().Contains("a putt - the game's own physics engine, unmodified") &&
                   tune.FlightRuleText().Contains("a throw made with the in-game controls - the game's own physics engine, unmodified"));
-            Check("and the contact clause keeps its exception for the scalar",
+            Check("and the contact clause keeps its exception for the gain",
                   tune.FlightRuleText().Contains("touches anything") &&
                   tune.FlightRuleText().Contains("has nothing to hand back"));
             // The state a config that never mentions the box produces: the field stays false, so a
@@ -988,7 +991,8 @@ namespace TechDiscModGui
             Check("the simple tune is said on a Tech Disc throw made in putting mode once the box is on",
                   new ModState { FlightEngine = "SimpleTunedBaseGame", PuttingUsesSelectedEngine = true }
                       .FlightRuleText().Contains("a Tech Disc throw made while the game is putting - " +
-                                                 "the game's own physics engine with its throw speed times 1.1"));
+                                                 "the game's own physics engine with its throw speed " +
+                                                 "times a gain fitted on that speed"));
 
             var forced = new ModState { FlightEngine = "TechDiscNoWind", AlwaysUseSelectedEngine = true };
             // The box says every disc, and a simulated path is the one engine that cannot be put on a
@@ -1007,7 +1011,8 @@ namespace TechDiscModGui
             Check("and the box on a game-engine option still reaches a swing of the person's own",
                   new ModState { FlightEngine = "SimpleTunedBaseGame", AlwaysUseSelectedEngine = true }
                       .FlightRuleText().Contains("a throw made with the in-game controls - the game's own " +
-                                                 "physics engine with its throw speed times 1.1"));
+                                                 "physics engine with its throw speed times a gain " +
+                                                 "fitted on that speed"));
             // The wind box in the same rule text: it is said as overriding the selection, and
             // it is said without changing which engine the three throws fly.
             var windBox = new ModState { FlightEngine = "TechDiscWithWind", ForceDisableWind = true };

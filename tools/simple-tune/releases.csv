@@ -1,0 +1,55 @@
+# The releases the simple tune is fitted on: launch 8, nose 0, hyzer 0, spin welded to the
+# speed at 20.32 rpm per mph, the Driving Range's own line.
+#
+# BER rows ask for the account's Berg - 1/1/0/174 - because that is the disc the tune is
+# fitted for; the game has no Berg mold, so its two putter molds are thrown at these same
+# releases and the closest one over the whole speed axis is the disc the fit is read on.
+# CAP/EXP/FUS rows ask for the game's own disc numbers, and are the spot check the tune is
+# then read against. The spot discs are asked for two speeds above the speeds they are read
+# at, so that a gain's product at their top is a speed the game was thrown at.
+#
+# `fade` is carried because a request without it was modelled as fade 3, which is what put
+# a fade-0 disc 74 m over. It is not sent to the endpoint: the flight body takes speed,
+# glide, turn and weight only.
+id,disc,mold_type,speed,glide,turn,fade,weight_g,dia_m,mph,rpm,launchAngle,hyzerAngle,noseAngle,wobble,forehand,lefty
+BER-20,Berg,Putter,1,1,0,1,174,0.21,20,406.4,8,0,0,0,false,false
+BER-25,Berg,Putter,1,1,0,1,174,0.21,25,508,8,0,0,0,false,false
+BER-30,Berg,Putter,1,1,0,1,174,0.21,30,609.6,8,0,0,0,false,false
+BER-35,Berg,Putter,1,1,0,1,174,0.21,35,711.2,8,0,0,0,false,false
+BER-40,Berg,Putter,1,1,0,1,174,0.21,40,812.8,8,0,0,0,false,false
+BER-45,Berg,Putter,1,1,0,1,174,0.21,45,914.4,8,0,0,0,false,false
+BER-50,Berg,Putter,1,1,0,1,174,0.21,50,1016,8,0,0,0,false,false
+BER-55,Berg,Putter,1,1,0,1,174,0.21,55,1117.6,8,0,0,0,false,false
+BER-60,Berg,Putter,1,1,0,1,174,0.21,60,1219.2,8,0,0,0,false,false
+BER-65,Berg,Putter,1,1,0,1,174,0.21,65,1320.8,8,0,0,0,false,false
+BER-70,Berg,Putter,1,1,0,1,174,0.21,70,1422.4,8,0,0,0,false,false
+BER-80,Berg,Putter,1,1,0,1,174,0.21,80,1625.6,8,0,0,0,false,false
+BER-90,Berg,Putter,1,1,0,1,174,0.21,90,1828.8,8,0,0,0,false,false
+BER-100,Berg,Putter,1,1,0,1,174,0.21,100,2032,8,0,0,0,false,false
+CAP-30,Captain,DistanceDriver,13,5,-2,2,175,0.21,30,609.6,8,0,0,0,false,false
+CAP-40,Captain,DistanceDriver,13,5,-2,2,175,0.21,40,812.8,8,0,0,0,false,false
+CAP-50,Captain,DistanceDriver,13,5,-2,2,175,0.21,50,1016,8,0,0,0,false,false
+CAP-60,Captain,DistanceDriver,13,5,-2,2,175,0.21,60,1219.2,8,0,0,0,false,false
+CAP-70,Captain,DistanceDriver,13,5,-2,2,175,0.21,70,1422.4,8,0,0,0,false,false
+CAP-80,Captain,DistanceDriver,13,5,-2,2,175,0.21,80,1625.6,8,0,0,0,false,false
+CAP-90,Captain,DistanceDriver,13,5,-2,2,175,0.21,90,1828.8,8,0,0,0,false,false
+CAP-100,Captain,DistanceDriver,13,5,-2,2,175,0.21,100,2032,8,0,0,0,false,false
+CAP-110,Captain,DistanceDriver,13,5,-2,2,175,0.21,110,2235.2,8,0,0,0,false,false
+EXP-30,Explorer,FairwayDriver,7,5,0,2,175,0.21,30,609.6,8,0,0,0,false,false
+EXP-40,Explorer,FairwayDriver,7,5,0,2,175,0.21,40,812.8,8,0,0,0,false,false
+EXP-50,Explorer,FairwayDriver,7,5,0,2,175,0.21,50,1016,8,0,0,0,false,false
+EXP-60,Explorer,FairwayDriver,7,5,0,2,175,0.21,60,1219.2,8,0,0,0,false,false
+EXP-70,Explorer,FairwayDriver,7,5,0,2,175,0.21,70,1422.4,8,0,0,0,false,false
+EXP-80,Explorer,FairwayDriver,7,5,0,2,175,0.21,80,1625.6,8,0,0,0,false,false
+EXP-90,Explorer,FairwayDriver,7,5,0,2,175,0.21,90,1828.8,8,0,0,0,false,false
+EXP-100,Explorer,FairwayDriver,7,5,0,2,175,0.21,100,2032,8,0,0,0,false,false
+EXP-110,Explorer,FairwayDriver,7,5,0,2,175,0.21,110,2235.2,8,0,0,0,false,false
+FUS-30,Fuse,Midrange,5,6,-1,0,175,0.21,30,609.6,8,0,0,0,false,false
+FUS-40,Fuse,Midrange,5,6,-1,0,175,0.21,40,812.8,8,0,0,0,false,false
+FUS-50,Fuse,Midrange,5,6,-1,0,175,0.21,50,1016,8,0,0,0,false,false
+FUS-60,Fuse,Midrange,5,6,-1,0,175,0.21,60,1219.2,8,0,0,0,false,false
+FUS-70,Fuse,Midrange,5,6,-1,0,175,0.21,70,1422.4,8,0,0,0,false,false
+FUS-80,Fuse,Midrange,5,6,-1,0,175,0.21,80,1625.6,8,0,0,0,false,false
+FUS-90,Fuse,Midrange,5,6,-1,0,175,0.21,90,1828.8,8,0,0,0,false,false
+FUS-100,Fuse,Midrange,5,6,-1,0,175,0.21,100,2032,8,0,0,0,false,false
+FUS-110,Fuse,Midrange,5,6,-1,0,175,0.21,110,2235.2,8,0,0,0,false,false

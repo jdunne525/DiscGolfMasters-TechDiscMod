@@ -1,0 +1,20 @@
+# The same releases flown on the tune (`engine simpletuned`), so the round that judges the
+# polynomial throws the polynomial rather than a prediction of it. Each row's speed is a
+# speed inside the fitted axis; the engine moves it from there.
+# seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind,mold,engine
+1,JUD-25,game,25,508,0,0,8,0,2/4/0/175,0/0/0,Judge,simpletuned
+2,JUD-40,game,40,812.8,0,0,8,0,2/4/0/175,0/0/0,Judge,simpletuned
+3,JUD-55,game,55,1117.6,0,0,8,0,2/4/0/175,0/0/0,Judge,simpletuned
+4,JUD-70,game,70,1422.4,0,0,8,0,2/4/0/175,0/0/0,Judge,simpletuned
+5,PUR-20,game,20,406.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,simpletuned
+6,PUR-25,game,25,508,0,0,8,0,3/3/-1/175,0/0/0,Pure,simpletuned
+7,PUR-40,game,40,812.8,0,0,8,0,3/3/-1/175,0/0/0,Pure,simpletuned
+8,PUR-55,game,55,1117.6,0,0,8,0,3/3/-1/175,0/0/0,Pure,simpletuned
+9,PUR-70,game,70,1422.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,simpletuned
+10,PUR-90,game,90,1828.8,0,0,8,0,3/3/-1/175,0/0/0,Pure,simpletuned
+11,CAP-40,game,40,812.8,0,0,8,0,13/5/-2/175,0/0/0,Captain,simpletuned
+12,CAP-60,game,60,1219.2,0,0,8,0,13/5/-2/175,0/0/0,Captain,simpletuned
+13,EXP-40,game,40,812.8,0,0,8,0,7/5/0/175,0/0/0,Explorer,simpletuned
+14,EXP-60,game,60,1219.2,0,0,8,0,7/5/0/175,0/0/0,Explorer,simpletuned
+15,FUS-40,game,40,812.8,0,0,8,0,5/6/-1/175,0/0/0,Fuse,simpletuned
+16,FUS-60,game,60,1219.2,0,0,8,0,5/6/-1/175,0/0/0,Fuse,simpletuned

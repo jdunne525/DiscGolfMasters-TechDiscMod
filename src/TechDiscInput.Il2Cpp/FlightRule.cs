@@ -8,8 +8,8 @@
 //
 //   * the game's own physics engine exactly as installed - DiscFlightBehaviour, the disc's own
 //     curve asset, this hole's wind and terrain (this is what every throw has always flown);
-//   * that same engine with one number moved: the throw's speed times SimpleTuneSpeedScale, and
-//     nothing else about the flight changed;
+//   * that same engine with one number moved: the throw's speed times the gain SimpleTuneSpeedScale
+//     reads off that speed, and nothing else about the flight changed;
 //   * that same engine with the fitted numbers of the tuning put on it;
 //   * a path the Tech Disc servers computed for the throw, played back over the disc, either in
 //     still air or with the game's own wind terms put on it.
@@ -78,9 +78,10 @@ namespace TechDiscInput
         /// The game's own aerodynamics exactly as installed. What every throw flew before this
         /// mod changed anything, and what the rule hands a disc back to.
         GameUnmodified,
-        /// The game's own aerodynamics with the throw's speed multiplied by
-        /// FlightRule.SimpleTuneSpeedScale at the release. Nothing else is moved: no coefficient,
-        /// no angle, no spin, no terrain, and the game's aerodynamics run untouched.
+        /// The game's own aerodynamics with the throw's speed multiplied by the gain
+        /// FlightRule.SimpleTuneSpeedScale reads off that speed at the release. Nothing else is
+        /// moved: no coefficient, no angle, no spin, no terrain, and the game's aerodynamics run
+        /// untouched.
         SimpleTunedGameEngine,
         /// The game's own aerodynamics with tuned-flight.cfg's numbers on them.
         TunedGameEngine,
@@ -100,7 +101,7 @@ namespace TechDiscInput
     internal enum FlightEngineOption
     {
         /// First in the list and the app's default: the game's engine with the throw speed times
-        /// FlightRule.SimpleTuneSpeedScale and nothing else changed.
+        /// the gain FlightRule.SimpleTuneSpeedScale reads off it, and nothing else changed.
         SimpleTunedBaseGame,
         /// The game's engine exactly as installed - wind, terrain and all.
         BaseGameEngine,
@@ -204,15 +205,41 @@ namespace TechDiscInput
             return false;
         }
 
-        /// The scalar the simple tune puts on a throw's speed, and nothing else. It is one number
-        /// in one place so the patch that applies it, the panel that lists the option and the log
-        /// that says what a throw flew cannot disagree about it; the value is expected to be
-        /// readjusted, and this is the only place that its being 1.1 is written.
-        internal const double SimpleTuneSpeedScale = 1.1;
+        /// The gain the simple tune puts on a throw's speed: a cubic in the mph the disc was about
+        /// to leave with, c0 + c1*mph + c2*mph^2 + c3*mph^3. It is one law in one place so the patch
+        /// that applies it, the panel that lists the option and the log that says what a throw flew
+        /// cannot disagree about it, and there is no config key for it - this option is these numbers.
+        ///
+        /// It replaced one constant (x1.1), which could not hold the disc it was fitted for: on the
+        /// account's Berg - a 1/1/0/174 putter, the game holding no Berg mold, so its Pure putter mold
+        /// flies the Berg's releases - TechDisc's flight is 0.2 m longer than the game's throw at 20 mph
+        /// and 17 m longer at 100 mph. One number had to be wrong at one end; a gain that rises with the
+        /// speed is what the measurements ask for. The fit, the laws that were tried and the metres each
+        /// left over are written out in analysis\simple-tune\fit-report.md, read back from throws on the
+        /// Driving Range's flat field with `tools\simple-tune\fit.py`.
+        ///
+        /// Nothing but the release speed is moved. The spin comes along because the game welds it to the
+        /// speed, which is the launch state a disc leaving at the gained speed would have had anyway.
+        internal static readonly double[] SimpleTuneGain =
+        {
+            0.792028571, 0.013643300, -0.000190413, 0.000000929,
+        };
 
-        /// Where that scalar lives, said in the log. It is not a config key: this option is that
-        /// one number, and a file that could move it would be a selection nobody chose.
-        internal const string SimpleTuneKey = "FlightRule.SimpleTuneSpeedScale";
+        /// The release speeds the gain was fitted between, said so the log and the panel can name the
+        /// ends of the axis rather than a bare number.
+        internal const double SimpleTuneAxisLow = 20.0;
+        internal const double SimpleTuneAxisHigh = 100.0;
+
+        /// Where the gain is held. Below 1 the tune would take a disc under the speed the meter
+        /// reported, which the fit never asked for at any speed it measured; above the fitted top it
+        /// would be a polynomial read past the throws that fitted it. A release outside the axis is
+        /// therefore given the gain of the nearest speed that was measured.
+        internal const double SimpleTuneGainMin = 1.0;
+        internal const double SimpleTuneGainMax = 1.19;
+
+        /// Where the gain lives, said in the log. It is not a config key: this option is those
+        /// numbers, and a file that could move them would be a selection nobody chose.
+        internal const string SimpleTuneKey = "FlightRule.SimpleTuneGain";
 
         /// What a session flies when TechDisc.FlightEngine names nothing - the first radio option,
         /// which is the app's default.
@@ -584,10 +611,22 @@ namespace TechDiscInput
             WindAskedFor(o) && !forceDisableWind;
 
         /// <summary>What a throw's speed is multiplied by on a disc this engine flies: the simple
-        /// tune's scalar, and 1 everywhere else - including the game's engine unmodified, where a
-        /// swing keeps the speed the game's own power meter gave it.</summary>
-        internal static double SpeedScale(FlightEngineKind kind) =>
-            kind == FlightEngineKind.SimpleTunedGameEngine ? SimpleTuneSpeedScale : 1.0;
+        /// tune's gain at that throw's speed, and 1 everywhere else - including the game's engine
+        /// unmodified, where a swing keeps the speed the game's own power meter gave it.</summary>
+        internal static double SpeedScale(FlightEngineKind kind, double mph) =>
+            kind == FlightEngineKind.SimpleTunedGameEngine ? SimpleTuneSpeedScale(mph) : 1.0;
+
+        /// <summary>The gain at a release speed: the polynomial, inside the clamp above. A speed of
+        /// zero is the game's own speed, which is what a throw with no speed on it should be given.</summary>
+        internal static double SimpleTuneSpeedScale(double mph)
+        {
+            if (mph <= 0.0) return 1.0;
+            double g = 0.0;
+            for (var i = 0; i < SimpleTuneGain.Length; i++)
+                g += SimpleTuneGain[i] * Math.Pow(mph, i);
+            return g < SimpleTuneGainMin ? SimpleTuneGainMin
+                                         : (g > SimpleTuneGainMax ? SimpleTuneGainMax : g);
+        }
 
         /// <summary>
         /// The option after `o` in `Options`, wrapping back to the first - what one press of the
@@ -615,10 +654,21 @@ namespace TechDiscInput
         internal static string PositionText(FlightEngineOption o) =>
             Position(o) + " of " + Options.Length;
 
-        /// <summary>The scalar as it is printed - one decimal, so a log line and the panel's radio
-        /// read "1.1" rather than "1.100000".</summary>
+        /// <summary>The gain as it is said in a sentence: the two ends of the axis it was fitted on,
+        /// so the log, the panel and the config card all describe the same law rather than one
+        /// throw's number.</summary>
         internal static string SpeedScaleText() =>
-            SimpleTuneSpeedScale.ToString("0.0", CultureInfo.InvariantCulture);
+            "x" + SimpleTuneSpeedScale(SimpleTuneAxisLow).ToString("0.000", CultureInfo.InvariantCulture) +
+            " at " + SimpleTuneAxisLow.ToString("0", CultureInfo.InvariantCulture) + " mph, rising to x" +
+            SimpleTuneSpeedScale(SimpleTuneAxisHigh).ToString("0.000", CultureInfo.InvariantCulture) +
+            " at " + SimpleTuneAxisHigh.ToString("0", CultureInfo.InvariantCulture) + " mph";
+
+        /// <summary>The same law in the few characters the panel's engine line has: the clamp it
+        /// works inside. 38 characters with the two ends at two decimals, inside the ~41 the box's
+        /// rect holds.</summary>
+        internal static string SpeedScaleShort() =>
+            "x" + SimpleTuneGainMin.ToString("0.00", CultureInfo.InvariantCulture) + "-" +
+            SimpleTuneGainMax.ToString("0.00", CultureInfo.InvariantCulture);
 
         /// <summary>
         /// Which option this session flies, from the radio key and from the three switches a build
@@ -787,8 +837,8 @@ namespace TechDiscInput
             switch (o)
             {
                 case FlightEngineOption.SimpleTunedBaseGame:
-                    return "the game's own physics engine with the throw speed times " + SpeedScaleText() +
-                           " and nothing else about the flight changed";
+                    return "the game's own physics engine with the throw speed times a gain fitted on " +
+                           "that speed (" + SpeedScaleText() + ") and nothing else about the flight changed";
                 case FlightEngineOption.BaseGameEngine:
                     return "the game's own physics engine exactly as installed";
                 case FlightEngineOption.TunedBaseGameEngine:
@@ -865,7 +915,7 @@ namespace TechDiscInput
             switch (o)
             {
                 case FlightEngineOption.SimpleTunedBaseGame:
-                    return "engine  game physics, speed x" + SpeedScaleText();
+                    return "engine  game physics, speed " + SpeedScaleShort();
                 case FlightEngineOption.TunedBaseGameEngine:
                     // 39 characters with the tier named, inside the box's ~41. The tier is the one the
                     // last disc on this option was looked up in, which is the disc the panel's other
@@ -969,7 +1019,8 @@ namespace TechDiscInput
             switch (e)
             {
                 case FlightEngineKind.SimpleTunedGameEngine:
-                    return "the game's own physics engine with its throw speed times " + SpeedScaleText();
+                    return "the game's own physics engine with its throw speed times a gain fitted on " +
+                           "that speed (" + SpeedScaleText() + ")";
                 case FlightEngineKind.TunedGameEngine:
                     return "the game's own physics engine with the fitted tuning on it";
                 case FlightEngineKind.SimulatedPath:
@@ -988,8 +1039,9 @@ namespace TechDiscInput
                 // Nothing is handed back: the scalar is on the release alone, and the game's own
                 // aerodynamics have been flying this disc since the first frame of its flight.
                 return "the disc came into contact with " + met + ", and there is nothing to hand back - " +
-                       "the simple tune moved only the speed at the release (" + SpeedScaleText() +
-                       "x), so the game's own aerodynamics have flown this flight all along";
+                       "the simple tune moved only the speed at the release (" + SpeedScaleShort() +
+                       " over its fitted axis), so the game's own aerodynamics have flown this flight " +
+                       "all along";
             return "the disc came into contact with " + met +
                    ", so from here the game's own physics engine, unmodified, flies it " +
                    "(" + Name(was) + " stopped at that contact)";

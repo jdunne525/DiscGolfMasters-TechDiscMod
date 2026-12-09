@@ -1,0 +1,58 @@
+# The game's aerodynamics as installed, at every speed the fit reads: 49 throws on the
+# Driving Range's flat field in named still air, one row per release. `engine base` is
+# deliberate - the curve being measured is the game's carry at a speed, and the tune's
+# scale is what is fitted from it, so the rows must fly the unmodified engine.
+# seq,id,mode,speedMph,spinRpm,hyzerDeg,noseDeg,launchDeg,aimOffsetDeg,flightNumbers,wind,mold,engine
+# `noseDeg` is the game's sign (positive nose down); launch 8 with
+# Debug.LaunchAngleMode = Replace so the row's 8 degrees is the whole release angle.
+# The flightNumbers column names each mold's own numbers; a game row is flown by the mold,
+# not by those four, and they are written so a reader can see which disc each row is.
+1,JUD-20,game,20,406.4,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+2,JUD-25,game,25,508,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+3,JUD-30,game,30,609.6,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+4,JUD-35,game,35,711.2,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+5,JUD-40,game,40,812.8,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+6,JUD-45,game,45,914.4,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+7,JUD-50,game,50,1016,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+8,JUD-55,game,55,1117.6,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+9,JUD-60,game,60,1219.2,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+10,JUD-65,game,65,1320.8,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+11,JUD-70,game,70,1422.4,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+12,JUD-80,game,80,1625.6,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+13,JUD-90,game,90,1828.8,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+14,JUD-100,game,100,2032,0,0,8,0,2/4/0/175,0/0/0,Judge,base
+15,PUR-20,game,20,406.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+16,PUR-25,game,25,508,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+17,PUR-30,game,30,609.6,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+18,PUR-35,game,35,711.2,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+19,PUR-40,game,40,812.8,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+20,PUR-45,game,45,914.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+21,PUR-50,game,50,1016,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+22,PUR-55,game,55,1117.6,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+23,PUR-60,game,60,1219.2,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+24,PUR-65,game,65,1320.8,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+25,PUR-70,game,70,1422.4,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+26,PUR-80,game,80,1625.6,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+27,PUR-90,game,90,1828.8,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+28,PUR-100,game,100,2032,0,0,8,0,3/3/-1/175,0/0/0,Pure,base
+29,CAP-30,game,30,609.6,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
+30,CAP-40,game,40,812.8,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
+31,CAP-50,game,50,1016,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
+32,CAP-60,game,60,1219.2,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
+33,CAP-70,game,70,1422.4,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
+34,CAP-80,game,80,1625.6,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
+35,CAP-90,game,90,1828.8,0,0,8,0,13/5/-2/175,0/0/0,Captain,base
+36,EXP-30,game,30,609.6,0,0,8,0,7/5/0/175,0/0/0,Explorer,base
+37,EXP-40,game,40,812.8,0,0,8,0,7/5/0/175,0/0/0,Explorer,base
+38,EXP-50,game,50,1016,0,0,8,0,7/5/0/175,0/0/0,Explorer,base
+39,EXP-60,game,60,1219.2,0,0,8,0,7/5/0/175,0/0/0,Explorer,base
+40,EXP-70,game,70,1422.4,0,0,8,0,7/5/0/175,0/0/0,Explorer,base
+41,EXP-80,game,80,1625.6,0,0,8,0,7/5/0/175,0/0/0,Explorer,base
+42,EXP-90,game,90,1828.8,0,0,8,0,7/5/0/175,0/0/0,Explorer,base
+43,FUS-30,game,30,609.6,0,0,8,0,5/6/-1/175,0/0/0,Fuse,base
+44,FUS-40,game,40,812.8,0,0,8,0,5/6/-1/175,0/0/0,Fuse,base
+45,FUS-50,game,50,1016,0,0,8,0,5/6/-1/175,0/0/0,Fuse,base
+46,FUS-60,game,60,1219.2,0,0,8,0,5/6/-1/175,0/0/0,Fuse,base
+47,FUS-70,game,70,1422.4,0,0,8,0,5/6/-1/175,0/0/0,Fuse,base
+48,FUS-80,game,80,1625.6,0,0,8,0,5/6/-1/175,0/0/0,Fuse,base
+49,FUS-90,game,90,1828.8,0,0,8,0,5/6/-1/175,0/0/0,Fuse,base
