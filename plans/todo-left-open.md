@@ -69,16 +69,19 @@ panel is what the installer is for".
 
 ## Still open
 
-1. **Install into a real Steam library once.** Everything above was done against
-   `_sandbox\game-full`, a copy that holds the real exe and `GameAssembly.dll`. Nobody has run the
-   setup program against `G:\Games\steam_joe\steamapps\common\Disc Golf Masters`, where BepInEx is
-   currently in `_sandbox\deploy-il2cpp` and the game folder's ini points there: doing it would
-   create `C:\Games\DiscGolfMasters_TechDiscMod`, rewrite that ini to point there, and leave
-   `_sandbox\deploy-il2cpp` unpointed at (its files stay, and `tools\mod.cmd` would keep reading
-   them only if the ini were put back). Decide that with the person who plays there, and note that
-   the setup program writes its own ini over whatever is in the game folder — that is how running it
-   again after a game update puts the loader back — while its uninstall only removes an ini carrying
-   this mod's marker line.
+1. **Closed 2026-12-07: the setup program was run against the real Steam install.** This machine
+   plays on that install now. `<game>\doorstop_config.ini` carries
+   `# TechDiscInput doorstop config (written by TechDiscMod-Setup 0.1.31+6cae3f8a)` and points at
+   `C:\Games\DiscGolfMasters_TechDiscMod`, `<game>\winhttp.dll` is the loader beside it, and
+   `<mod>\TechDiscMod\game-folder.txt` records `G:\Games\steam_joe\steamapps\common\Disc Golf
+   Masters` — which is what the installed panel and `mod.cmd status` answer about, through the record
+   file rather than through Steam's own records. `_sandbox\deploy-il2cpp` is unpointed at and its
+   files are untouched; the ini the game folder carried before that install pointed there, and
+   putting it back is `tools\mod.cmd install` (`tools\install-mod.ps1` writes an ini for the deploy
+   folder it is given). What the item warned about is still the rule, and it is how an update is
+   recovered from: the setup program writes its own ini over whatever is in the game folder — which
+   is what running it again after a Steam "verify integrity" puts the loader back — while its
+   uninstall removes only an ini carrying this mod's marker line.
 2. **The marker's tail.** Ownership of `doorstop_config.ini` is decided on the prefix
    `# TechDiscInput doorstop config`, which all three writers share, so a hand-written ini carrying
    that prefix counts as ours. Kept deliberately — it means a file this toolchain wrote is never
@@ -162,9 +165,9 @@ panel is what the installer is for".
    putter's mold is still flown on the code's preset tables and on the base numbers, and no mold's
    capture was taken at the angles a putt flies at. Item 7 is the other half of what is still open.
 
-9. **Wind on a simulated path is three terms, not the wind.** The panel's
-   `Tech disc physics engine, with wind simulation` radio - `TechDisc.FlightEngine =
-   TechDiscWithWind`, which writes the switch below - is what asks for a wind on a path today, and
+9. **Wind on a simulated path is three terms, not the wind.** The panel's **"TechDisc path, with
+   wind"** radio - `TechDisc.FlightEngine = TechDiscWithWind`, which writes the switch below - is what
+   asks for a wind on a path today, and
    `TechDisc.ForceDisableWind` takes that wind away again whatever is selected.
    `TechDisc.SimulatedFlightWind`
    (`src\TechDiscInput.Il2Cpp\WindDrift.cs`, `SimulatedFlight.WindStep`) puts the game's own
