@@ -6,7 +6,11 @@ set -u
 
 REPO=/g/work/git/DiscGolfMasters_TechDiscMod
 GAME=$REPO/_sandbox/game-full
-LOG=$REPO/_sandbox/deploy-il2cpp/BepInEx/LogOutput.log
+# The log of the game this script starts. game-full's own doorstop_config.ini points inside
+# game-full - the setup program rewrote it when it was used as the install test - so that is the
+# folder the launched process loads from and writes to; reading a deploy folder's log instead waits
+# on a file that never advances and reports "plugin frame loop never ran" for a game that is up.
+LOG=$GAME/BepInEx/LogOutput.log
 SKILL=/g/work/git/pithagoras/data/agent-home/skills/drive-game-from-screenshots/scripts
 IDX=$REPO/tools/ui-index.py
 OUT=/c/Users/Joe/AppData/Local/Temp
