@@ -32,8 +32,10 @@ panel** shortcut on your Desktop (and in the Start menu), and the same panel fro
 menu's "Tech Disc mod" folder. Nothing else about your game is touched, and you need no other
 program to run it.
 
-![The Tech Disc control panel: what the mod is, the buttons that put it in and take it
-out, what it does in game, and the box for your Tech Disc key](img/CfgtoolScreenshot1.png)
+![The Tech Disc control panel as it ships: what the mod is and where its files are, the
+buttons that put it in and take it out, what it does in game, and the five options for which
+engine flies a disc. The window scrolls to the rest - your Tech Disc key, and what the mod is
+doing](img/CfgtoolScreenshot1.png)
 
 The window scrolls when it cannot show everything: the mouse wheel, `PageUp` / `PageDown` /
 `Home` / `End`, or the bar at its right edge. Make it taller and more of it fits.

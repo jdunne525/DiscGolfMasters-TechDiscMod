@@ -57,7 +57,25 @@ panel is what the installer is for".
 * The version is read from `<Version>` in `src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj` and
   passed to ISCC; `techdisc-mod.iss` refuses to compile without it.
 * README.md is the player's document (install, first launch, token, playing, uninstall) with the
-  `img/` images in it; `img/CfgtoolScreenshot1.png` is a capture of the panel as it ships.
+  `img/` images in it; `img/CfgtoolScreenshot1.png` is a capture of the panel as it ships — re-shot
+  2026-12-09 from the panel this release's payload carries, at the window height a person lands on,
+  so it shows the five engine options and the boxes below them. `img/screenshots_a.png` is still the
+  older in-game draw (item 4).
+* **The release is built and loaded.** `installer\TechDiscMod-Setup-0.1.43+91579a4b.exe` (70.4 MB),
+  built at `91579a4` with `cmd /c tools\build-installer.cmd`: the version `0.1.43+91579a4b` came from
+  `v0.1.0` plus the 43 commits since it, the plugin the payload carries is stamped the same string,
+  and the tag `v0.1.43` is cut at that commit, so the next build counts from 43. Its config is
+  `tools\normal-play.cfg` — the game's own engine selected, the launch override off, every harness
+  switch off, no wind named, no file path from this machine, no token — whatever this machine's own
+  install holds. At that commit: `tools\panel-test.cmd` 888 checks, `tools\mod-gui.cmd --selftest`
+  376, `tools\uninstall-test.cmd` 64, `tools\mod-version.cmd -selftest` 19,
+  `bash tools\techdisc-reader-test.sh` 32 and `dotnet test tests\TechDiscPhysics.Tests` 100, all
+  passing. Then the deployed build was loaded in the Steam install this machine plays on:
+  `TechDiscInput v0.1.43+91579a4b awake`, `Harmony patches applied: 24`, `frame loop running`,
+  `WHICH ENGINE FLIES A DISC: the game's own physics engine exactly as installed
+  (TechDisc.FlightEngine = BaseGameEngine) … (TechDisc.AlwaysUseSelectedEngine is off)`,
+  `DEBUG CONTROLS ON`, the Driving Range offered in its 4 layouts, telemetry and the measurement
+  script off, the play token read from its own file and the API connected.
 * **Every disc this account owns is tuned and thrown** (`plans\tuned-flight-every-disc.md`). Nine molds
   from the bag, 33 rows on the Driving Range, worst row 8.17 m of carry and 6.89 m sideways against
   each disc's own TechDisc flight; the accepted three discs stay inside their own 5 m. The tuning is
@@ -105,7 +123,11 @@ panel is what the installer is for".
    `screenshots\techdisc-engine-key-tuned-panel.png`,
    `screenshots\techdisc-engine-key-wind-panel.png` and
    `screenshots\techdisc-engine-key-no-key-note-panel.png`, the last being the note with no engine
-   half at all.
+   half at all. With both key words on the line the 48-character box answers
+   `arrows aim  z/x/bs = lie  P engine  G repeat` — `backspace` written `bs` and `the lie` written
+   `lie` is what gives the two key words room — and with only the engine key it keeps
+   `arrows aim  z/x/backspace = the lie  P engine`; the README quotes both as the code answers them,
+   so that image is now the only thing on that line still out of date.
 5. **`_sandbox\fakegame`, `_sandbox\fakegame2`, `_sandbox\installer-payload`,
    `_sandbox\innosetup` and `_sandbox\game-full`'s own BepInEx folder are scratch** (gitignored).
    Nothing depends on them; delete at will.
