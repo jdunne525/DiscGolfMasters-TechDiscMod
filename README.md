@@ -14,6 +14,9 @@ turn on, and taking it out puts the game back exactly as Steam installed it.
 
 https://github.com/jdunne525/DiscGolfMasters-TechDiscMod/releases
 
+What this version changes since the one before it is in
+[RELEASE_NOTES.md](RELEASE_NOTES.md), which is the text that release is shared with.
+
 ## Install
 
 1. Close Disc Golf Masters.
