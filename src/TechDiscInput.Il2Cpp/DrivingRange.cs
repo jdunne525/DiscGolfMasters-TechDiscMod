@@ -2,9 +2,9 @@
 // flight engines on.
 //
 // Every physics tune in this repo is measured against a flight that has nothing in it but the
-// disc and the air: the tuned engine (`TechDisc.TunedFlight`), the simple tune
-// (`SimpleTunedBaseGame`), the simulated path (`TechDiscNoWind`, `TechDiscWithWind`) and the
-// wind terms (`WindDrift.cs`) are all compared with a TechDisc flight whose ground is a flat
+// disc and the air: the tuned engine (`TechDisc.TunedFlight`) and the simulated path
+// (`TechDiscNoWind`, `TechDiscWithWind`), with the wind terms (`WindDrift.cs`) on them, are all
+// compared with a TechDisc flight whose ground is a flat
 // plane at a still-air release. On a real hole none of that can be read cleanly: Canon Park's
 // fairway tilts, Minoka Springs' fairway is open but wooded at the edges, every hole's wind
 // gusts and swings 53 degrees (plans\game-physics-vs-techdisc.md's R4), and a throw that meets a
@@ -126,7 +126,7 @@ namespace TechDiscInput
         /// reads. The card's line over the four options is `CourseDescription`.
         internal const string Description =
             "One huge flat field, nothing on it, no wind. The course the flight engines are " +
-            "tested on: the game's own aerodynamics, the tuned engine, the simple tune or a " +
+            "tested on: the game's own aerodynamics, the tuned engine or a " +
             "TechDisc path, flown over ground at one height and air that does not move, with its " +
             "basket 1000 m (3281 ft) out so a hole is many throws rather than two.";
 
@@ -291,7 +291,7 @@ namespace TechDiscInput
         internal static readonly string CourseDescription =
             "One huge flat field, nothing on it, offered in " + LayoutOptions.Length + " layouts " +
             "that differ only in the air over it: " + LayoutListText() + ". The course the flight " +
-            "engines are tested on - the game's own aerodynamics, the tuned engine, the simple tune " +
+            "engines are tested on - the game's own aerodynamics, the tuned engine " +
             "or a TechDisc path, flown over ground at one height, with the calm layout's still air " +
             "and with three layouts that have wind on it.";
 

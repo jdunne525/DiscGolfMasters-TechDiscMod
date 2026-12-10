@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """tools/simple-tune/fit.py - fit the simple tune's speed gain against a disc's own flights.
 
+OBSOLETE. The engine this fits - `SimpleTunedBaseGame` - is gone from the build: there is no radio
+option for it, `FlightRule` holds no gain, and `src/TechDiscInput.Il2Cpp/SimpleTune.cs` is deleted.
+What is left of this tool is the measurement behind `analysis/simple-tune/fit-report.md`; running it
+writes a report about a law nothing flies. It is kept so that report can be re-measured.
+
 The simple tune moves one number: the mph a disc leaves with. `FlightRule` moved it by one
 constant, which cannot hold a disc whose slow throws and fast throws are wrong by different
 amounts.
@@ -530,6 +535,13 @@ def main():
 
     L = []
     L.append("# The simple tune's speed gain, retuned 1:1 on the game's own mold")
+    L.append("")
+    L.append("> Kept as the record of a measurement. The engine this law was fitted for, "
+             "`SimpleTunedBaseGame`, is gone from the build: no radio option, no gain in "
+             "`FlightRule`, `SimpleTune.cs` deleted. A config still writing "
+             "`TechDisc.FlightEngine = SimpleTunedBaseGame` names no engine, so it is read as "
+             "no choice and the app's default, `TechDiscWithWind`, answers.")
+    L.append("")
     L.append("")
     L.append("The game's carry at each speed is measured in the shipped game (`%s`: the base rounds' "
              "first touch on the Driving Range's flat field, launch 8, nose 0, spin welded to the "

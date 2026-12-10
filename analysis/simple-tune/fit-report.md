@@ -1,5 +1,11 @@
 # The simple tune's speed gain, retuned 1:1 on the game's own mold
 
+> Kept as the record of a measurement. The engine this law was fitted for,
+> `SimpleTunedBaseGame`, is gone from the build: it is no longer a radio option, `FlightRule` holds
+> no gain, and `src/TechDiscInput.Il2Cpp/SimpleTune.cs` is deleted. A config that still writes
+> `TechDisc.FlightEngine = SimpleTunedBaseGame` names no engine, so it is read as no choice and the
+> app's default, `TechDiscWithWind`, answers. Nothing here is read by the build.
+
 The game's carry at each speed is measured in the shipped game (`acc-pur-fit.csv, acc-pur-ext.csv, acc-pur-retry.csv`: the base rounds' first touch on the Driving Range's flat field, launch 8, nose 0, spin welded to the speed, named still air, `base` engine). The target is the TechDisc flight of the same release **asked with that mold's own flight numbers**, read at that throw's own touch depth - one disc on both sides, so what a row leaves over is the game's speed scale rather than the gap between two different discs. `14` rows of `Pure` are fitted, 20 to 100 mph; the mold's carry curve is measured out to 120 mph, because a gain at the top of the axis puts the disc at a speed above the speeds it is fitted at.
 
 ## The gain the fit chose

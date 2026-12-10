@@ -197,7 +197,7 @@ namespace TechDiscInput
             if (!FlightRule.TryParseOption(row.Engine, out option))
             {
                 TechDiscInputPlugin.Log.LogWarning($"measurement script row {row.Id}: engine {row.Engine} names " +
-                                                   "none of the five the panel lists, so this throw flies the engine " +
+                                                   "none of the four the panel lists, so this throw flies the engine " +
                                                    "the session holds (" +
                                                    FlightRule.Key(FlightEngine.SelectedOption()) + ")");
                 return null;

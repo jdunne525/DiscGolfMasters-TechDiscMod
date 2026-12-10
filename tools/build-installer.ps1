@@ -169,9 +169,11 @@ if ((ShippedCfgValue $Shipped 'Enabled') -ne 'false') {
 # The switches that change how a disc flies, what the wind on a disc is, or what the plugin does to
 # the game's own screens, each refused in the shipped config. Every one of them is a measurement
 # run's setup or a box a person ticks in the panel; none of them is a release's default, and this is
-# the one place a run's config could reach somebody else's game.
+# the one place a run's config could reach somebody else's game. The three switches the flight
+# selection replaced are not on this list: they are the selected engine said another way, and the
+# check below makes them agree with it instead of refusing them.
 foreach ($CfgKey in @('AlwaysUseSelectedEngine', 'PuttingUsesSelectedEngine', 'ForceDisableWind',
-                 'SimulatedFlight', 'TunedFlight', 'SimulatedFlightWind', 'TestFlightEngine',
+                 'TestFlightEngine',
                  'DrivingRangeOnHole', 'NoWind', 'RecordFlight', 'FixDisc', 'EnableUIDriver',
                  'LogPowerSamples')) {
     if ((ShippedCfgValue $Shipped $CfgKey) -eq 'true') {
@@ -187,11 +189,29 @@ foreach ($CfgKey in @('WindOverride', 'FlightLogFile', 'ThrowScriptFile', 'Tuned
     $CfgVal = ShippedCfgValue $Shipped $CfgKey
     if ($CfgVal) { throw "the config the installer would ship names $CfgKey ($CfgKey = $CfgVal in $ModCfg)" }
 }
-# The flight selection a person meets on first launch. BaseGameEngine is the game's own aerodynamics
-# with nothing moved, which is what the setup program says it installs; the app's own default when
-# the key is empty is the simple tune, whose 1.1 on the release speed is a change to a flight.
-if ((ShippedCfgValue $Shipped 'FlightEngine') -ne 'BaseGameEngine') {
-    throw "the config the installer would ship does not select BaseGameEngine ($ModCfg)"
+# The flight selection a person meets on first launch. TechDiscWithWind is the app's default engine -
+# the path the TechDisc servers computed for a Tech Disc throw, with the game's own wind terms on it -
+# and tools\normal-play.cfg names it, so a setup program ships the same play `tools\mod.cmd
+# play-normal` writes back. A value that names no engine is refused rather than shipped: the plugin
+# rewrites it at the first launch, which is a config arriving one way and playing another.
+$Selected = ShippedCfgValue $Shipped 'FlightEngine'
+if ($Selected -ne 'TechDiscWithWind') {
+    throw "the config the installer would ship does not select the app's default engine TechDiscWithWind ($Selected in $ModCfg)"
+}
+# The three switches that selection replaced are the same engine said another way, so a payload says
+# it once: each is expected to hold what $Selected needs rather than to be off, because the default
+# engine is a path flown with the game's wind. A file that names the engine one way and a switch the
+# other is what a measurement run leaves behind, and is the thing this refuses.
+$Wanted = @{ 'SimulatedFlight' = ($Selected -eq 'TechDiscNoWind' -or $Selected -eq 'TechDiscWithWind');
+             'SimulatedFlightWind' = ($Selected -eq 'TechDiscWithWind');
+             'TunedFlight' = ($Selected -eq 'TunedBaseGameEngine') }
+foreach ($CfgKey in @('SimulatedFlight', 'SimulatedFlightWind', 'TunedFlight')) {
+    $Want = 'false'
+    if ($Wanted[$CfgKey]) { $Want = 'true' }
+    $Have = ShippedCfgValue $Shipped $CfgKey
+    if ($Have -ne $Want) {
+        throw "the config the installer would ship says $CfgKey = $Have while $Selected is the selected engine, which needs $Want ($ModCfg)"
+    }
 }
 # And no credential: the plugin reads the Play token from a file next to the game's own data and the
 # config only names such a file, which normal play leaves unnamed. The panel is the only thing that

@@ -80,7 +80,7 @@ namespace TechDiscModGui
         public bool AutoThrow;
         public bool InvertNose;
         public bool ShowStatusHud;
-        /// TechDisc.FlightEngine: the app's selection, one of the five names FlightRule.Options
+        /// TechDisc.FlightEngine: the app's selection, one of the four names FlightRule.Options
         /// holds. Empty means the file names no engine, which is what makes the three switches
         /// below answer - see FlightOption, which is the same call the plugin makes.
         public string FlightEngine = "";
@@ -91,8 +91,9 @@ namespace TechDiscModGui
         public bool ForceDisableWind;
         /// TechDisc.SimulatedFlight. One of the three switches the selection replaced: it is the
         /// plugin's runtime state for a driven disc, written to match the selection, and it is read
-        /// as an engine only when TechDisc.FlightEngine names nothing. Off is the way the game has
-        /// always flown, so a config that never held it reads as off.
+        /// as an engine only when TechDisc.FlightEngine names nothing. A config that never held it
+        /// reads as off, and the plugin still flies a path on the next launch, because the selection
+        /// that names nothing falls back on TechDiscWithWind and that engine is this switch.
         public bool SimulatedFlight;
         /// TechDisc.TunedFlight. Off is the plugin's own default and the game's aerodynamics as
         /// installed. On, the game's own engine flies a disc thrown with your Tech Disc with the
@@ -103,12 +104,14 @@ namespace TechDiscModGui
         /// the fitted numbers are a Tech Disc correction - unless the override box below is on or a
         /// measurement run is armed.
         public bool TunedFlight;
-        /// TechDisc.SimulatedFlightWind. Off is the plugin's own default: a disc flying a
-        /// simulated path flies the still-air path the servers returned, because that request
-        /// carries no wind and a still-air path cannot be turned into a wind flight afterwards.
-        /// On, the wind the game would hand its aerodynamics is applied to the disc as the two
-        /// wind terms the shipped step pushes on a body - its downwind push and the drag the
-        /// changed airspeed adds - so the path is still the path, with a wind moving it.
+        /// TechDisc.SimulatedFlightWind. Off in a config that never held it: a disc flying a
+        /// simulated path would then fly the still-air path the servers returned, because that
+        /// request carries no wind and a still-air path cannot be turned into a wind flight
+        /// afterwards. The selection that names nothing asks for it anyway, because the default
+        /// option is TechDiscWithWind. On, the wind the game would hand its aerodynamics is applied
+        /// to the disc as the two wind terms the shipped step pushes on a body - its downwind push
+        /// and the drag the changed airspeed adds - so the path is still the path, with a wind
+        /// moving it.
         public bool SimulatedFlightWind;
         /// TechDisc.TunedFlightFile: a tuned-flight.cfg named by the config. Empty is the plugin's
         /// own search; a rooted path is used as given. Read so the panel can say whether the tuned
@@ -116,9 +119,9 @@ namespace TechDiscModGui
         public string TunedFlightFile = "";
         /// <summary>
         /// The engine this config flies a disc on: TechDisc.FlightEngine where it names one of the
-        /// five options, the engine one of the three switches it replaced names where it does not,
-        /// and FlightRule's default - the panel's first option, the simple tune - where nothing is
-        /// named. It is FlightRule's own answer, the same call the plugin makes at the release, so
+        /// four options, the engine one of the three switches it replaced names where it does not,
+        /// and FlightRule's default - the Tech Disc flight with the game's wind on it - where
+        /// nothing is named. It is FlightRule's own answer, the same call the plugin makes at the release, so
         /// the panel cannot show one engine and the log fly another.
         /// </summary>
         internal FlightEngineOption FlightOption =>
@@ -208,11 +211,10 @@ namespace TechDiscModGui
         /// TechDisc.AlwaysUseSelectedEngine: the override box. Off (the default, and normal play)
         /// the engine the selection names is used for a disc thrown with your Tech Disc, and a disc
         /// thrown with the game's own controls or thrown as a putt flies the game's own physics
-        /// engine unmodified - the tuning, the scalar and the simulated path are Tech Disc
+        /// engine unmodified - the tuning and the simulated path are Tech Disc
         /// corrections, and none of them describes a swing made with the mouse or a putt. On, the
         /// engine the selection names flies every disc however it was thrown. Either way a disc
-        /// comes back to the game's unmodified engine the moment it touches anything, except for a
-        /// speed scalar, which is on the release only.
+        /// comes back to the game's unmodified engine the moment it touches anything.
         public bool AlwaysUseSelectedEngine;
         /// TechDisc.PuttingUsesSelectedEngine: the putting box. Off - the default, and normal play -
         /// is the game's own putting mode: a Tech Disc thrown while the game is putting throws a game
@@ -409,7 +411,7 @@ namespace TechDiscModGui
             s.ShowStatusHud = cfgText == null || !IsFalse(IniFile.Read(cfgText, "Debug", "ShowStatusHud"));
             // The selection, empty when the file holds no such key or was never written: empty is no
             // choice, which is what makes the three switches below answer and, when they name nothing
-            // either, leaves FlightRule's default - the panel's first option, the simple tune.
+            // either, leaves FlightRule's default - the Tech Disc flight with the game's wind on it.
             s.FlightEngine = cfgText == null ? "" : (IniFile.Read(cfgText, "TechDisc", "FlightEngine") ?? "").Trim();
             // Off unless the config says it, like the other flight keys: a config that never
             // mentions it must not take the hole's wind out of a flight.
@@ -719,8 +721,7 @@ namespace TechDiscModGui
             t.Append("; a putt - ").Append(FlightRule.Name(putt.Engine));
             t.Append("; a Tech Disc throw made while the game is putting - ").Append(FlightRule.Name(techPutt.Engine));
             t.Append("; and from the moment the disc touches anything, whatever was flying it stops and the game's " +
-                     "own engine, unmodified, flies the rest of the flight, except for a speed scalar, which is " +
-                     "put on the release and has nothing to hand back");
+                     "own engine, unmodified, flies the rest of the flight");
             if (ForceDisableWind)
                 t.Append(". TechDisc.ForceDisableWind is on, so the wind is off for this engine whichever one " +
                          "the selection names - it overrides " + FlightRule.OptionKey + " about the wind alone");

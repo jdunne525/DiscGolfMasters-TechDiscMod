@@ -590,12 +590,13 @@ namespace TechDiscModGui
 
         /// <summary>
         /// The flight selection as the panel reads it. One key holds it, TechDisc.FlightEngine, and
-        /// its five values are the panel's five radio options - so a config that names nothing falls
-        /// back on the app's default, the simple tune, while a config that holds one of the three
-        /// switches the selection replaced flies the engine that switch names and says so. The wind
-        /// box is checked here too, because it overrides every one of the five about the wind: a
-        /// panel that said "with the wind" while that box was on would be the panel lying about a
-        /// flight, which is the same mistake the rest of these checks guard against.
+        /// its four values are the panel's four radio options - so a config that names nothing falls
+        /// back on the app's default, the Tech Disc flight with the game's wind on it, while a config
+        /// that holds one of the three switches the selection replaced flies the engine that switch
+        /// names and says so. The wind box is checked here too, because it overrides every one of the
+        /// four about the wind: a panel that said "with the wind" while that box was on would be the
+        /// panel lying about a flight, which is the same mistake the rest of these checks guard
+        /// against.
         /// </summary>
         private static void FlightOptionState()
         {
@@ -612,22 +613,24 @@ namespace TechDiscModGui
                   IniFile.Read(IniFile.Set(described, "TechDisc", "FlightEngine", "TechDiscWithWind"),
                                "TechDisc", "BaseUrl") == "https://api.techdisc.com");
 
-            // The five options in the order the panel lists them, the first being what a config
+            // The four options in the order the panel lists them, one of them being what a config
             // that names nothing flies. The list is FlightRule's, so the panel's radio and the
-            // plugin cannot offer five different things under one key.
-            Check("five options, as the panel lists them", FlightRule.Options.Length == 5);
-            Check("the simple tune is the first and the default",
-                  FlightRule.Options[0] == FlightRule.DefaultOption &&
-                  FlightRule.DefaultOption == FlightEngineOption.SimpleTunedBaseGame);
+            // plugin cannot offer four different things under one key.
+            Check("four options, as the panel lists them", FlightRule.Options.Length == 4);
+            Check("the Tech Disc flight with the game's wind on it is the default",
+                  FlightRule.DefaultOption == FlightEngineOption.TechDiscWithWind &&
+                  FlightRule.Options.Contains(FlightRule.DefaultOption));
+            Check("and the option that moves nothing is in the list",
+                  FlightRule.Options.Contains(FlightEngineOption.BaseGameEngine));
 
             var none = new ModState();
             Check("a config that names no engine flies the app's default",
-                  none.FlightOption == FlightEngineOption.SimpleTunedBaseGame && none.FlightOptionSource == null);
-            Check("the report says a gain fitted on the speed and nothing else about the flight",
-                  none.Report().Contains("times a gain fitted on that speed") &&
-                  none.Report().Contains("nothing else about the flight"));
+                  none.FlightOption == FlightEngineOption.TechDiscWithWind && none.FlightOptionSource == null);
+            Check("the report says the game's own wind terms go on the path it flies",
+                  none.Report().Contains("a Tech Disc simulated flight path") &&
+                  none.Report().Contains("the game's own wind terms put on it"));
             Check("and names the key and its value",
-                  none.Report().Contains("TechDisc.FlightEngine = SimpleTunedBaseGame"));
+                  none.Report().Contains("TechDisc.FlightEngine = TechDiscWithWind"));
 
             Check("the base game engine option says installed",
                   new ModState { FlightEngine = "BaseGameEngine" }.Report().Contains("exactly as installed"));
@@ -639,6 +642,12 @@ namespace TechDiscModGui
                   new ModState { FlightEngine = "TechDiscWithWind" }.Report().Contains("the game's own wind terms put on it"));
             Check("a value that names no option is no choice, so the default answers",
                   new ModState { FlightEngine = "SomethingElse" }.FlightOption == FlightRule.DefaultOption);
+            // The engine this build no longer offers. It is not read into the option nearest its
+            // name: it is no choice, like any other value the panel has no radio for, and the
+            // report then says the engine the default settles on rather than one the file named.
+            Check("and the speed-scalar option this build dropped is no choice either",
+                  new ModState { FlightEngine = "SimpleTunedBaseGame" }.FlightOption
+                      == FlightRule.DefaultOption);
 
             // The three switches the selection replaced. While the key names nothing they are a
             // legacy config naming an engine - a harness cfg or a file an older build left was
@@ -690,7 +699,7 @@ namespace TechDiscModGui
                   forcedWind.FlightOption == FlightEngineOption.TechDiscWithWind);
             Check("the box says the same for an option that flies the game's engine",
                   new ModState { FlightEngine = "BaseGameEngine", ForceDisableWind = true }.Report().Contains("WIND OFF, FORCIBLY"));
-            Check("and for the simple tune",
+            Check("and for the option a config that names nothing flies",
                   new ModState { ForceDisableWind = true }.Report().Contains("WIND OFF, FORCIBLY"));
             Check("and for a path that asked for no wind, the box is the plainer sentence",
                   new ModState { FlightEngine = "TechDiscNoWind", ForceDisableWind = true }.Report().Contains("WIND OFF, FORCIBLY"));
@@ -705,7 +714,7 @@ namespace TechDiscModGui
         }
 
         /// <summary>
-        /// The five labels the panel puts beside its five radios, in the order the radios are
+        /// The four labels the panel puts beside its four radios, in the order the radios are
         /// listed. The panel's radio and the plugin read the same list - FlightRule.Options - so
         /// what these check is the words on the control: an option's label must name the value its
         /// click writes into TechDisc.FlightEngine, because a label that promises one engine where
@@ -717,25 +726,28 @@ namespace TechDiscModGui
             for (var i = 0; i < FlightRule.Options.Length; i++)
                 labels[i] = MainForm.EngineOptionLabel(FlightRule.Options[i]);
 
-            Check("five labels, one per option, none of them empty",
-                  labels.Length == 5 && labels.All(l => l.Length > 0));
+            Check("four labels, one per option, none of them empty",
+                  labels.Length == 4 && labels.All(l => l.Length > 0));
             for (var i = 0; i < labels.Length; i++)
                 Check("option " + i + "'s label names the key and the value that click writes",
                       labels[i].Contains(FlightRule.OptionKey) &&
                       labels[i].Contains(FlightRule.Key(FlightRule.Options[i])));
-            Check("the first label is the simple tune, and says the gain it applies",
-                  labels[0].Contains("Simple tune") && labels[0].Contains(FlightRule.SpeedScaleShort()));
-            Check("the second says the game's engine as installed", labels[1].Contains("as installed"));
-            Check("the third says TechDisc's fitted numbers on the game's engine", labels[2].Contains("fitted"));
-            Check("the fourth says a TechDisc path flown in still air", labels[3].Contains("TechDisc path") && labels[3].Contains("no wind"));
-            Check("the fifth says that path with the wind added", labels[4].Contains("with wind"));
-            Check("and the five say five different things", labels.Distinct().Count() == 5);
+            Check("the first says the game's engine as installed", labels[0].Contains("as installed"));
+            Check("the second says TechDisc's fitted numbers on the game's engine", labels[1].Contains("fitted"));
+            Check("the third says a TechDisc path flown in still air", labels[2].Contains("TechDisc path") && labels[2].Contains("no wind"));
+            Check("the fourth says that path with the wind added", labels[3].Contains("with wind"));
+            Check("and the four say four different things", labels.Distinct().Count() == 4);
+            // The radio checked before a config is read is the app's default, so its label is the
+            // one a person sees on the box's first paint and must not promise a flight the plugin
+            // would not fly.
+            Check("and the label on the option a config that names nothing flies is the one with wind",
+                  MainForm.EngineOptionLabel(FlightRule.DefaultOption).Contains("with wind"));
         }
 
         /// <summary>
         /// The key that changes the selected engine in game: Controls.EngineKey. What these checks
-        /// hold to are the three things a press promises. It walks the panel's five options in the
-        /// panel's own order and comes round again, so five presses leave the selection where it was
+        /// hold to are the three things a press promises. It walks the panel's four options in the
+        /// panel's own order and comes round again, so four presses leave the selection where it was
         /// rather than somewhere else. It names one key rather than a sentence, and a name this
         /// build already uses is refused, because a key that also swings the disc or steps the lie
         /// would do both on every press. And it reads back out of the config as the plugin reads it,
@@ -753,19 +765,21 @@ namespace TechDiscModGui
                 seen.Add(at);
             }
             Check("one press takes the selection to the next option the panel lists",
-                  seen[0] == FlightRule.Options[1] && seen[1] == FlightRule.Options[2] &&
-                  seen[2] == FlightRule.Options[3] && seen[3] == FlightRule.Options[4]);
+                  seen[0] == FlightRule.Options[0] && seen[1] == FlightRule.Options[1] &&
+                  seen[2] == FlightRule.Options[2] && seen[3] == FlightRule.Options[3]);
             Check("and the last option wraps back to the first rather than running off the list",
-                  seen[4] == FlightRule.Options[0] && seen[4] == FlightRule.DefaultOption);
+                  FlightRule.Next(FlightRule.Options[3]) == FlightRule.Options[0]);
+            Check("and a press from the app's default walks the whole list back to it",
+                  seen[3] == FlightRule.DefaultOption);
             var round = FlightRule.DefaultOption;
             for (var i = 0; i < FlightRule.Options.Length; i++) round = FlightRule.Next(round);
-            Check("five presses are back where the press started", round == FlightRule.DefaultOption);
+            Check("four presses are back where the press started", round == FlightRule.DefaultOption);
             for (var i = 0; i < FlightRule.Options.Length; i++)
-                Check("the press from option " + i + " says which of the five it landed on",
+                Check("the press from option " + i + " says which of the four it landed on",
                       FlightRule.PositionText(FlightRule.Options[i]) == (i + 1) + " of " +
                       FlightRule.Options.Length);
             Check("and the option a press reaches is still the option the panel writes",
-                  FlightRule.Key(FlightRule.Next(FlightRule.Options[4])) ==
+                  FlightRule.Key(FlightRule.Next(FlightRule.Options[3])) ==
                   FlightRule.Key(FlightRule.Options[0]));
 
             // A key name as the config holds it: the input system spells the arrow keys
@@ -941,21 +955,18 @@ namespace TechDiscModGui
             Check("the tuned engine is said the same way",
                   new ModState { FlightEngine = "TunedBaseGameEngine" }.FlightRuleText()
                       .Contains("your Tech Disc throw - the game's own physics engine with the fitted tuning on it"));
-            // The simple tune is the option a report has to be clearest about, because it
-            // changes one number and leaves the game flying the disc: the panel must say the
-            // throw speed times a gain fitted on that speed on a Tech Disc throw and the game
-            // unmodified on a putt,
-            // or it reads as an engine nobody is flying.
-            var tune = new ModState { FlightEngine = "SimpleTunedBaseGame" };
-            Check("the simple tune is said as the game's engine with the gain on the throw",
-                  tune.FlightRuleText().Contains("your Tech Disc throw - the game's own physics engine " +
-                                                 "with its throw speed times a gain fitted on that speed"));
-            Check("and the gain is not said to touch a putt or a swing of the game's own",
-                  tune.FlightRuleText().Contains("a putt - the game's own physics engine, unmodified") &&
-                  tune.FlightRuleText().Contains("a throw made with the in-game controls - the game's own physics engine, unmodified"));
-            Check("and the contact clause keeps its exception for the gain",
-                  tune.FlightRuleText().Contains("touches anything") &&
-                  tune.FlightRuleText().Contains("has nothing to hand back"));
+            // The option a config that names nothing flies, which is the engine a person gets
+            // without asking for one: a simulated path, which a game-controls swing and a putt never
+            // fly and which a contact hands back like every other engine.
+            var dflt = new ModState();
+            Check("the option a config that names nothing flies is said as the path it flies",
+                  dflt.FlightRuleText().Contains("your Tech Disc throw - a Tech Disc simulated flight path"));
+            Check("and it is not said to touch a putt or a swing of the game's own",
+                  dflt.FlightRuleText().Contains("a putt - the game's own physics engine, unmodified") &&
+                  dflt.FlightRuleText().Contains("a throw made with the in-game controls - the game's own physics engine, unmodified"));
+            Check("and a contact hands it back with nothing excepted",
+                  dflt.FlightRuleText().Contains("touches anything") &&
+                  !dflt.FlightRuleText().Contains("has nothing to hand back"));
             // The state a config that never mentions the box produces: the field stays false, so a
             // swing of the game's own keeps the game's engine and nothing names the box.
             Check("and a state with no override says nothing about the box",
@@ -988,11 +999,10 @@ namespace TechDiscModGui
             Check("and the report's putting line names the key either way",
                   puttingOn.Report().Contains("TechDisc.PuttingUsesSelectedEngine = true") &&
                   puttingOff.Report().Contains("TechDisc.PuttingUsesSelectedEngine = false"));
-            Check("the simple tune is said on a Tech Disc throw made in putting mode once the box is on",
-                  new ModState { FlightEngine = "SimpleTunedBaseGame", PuttingUsesSelectedEngine = true }
+            Check("and the option that moves nothing is said as the game's own, putting mode included",
+                  new ModState { FlightEngine = "BaseGameEngine", PuttingUsesSelectedEngine = true }
                       .FlightRuleText().Contains("a Tech Disc throw made while the game is putting - " +
-                                                 "the game's own physics engine with its throw speed " +
-                                                 "times a gain fitted on that speed"));
+                                                 "the game's own physics engine, unmodified"));
 
             var forced = new ModState { FlightEngine = "TechDiscNoWind", AlwaysUseSelectedEngine = true };
             // The box says every disc, and a simulated path is the one engine that cannot be put on a
@@ -1009,10 +1019,9 @@ namespace TechDiscModGui
                   forced.FlightRuleText().Contains("Controls.ReplayKey") &&
                   forced.FlightRuleText().Contains("carries a throw the servers can be asked about"));
             Check("and the box on a game-engine option still reaches a swing of the person's own",
-                  new ModState { FlightEngine = "SimpleTunedBaseGame", AlwaysUseSelectedEngine = true }
+                  new ModState { FlightEngine = "TunedBaseGameEngine", AlwaysUseSelectedEngine = true }
                       .FlightRuleText().Contains("a throw made with the in-game controls - the game's own " +
-                                                 "physics engine with its throw speed times a gain " +
-                                                 "fitted on that speed"));
+                                                 "physics engine with the fitted tuning on it"));
             // The wind box in the same rule text: it is said as overriding the selection, and
             // it is said without changing which engine the three throws fly.
             var windBox = new ModState { FlightEngine = "TechDiscWithWind", ForceDisableWind = true };
@@ -1266,7 +1275,7 @@ namespace TechDiscModGui
             Check("the two driving range boxes name the two different keys they write",
                   MainForm.RangeCourseLabel().Contains("TechDisc.DrivingRangeCourse") &&
                   MainForm.RangeOnHoleLabel().Contains("Debug.DrivingRangeOnHole"));
-            Check("the radios' name says which key the five values belong to",
+            Check("the radios' name says which key the four values belong to",
                   MainForm.EngineSelectionLabel().Contains(FlightRule.OptionKey));
             // The wind box is the option a person reaches for wrongly, so its line has to say what
             // it is for and when it bites, rather than only what it holds.
@@ -1293,7 +1302,7 @@ namespace TechDiscModGui
                   MainForm.PuttingHelp().Contains("the throw it was reported") &&
                   MainForm.PuttingHelp().Contains("game's own controls"));
             Check("the engine key line says one press moves the selection and writes it",
-                  MainForm.EngineKeyHelp().Contains("next of the five") && MainForm.EngineKeyHelp().Contains("writes it"));
+                  MainForm.EngineKeyHelp().Contains("next of the four") && MainForm.EngineKeyHelp().Contains("writes it"));
             Check("and the removed settings are said where they are no longer offered",
                   MainForm.RemovedSettingsNote().Contains("TechDisc.AutoThrow") &&
                   MainForm.RemovedSettingsNote().Contains("TechDisc.InvertNose"));

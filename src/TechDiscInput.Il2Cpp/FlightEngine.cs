@@ -34,8 +34,7 @@
 // anything goes back to the game's unmodified engine for the rest of that flight. The two
 // engines hold their own state, so the contact is handed to both - SimulatedFlight gives the
 // disc back, TunedFlight stops editing the game's aerodynamics - and each says so in its own
-// words, once per flight. The simple tune is the exception that sentence has to be honest about:
-// its scalar is on the release alone, so a contact has nothing to take back.
+// words, once per flight.
 //
 // A contact in the first fraction of a second after the release is not treated as a contact:
 // the disc starts inside the player's own collider, at the hand it was thrown from, and the
@@ -95,7 +94,7 @@ namespace TechDiscInput
         /// to work while the measuring keys are off.
         internal static ConfigEntry<bool> DebugControls;
 
-        // The three switches the five radio options replaced. They are the runtime state the two
+        // The three switches the four radio options replaced. They are the runtime state the two
         // engines drive - the plugin keeps them equal to whatever the selection settled on - and
         // an on while the selection key names nothing is also a legacy config naming an engine.
         internal static ConfigEntry<bool> SimulatedFlightOption;
@@ -329,11 +328,11 @@ namespace TechDiscInput
         internal static string CycleKeyText()
         {
             if (!TryCycleKey(out _, out var word, out var whyNot))
-                return "ENGINE KEY OFF - " + whyNot + ". The control panel's five radios are the " +
+                return "ENGINE KEY OFF - " + whyNot + ". The control panel's four radios are the " +
                        "selection's only other control, and " + FlightRule.OptionKey + " holds what " +
                        "the next throw flies";
             return "ENGINE KEY: " + word + " moves the flight selection to the next option " +
-                   "(" + FlightRule.EngineKeyKey + "), through the five the panel lists and round " +
+                   "(" + FlightRule.EngineKeyKey + "), through the four the panel lists and round " +
                    "again - " + FlightRule.OptionKey + " is written on every press, so the choice " +
                    "is kept through a restart, the pane's engine line reads it, and the next throw " +
                    "flies it (a disc already in flight keeps the engine it left with, because the " +
@@ -536,15 +535,25 @@ namespace TechDiscInput
         internal static string StartupText()
         {
             var option = Effective(out var saidBy);
+            var raw = RawOption();
             var sb = new StringBuilder();
             sb.Append(FlightRule.OptionText(option, ForceDisableWind()))
               .Append(" (TechDisc.FlightEngine = ").Append(FlightRule.Key(option)).Append(')');
             if (saidBy != null)
                 sb.Append(" - taken from ").Append(saidBy).Append(", because ").Append(FlightRule.OptionKey)
                   .Append(" names nothing yet; the panel's radio writes that key");
+            else if (raw.Length > 0 && !FlightRule.TryParseOption(raw, out _))
+                // A name this build no longer offers is not read into the option nearest to it: it
+                // is no choice, which is what every unknown value is, and the settle at startup
+                // writes the key as whatever no choice settles on. Said here because a config that
+                // stops meaning what it says is otherwise a flight that changed with no line
+                // saying so.
+                sb.Append(" - ").Append(FlightRule.OptionKey).Append(" holds '").Append(raw)
+                  .Append("', which this build offers no engine under; the four it offers are ")
+                  .Append(OptionNames()).Append(", so it is read as no choice and ").Append(FlightRule.OptionKey)
+                  .Append(" is rewritten as ").Append(FlightRule.Key(option));
             sb.Append("; a disc thrown with the in-game controls flies the game's own physics engine unmodified, ")
-              .Append("and so does every putt; the first thing the disc touches hands it back to that engine,")
-              .Append(" except for a speed scalar, which is put on the release and has nothing to hand back");
+              .Append("and so does every putt; the first thing the disc touches hands it back to that engine");
 
             if (AlwaysSelected != null && AlwaysSelected.Value)
                 sb.Append(" - EXCEPT HERE: TechDisc.AlwaysUseSelectedEngine is on, so the selected engine flies " +
@@ -578,6 +587,16 @@ namespace TechDiscInput
             if (FlightRule.KindOf(option) == FlightEngineKind.GameUnmodified)
                 sb.Append(" - that option moves nothing, so every disc flies the game's own aerodynamics " +
                           "exactly as installed");
+            return sb.ToString();
+        }
+
+        /// <summary>The four names this build offers for TechDisc.FlightEngine, in the order the
+        /// panel lists them - the sentence that names a key value no engine answers to.</summary>
+        private static string OptionNames()
+        {
+            var sb = new StringBuilder();
+            foreach (var o in FlightRule.Options)
+                sb.Append(sb.Length == 0 ? "" : ", ").Append(FlightRule.Key(o));
             return sb.ToString();
         }
     }

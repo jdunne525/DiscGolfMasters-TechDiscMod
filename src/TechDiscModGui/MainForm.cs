@@ -88,8 +88,8 @@ namespace TechDiscModGui
         // plugin keeps on - both are on as shipped, and a box that lets either be turned off is a way
         // to make a throw fly wrong without meaning to. The report still says what they hold, and the
         // note under the group says they are no longer here.
-        // The flight selection: one radio per option, in FlightRule.Options' order, the first being
-        // the app's default. One control each because a disc flies one engine, and the label under
+        // The flight selection: one radio per option, in FlightRule.Options' order, the app's
+        // default among them. One control each because a disc flies one engine, and the label under
         // them says the same sentence the plugin logs for the option in hand.
         private RadioButton[] _rbEngine;
         private Label _lblEngine;
@@ -544,11 +544,12 @@ namespace TechDiscModGui
             _chkHud.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("Debug", "ShowStatusHud", _chkHud.Checked); };
             Span(t, Option(_chkHud, HudHelp()));
 
-            // Which engine flies a disc: five radio options, one key. Radio rather than boxes
-            // because the five are alternatives - a disc flies one engine at a time - and boxes a
+            // Which engine flies a disc: four radio options, one key. Radio rather than boxes
+            // because the four are alternatives - a disc flies one engine at a time - and boxes a
             // person can tick together are how the file used to hold SimulatedFlight and
             // TunedFlight at once. The order is FlightRule.Options' order, so the panel and the
-            // plugin cannot list the five differently, and the first of them is the app's default.
+            // plugin cannot list the four differently, and the one checked before a config is read
+            // is FlightRule.DefaultOption.
             _rbEngine = new RadioButton[FlightRule.Options.Length];
             var engines = WrapAt(new FlowLayoutPanel
             {
@@ -569,7 +570,7 @@ namespace TechDiscModGui
                     Margin = new Padding(0, 3, 0, 3),
                     Tag = option,
                 };
-                if (i == 0) rb.Checked = true;    // the app's default, until a config is read
+                if (option == FlightRule.DefaultOption) rb.Checked = true;    // until a config is read
                 rb.CheckedChanged += async (_, _) =>
                 {
                     // Only the radio being switched on has anything to say: choosing an option
@@ -594,8 +595,8 @@ namespace TechDiscModGui
             Span(t, Help(EngineSelectionHelp()));
             ShowEngineOption();
 
-            // The wind, off, whatever the selection asks for. Its own box because it is not a sixth
-            // engine: it overrides the five about the air alone.
+            // The wind, off, whatever the selection asks for. Its own box because it is not a fifth
+            // engine: it overrides the four about the air alone.
             _chkWindOff = new CheckBox
             {
                 AutoSize = true,
@@ -606,7 +607,7 @@ namespace TechDiscModGui
             Span(t, Option(_chkWindOff, WindOffHelp()));
 
             // The override on the rule about which discs the selection may take: a decision about
-            // the rule, not a sixth engine, and the one box that reaches your own swings.
+            // the rule, not a fifth engine, and the one box that reaches your own swings.
             _chkAlwaysEngine = new CheckBox
             {
                 AutoSize = true,
@@ -1228,8 +1229,8 @@ namespace TechDiscModGui
         internal static string HudHelp() =>
             "The lines at the bottom left: the last throw's numbers, your aim, the engine in use.";
 
-        /// <summary>The radios' name. The key is named here rather than on each of the five,
-        /// because the five are the five values of that one key.</summary>
+        /// <summary>The radios' name. The key is named here rather than on each of the four,
+        /// because the four are the four values of that one key.</summary>
         internal static string EngineSelectionLabel() => "Which engine flies a disc (TechDisc.FlightEngine):";
 
         internal static string EngineSelectionHelp() =>
@@ -1242,17 +1243,13 @@ namespace TechDiscModGui
         /// One line per option: what it flies, and the value its click writes into
         /// TechDisc.FlightEngine. The words are here rather than read out of FlightRule's sentence
         /// for an option because that sentence carries the wind as well, and a radio label that
-        /// rewrote itself when the wind box moved would read as the option having changed. The
-        /// scalar in the first label is FlightRule's own number, so the panel cannot promise a speed
-        /// the plugin does not apply.
+        /// rewrote itself when the wind box moved would read as the option having changed.
         /// </summary>
         internal static string EngineOptionLabel(FlightEngineOption o)
         {
             var key = FlightRule.OptionKey + " = " + FlightRule.Key(o);
             switch (o)
             {
-                case FlightEngineOption.SimpleTunedBaseGame:
-                    return "Simple tune, speed " + FlightRule.SpeedScaleShort() + " (" + key + ")";
                 case FlightEngineOption.BaseGameEngine:
                     return "Game engine as installed (" + key + ")";
                 case FlightEngineOption.TunedBaseGameEngine:
@@ -1296,7 +1293,7 @@ namespace TechDiscModGui
         internal static string EngineKeyLabel() => "Engine key (" + FlightRule.EngineKeyKey + "; empty = no key):";
 
         internal static string EngineKeyHelp() =>
-            "One press on the tee moves the selection above to the next of the five and writes it, so the " +
+            "One press on the tee moves the selection above to the next of the four and writes it, so the " +
             "panel, the next throw and the next launch all read that engine. A key this build already uses is " +
             "refused, and the game's log says what that key does.";
 

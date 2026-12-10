@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """tools/simple-tune/depths.py - write the depths each saved flight is read at.
 
+OBSOLETE with the engine it feeds: `tools/simple-tune/fit.py` fits the speed gain of
+`SimpleTunedBaseGame`, which this build no longer has. It is kept because the rounds the report was
+measured on are read through it.
+
 The TechDisc paths are asked for one release and come back as a whole flight to a plane 6 m below
 the release. The number that answers for a thrown disc is where that disc first met the ground, so
 each flight is read at its own throw's touch depth (`plans\tuned-flight-within-5m.md`, cause 2: a

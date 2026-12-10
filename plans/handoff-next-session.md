@@ -12,6 +12,20 @@ section 4b there covers the shipped-build work in full.
 
 ## The plan this session is working from
 
+**Added 2026-12-09: the simple tune is gone, and `TechDiscWithWind` is the default.** The entries
+below describe the five radio options and `SimpleTunedBaseGame` as the app's default; that is the
+state those sessions measured, not this build's. `src/TechDiscInput.Il2Cpp/SimpleTune.cs` is
+deleted, `DiscBehaviour.Throw` is patched once instead of twice, `FlightRule` holds no gain, and
+`FlightRule.Options` is four - `BaseGameEngine`, `TunedBaseGameEngine`, `TechDiscNoWind`,
+`TechDiscWithWind` - with `FlightRule.DefaultOption` the last. A config that still writes
+`SimpleTunedBaseGame` names no engine: it is read as no choice, said in the log, and rewritten to
+whatever no choice settled on. `tools\normal-play.cfg` and `tools\mod.cmd play-normal` now write
+`TechDiscWithWind` with `SimulatedFlight = true`, `SimulatedFlightWind = true` and
+`TunedFlight = false`, and the installer's config check requires that agreement instead of
+refusing the two path switches. Measured in `_sandbox\game-full` on the new dll: no `SIMPLE TUNE:`
+startup line, `FLIGHT PHYSICS: TECHDISC SIMULATION (TechDiscWithWind)`, and four presses of `P`
+logging `1 of 4` through `4 of 4` back to `TechDiscWithWind`.
+
 **Added 2026-12-05 (task `xLOquwI4P0KP`): wind on a simulated path.** The question was whether
 `TechDisc.SimulatedFlight` can fly a disc in wind at all. It cannot be *asked* for -
 `POST /v2/flights` has no wind field, so every path is a still-air path - but two of the game's

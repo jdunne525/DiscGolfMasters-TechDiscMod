@@ -330,10 +330,14 @@ panel is what the installer is for".
     that throw, and a mouse swing reports none of them until the disc has left, a game-control putt
     takes its speed from the distance to the basket, and a launch armed from `Launch.Enabled` arms no
     throw id at all (`FlightRule.Decide`'s `canAskForPath`, read from `LaunchState.ThrownThrowId`). That
-    is why four of the five selections give one flight for such a swing - `BaseGameEngine`,
+    is why every selection gives one flight for such a swing - `BaseGameEngine`,
     `TunedBaseGameEngine` with no `tuned-flight.cfg` read, and both path options - which is where the
-    "the disc flew the same whatever I picked" report of task `9_yMW_XRH6wA` came from; only
-    `SimpleTunedBaseGame` moves such a disc, by the release scalar. What the task changed is that the
+    "the disc flew the same whatever I picked" report of task `9_yMW_XRH6wA` came from. The one
+    selection that moved such a disc was `SimpleTunedBaseGame`, by its release scalar, and that
+    option is gone from this build: it is no longer a selection, and an old config naming it is read
+    as no choice and falls back on `TechDiscWithWind` - a path, which such a swing cannot be given. So
+    now every selection flies a game-controls swing on the game's own engine, and what is reported is
+    the ruling line saying so. What the task changed is that the
     panel's engine line, the engine key's press line and the throw's own log line now say which disc
     flies what and why, and `WindHarness.TickHoleWind` writes `WIND HERE:` at the tee, so "no wind" and
     "this hole is calm" are told apart - the Driving Range's own condition is Calm 0 m/s and its card is

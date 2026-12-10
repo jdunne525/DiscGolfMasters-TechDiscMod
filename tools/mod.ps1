@@ -5,10 +5,11 @@
 #   tools\mod.cmd install             put the mod's two files in the game folder: installed
 #                                     means it loads, and the Tech Disc throws the disc
 #   tools\mod.cmd uninstall           delete those two files again (nothing else is deleted)
-#   tools\mod.cmd play-normal         the plugin's config back to the game's own play: the
+#   tools\mod.cmd play-normal         the plugin's config back to the app's own play: the
 #                                     launch override off, the harness keys off, the disc flown
-#                                     by the game's own physics engine. What a test run
-#                                     left in the file goes with it.
+#                                     on the app's default engine - TechDiscWithWind, the Tech
+#                                     Disc's computed path with the game's wind on it. What a
+#                                     test run left in the file goes with it.
 #
 # There is no on and no off. An install is an install: the two files go in, doorstop_config.ini
 # says `enabled = true`, and BepInEx loads from the next launch - so the Tech Disc is the throw
@@ -22,8 +23,8 @@
 # off - and the game's own swing throws. Which ENGINE flies a disc is a second rule, in
 # FlightRule.cs: a disc thrown with the game's own controls, and a putt, fly the game's own
 # physics engine unmodified, a Tech Disc throw flies whatever TechDisc.FlightEngine selects -
-# the control panel's five radio options - and a disc comes back to the game's engine at the
-# first contact, except for a speed scalar, which is on the release only.
+# the control panel's four radio options, of which TechDiscWithWind is the app's default - and a
+# disc comes back to the game's engine at the first contact.
 # TechDisc.AlwaysUseSelectedEngine is the box that overrides it, TechDisc.PuttingUsesSelectedEngine
 # is the box that asks for the throw rather than for a game putt when a Tech Disc is thrown in the
 # game's putting mode, TechDisc.ForceDisableWind is the
@@ -187,18 +188,23 @@ function Plugin-Config-Notes {
     if ($t -match '(?ms)\[Debug\].*?^\s*LaunchOverrideInGameControls\s*=\s*(\w+)') {
         $notes += "Debug.LaunchOverrideInGameControls = $($Matches[1]) is a key the plugin no longer reads: there is no harness exception to the write rule"
     }
-    # The flight selection: one key, five values, the panel's five radio options. Normal play
-    # names BaseGameEngine, so anything else is a flight change worth saying out loud - and an
-    # empty key is worth saying too, because then the engine is whatever a legacy switch names,
-    # or the app's own default, which is not nothing.
+    # The flight selection: one key, four values, the panel's four radio options. Normal play
+    # names TechDiscWithWind, the app's default, so anything else is a flight change worth saying
+    # out loud - and an empty key is worth saying too, because then the engine is whatever a
+    # legacy switch names, or the app's own default, which is not nothing.
     if ($t -match '(?ms)\[TechDisc\].*?^\s*FlightEngine[ \t]*=[ \t]*([^\r\n]*)') {
         $engine = $Matches[1].Trim()
         if ($engine -eq '') {
-            $notes += 'TechDisc.FlightEngine names nothing, so the engine is whatever a switch an older build wrote names - TechDisc.SimulatedFlight, TechDisc.TunedFlight, TechDisc.SimulatedFlightWind - and where none of those is on it is the app''s default, SimpleTunedBaseGame: the game''s own engine with the throw''s release speed times 1.1 and nothing else about the flight changed. tools\mod.cmd play-normal writes the key as BaseGameEngine'
+            $notes += 'TechDisc.FlightEngine names nothing, so the engine is whatever a switch an older build wrote names - TechDisc.SimulatedFlight, TechDisc.TunedFlight, TechDisc.SimulatedFlightWind - and where none of those is on it is the app''s default, TechDiscWithWind: the path the TechDisc servers computed for the throw, with the game''s own wind terms put on it. tools\mod.cmd play-normal writes the key as TechDiscWithWind'
+        } elseif ($engine -eq 'TechDiscWithWind') {
+            # Normal play, and the app's default engine. One line is still worth saying: this engine
+            # holds the throw at the tee while the servers compute the path, and a session with no
+            # play token flies the game's own engine instead, which is otherwise a silence.
+            $notes += 'TechDisc.FlightEngine is TechDiscWithWind, the app''s default and what tools\mod.cmd play-normal writes: a Tech Disc throw holds at the release while the TechDisc servers compute its path - up to TechDisc.FlightWaitSec, 4 s - and flies that path with the game''s own two wind terms on it (WindPushForce, and the drag the changed airspeed adds), so a wind moves the disc off the still-air path the servers returned; the path''s ground is a flat plane below the release and the disc goes back to the game at the first touch of real ground or when the path runs out. With no play token there is no path and the game''s own engine throws that disc, said in the log. The wind''s lift half cannot be applied - the pose is written from the path every frame - while its moment half goes on the attitude through TechDisc.WindLeanFraction; TechDisc.WindStrength sets how hard the two velocity terms push together and is 0.5 by default, a stopgap rather than a fit, TechDisc.WindDragFraction and TechDisc.WindPushFraction set each half alone, and TechDisc.WindDragShape says which drag the along-line wind is read through - Shipped, a flat 1, or Fitted, WindResponse.cs''s curve, which stays off the default until the gate of plans\wind-refit-on-a-path.md is met. analysis\flight-comparison\wind-minoka\README.md says why the drag half is the one a run turns down'
         } elseif ($engine -eq 'BaseGameEngine') {
-            # Normal play, and the one value that needs no line of explanation.
+            $notes += 'TechDisc.FlightEngine is BaseGameEngine: the game''s own physics engine exactly as installed, which moves nothing and asks nothing of the TechDisc servers, so this hole''s wind and this hole''s terrain fly the disc. tools\mod.cmd play-normal writes the key as TechDiscWithWind, the app''s default engine, so this is a selection rather than the file''s own play'
         } elseif ($engine -eq 'SimpleTunedBaseGame') {
-            $notes += 'TechDisc.FlightEngine is SimpleTunedBaseGame: the game''s own physics engine with the throw''s release speed times 1.1 on the release and nothing else about the flight changed - the game''s aerodynamics, this hole''s wind and this hole''s terrain fly the disc. It is the app''s default, and it is put on a Tech Disc throw only: your own swings and every putt fly the game unmodified unless TechDisc.AlwaysUseSelectedEngine is on or a measurement run is armed. The scalar has nothing to hand back at a contact, because it is on the release alone'
+            $notes += 'TechDisc.FlightEngine is SimpleTunedBaseGame, an engine this build no longer offers - the option that put a gain fitted on the throw''s release speed on the disc and changed nothing else about the flight. It is read as no choice, so a legacy switch decides and the app''s default, TechDiscWithWind, decides where none is on, and the plugin rewrites the key as the engine it settled on'
         } elseif ($engine -eq 'TunedBaseGameEngine') {
             $notes += "TechDisc.FlightEngine is TunedBaseGameEngine: the game's own engine with the fitted numbers from tuned-flight.cfg on the disc's lift, drag, moment, angle of attack, spin bleed, transverse drag, inertia and turn/fade. Nothing is asked of TechDisc, and this hole's wind and terrain stay in the flight. Only a Tech Disc throw flies it; a disc comes back to unmodified numbers the moment it touches anything; dotnet run --project src\TechDiscPhysics -- fit writes the numbers"
         } elseif ($engine -eq 'TechDiscNoWind') {
@@ -206,7 +212,7 @@ function Plugin-Config-Notes {
         } elseif ($engine -eq 'TechDiscWithWind') {
             $notes += 'TechDisc.FlightEngine is TechDiscWithWind: that same computed path with the game''s own two wind terms put on it (WindPushForce, and the drag the changed airspeed adds), so a wind moves the disc off the still-air path the servers returned. The wind''s lift and moment halves cannot be applied - the pose is written from the path every frame. TechDisc.WindStrength sets how hard the two push together and is 0.5 by default, half of them, a stopgap rather than a fit; TechDisc.WindDragFraction and TechDisc.WindPushFraction set each half alone, and TechDisc.WindDragShape says which drag the along-line wind is read through - Shipped, a flat 1, or Fitted, WindResponse.cs''s curve, which stays off the default until the gate of plans\wind-refit-on-a-path.md is met. analysis\flight-comparison\wind-minoka\README.md says why the drag half is the one a run turns down'
         } else {
-            $notes += "TechDisc.FlightEngine is $engine, which names none of the five options the plugin and the panel list (SimpleTunedBaseGame, BaseGameEngine, TunedBaseGameEngine, TechDiscNoWind, TechDiscWithWind): it is read as no choice, so a legacy switch decides and the app's default decides where none is on"
+            $notes += "TechDisc.FlightEngine is $engine, which names none of the four options the plugin and the panel list (BaseGameEngine, TunedBaseGameEngine, TechDiscNoWind, TechDiscWithWind): it is read as no choice, so a legacy switch decides and the app's default, TechDiscWithWind, decides where none is on"
         }
     }
     # The key that moves the selection in game. It is a control rather than a flight change, so it
@@ -217,13 +223,13 @@ function Plugin-Config-Notes {
         $taken = @('f9', 'f10', 'f12', 'z', 'x', 'backspace', 'uparrow', 'downarrow', 'leftarrow', 'rightarrow')
         $norm = ($engineKey -replace '[^A-Za-z0-9]', '').ToLower()
         if ($engineKey -eq '') {
-            $notes += 'Controls.EngineKey names nothing, so no key changes the selected engine in game and the control panel''s five radios are the only way to choose one. tools\mod.cmd play-normal writes it as P: one press moves TechDisc.FlightEngine to the next of the five options and round again from the last to the first, writing the key each time so the choice is kept'
+            $notes += 'Controls.EngineKey names nothing, so no key changes the selected engine in game and the control panel''s four radios are the only way to choose one. tools\mod.cmd play-normal writes it as P: one press moves TechDisc.FlightEngine to the next of the four options and round again from the last to the first, writing the key each time so the choice is kept'
         } elseif ($taken -contains $norm) {
             $notes += "Controls.EngineKey is $engineKey, a key this build already uses - F9 swings or steps the pointer, F10 presses the UI driver and the launch-override line, F12 drives the menus and the game's debug UI, Z and X step the lie, Backspace walks back to it and the four arrows steer the aim - so the name is refused and no key moves the selection. Name another key (P, G, F7, Tab, PageUp) or empty for no cycle key at all"
         } elseif ($norm -match '^\d+$') {
             $notes += "Controls.EngineKey is $engineKey, a number rather than a key name, and the plugin refuses it: a key enum reads 1 as the key whose value happens to be 1, which is not the digit key anyone meant to write. Name the key the input system names it - Digit1 to Digit0 for the row of digits, Numpad0 to Numpad9 for the numpad, P, G, F7, Tab, PageUp for the rest - or leave it empty for no cycle key"
         } elseif ($norm -ne 'p') {
-            $notes += "Controls.EngineKey is $engineKey rather than the default P: that key moves TechDisc.FlightEngine to the next of the five options on the tee, and round again from the last to the first, writing the key on every press so the pane's engine line, the next throw and the next launch all read the same choice"
+            $notes += "Controls.EngineKey is $engineKey rather than the default P: that key moves TechDisc.FlightEngine to the next of the four options on the tee, and round again from the last to the first, writing the key on every press so the pane's engine line, the next throw and the next launch all read the same choice"
         }
     }
     # The key that throws the last throw again. It swings a disc, so the refusals are wider than the
@@ -260,7 +266,7 @@ function Plugin-Config-Notes {
             $notes += 'Debug.EnableDebugControls is OFF: F9, F10, F12 and Controls.ReplayKey are read by nothing, so the game''s own controls, the arrow keys, the side step and Controls.EngineKey are the whole interface and no press swings a disc nobody swung. A measurement run''s own switches (Debug.ThrowScriptFile, Debug.RecordFlight, Debug.NoWind) still do what their file asks - they are a run''s setup rather than a press. tools\mod.cmd play-normal writes it back on'
         }
     }
-    # The wind off, whichever engine is selected. It is not a sixth option, so a status that
+    # The wind off, whichever engine is selected. It is not a fifth option, so a status that
     # names an engine and not this box can describe a windy flight where the air is calm.
     if ($t -match '(?ms)\[TechDisc\].*?^\s*ForceDisableWind\s*=\s*(\w+)') {
         if ($Matches[1] -eq 'true') {
@@ -278,14 +284,14 @@ function Plugin-Config-Notes {
     # names nothing, and the plugin writes them back to match the engine the key names.
     if ($engine -eq '' -and ($t -match '(?ms)\[TechDisc\].*?^\s*SimulatedFlight\s*=\s*(\w+)')) {
         if ($Matches[1] -eq 'true') {
-            $notes += "TechDisc.SimulatedFlight is ON while TechDisc.FlightEngine names nothing - it is one of the three switches the selection replaced, and the plugin writes it back to match the engine the key names - so a Tech Disc throw flies a path the TechDisc simulation computed, in still air (that request carries no wind) and handed back to the game at the real ground or at anything else it touches. It is put on a Tech Disc throw only: a disc thrown with the game's own controls, and a putt, fly the game's engine unmodified unless TechDisc.AlwaysUseSelectedEngine is on or a measurement run is armed. tools\mod.cmd play-normal writes it off"
+            $notes += "TechDisc.SimulatedFlight is ON while TechDisc.FlightEngine names nothing - it is one of the three switches the selection replaced, and the plugin writes it back to match the engine the key names - so a Tech Disc throw flies a path the TechDisc simulation computed, in still air (that request carries no wind) and handed back to the game at the real ground or at anything else it touches. It is put on a Tech Disc throw only: a disc thrown with the game's own controls, and a putt, fly the game's engine unmodified unless TechDisc.AlwaysUseSelectedEngine is on or a measurement run is armed. tools\mod.cmd play-normal writes the selection as TechDiscWithWind, which switches this on"
         }
     }
     # The wind on a disc flying a path. It is the one thing the path cannot have come from the
     # servers, so a status that does not say it is a flight read against the wrong air.
     if ($engine -eq '' -and ($t -match '(?ms)\[TechDisc\].*?^\s*SimulatedFlightWind\s*=\s*(\w+)')) {
         if ($Matches[1] -eq 'true') {
-            $notes += "TechDisc.SimulatedFlightWind is ON while TechDisc.FlightEngine names nothing - the selection asks for a wind as TechDiscWithWind, and this switch is what asks for one in a config written before the selection - so a disc flying a simulated path is given the game's own wind terms (WindPushForce, and the drag the changed airspeed adds), so a wind moves it off the still-air path the servers returned. The wind's lift and moment halves cannot be applied - the pose is written from the path every frame. tools\mod.cmd play-normal writes it off"
+            $notes += "TechDisc.SimulatedFlightWind is ON while TechDisc.FlightEngine names nothing - the selection asks for a wind as TechDiscWithWind, and this switch is what asks for one in a config written before the selection - so a disc flying a simulated path is given the game's own wind terms (WindPushForce, and the drag the changed airspeed adds), so a wind moves it off the still-air path the servers returned. The wind's lift and moment halves cannot be applied - the pose is written from the path every frame. tools\mod.cmd play-normal writes the selection as TechDiscWithWind, which switches this on"
         }
     }
     # The tuned flight: the game's own aerodynamics with a fitted tuning on top. Off is normal
@@ -502,6 +508,10 @@ switch ($Action) {
         Write-Host "  was written while it was on, the game's own LeftyMode setting is whatever that"
         Write-Host '  launch set it to, on the settings screen.'
         Write-Host "  a swing the game is putting with takes only a putt's numbers, whatever those keys say."
+        Write-Host "  the flight engine is the app's default, TechDiscWithWind: a Tech Disc throw flies"
+        Write-Host "  a path the TechDisc servers computed, with the game's wind terms on it. The panel's"
+        Write-Host "  first radio, or TechDisc.FlightEngine = BaseGameEngine, is the game's own"
+        Write-Host "  aerodynamics with nothing asked of the servers."
         Write-Host "  $(if ((Enabled-State) -eq 'true') { 'The mod is installed, so a Tech Disc throw throws the disc and its box shows on the left edge: tools\mod.cmd uninstall takes the mod out altogether, and the game then starts exactly as shipped.' } else { 'The mod is not installed: the game starts exactly as shipped.' })"
         Write-Host "  The play token is untouched: it lives with the game's own data, not in this file."
         $notes = Plugin-Config-Notes
@@ -539,7 +549,7 @@ switch ($Action) {
         if ($notes.Count -gt 0) {
             Write-Host '  the plugin config holds play changes beyond that:'
             foreach ($n in $notes) { Write-Host "    - $n" }
-            Write-Host "  tools\mod.cmd play-normal puts that file back to the game's own play"
+            Write-Host "  tools\mod.cmd play-normal puts that file back to the app's own play"
         }
         # Unity's persistentDataPath: LocalLow is the sibling of Local, not under it,
         # so this comes from %APPDATA%'s parent - the same rule tools\techdisc-token.ps1 uses.

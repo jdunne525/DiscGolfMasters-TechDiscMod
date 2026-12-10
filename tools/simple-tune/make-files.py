@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """tools/simple-tune/make-files.py - write the rows and the flight requests the simple tune is fitted on.
 
+OBSOLETE with the engine it feeds: the rows are thrown on `base` and asked as TechDisc flights to
+fit the speed gain of `SimpleTunedBaseGame`, which this build no longer has.
+
   python tools/simple-tune/make-files.py
 
 The files, in this folder:
