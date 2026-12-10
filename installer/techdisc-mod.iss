@@ -141,9 +141,11 @@ Source: "{#PayloadDir}\panel\*"; DestDir: "{app}\TechDiscMod"; Flags: ignorevers
 
 [Icons]
 ; The panel is what a person comes back to, so it gets the shortcut - in the Start menu
-; always, and on the Desktop unless that box was unticked.
-Name: "{group}\Tech Disc control panel"; Filename: "{app}\TechDiscMod\TechDiscModGui.exe"
-Name: "{autodesktop}\Tech Disc control panel"; Filename: "{app}\TechDiscMod\TechDiscModGui.exe"; Tasks: desktopicon
+; always, and on the Desktop unless that box was unticked. The shortcut is named for the game
+; and the mod rather than for the panel alone, because a Desktop holding several mods reads by
+; that name; it still opens the Tech Disc control panel.
+Name: "{group}\DGM tech disc mod control panel"; Filename: "{app}\TechDiscMod\TechDiscModGui.exe"
+Name: "{autodesktop}\DGM tech disc mod control panel"; Filename: "{app}\TechDiscMod\TechDiscModGui.exe"; Tasks: desktopicon
 Name: "{group}\Tech Disc mod - status"; Filename: "{app}\TechDiscMod\tools\mod.cmd"; Parameters: "status"
 
 [Run]

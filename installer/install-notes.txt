@@ -33,8 +33,8 @@ Two folders are chosen, one on each page:
 When it finishes
 ----------------
 1. Leave "Open the Tech Disc control panel" ticked (it is ticked already) and press Finish:
-   the panel opens. A shortcut is created too, on the Desktop and in the Start menu, for
-   opening it later.
+   the panel opens. A shortcut named "DGM tech disc mod control panel" is created too, on the
+   Desktop and in the Start menu, for opening it later.
 2. Paste your Tech Disc Play token into the panel and press Save key. That is what lets your
    throws throw the disc, and it is pasted once here because the game keeps its own copy in a
    place this mod cannot read.

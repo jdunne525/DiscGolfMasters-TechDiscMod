@@ -145,17 +145,26 @@ course carries a scene, a hole, a par, a length, a difficulty and one weather re
 only the weather moves a disc, so the layouts are the same field with a different amount of air
 over it rather than four fields. One flat field, one borrowed hole, four winds:
 
-| # | `layoutID` | the name it is listed under | `CourseCondition.id` | wind | `difficulty` |
+| # | `layoutID` | the name its box reads | `CourseCondition.id` | wind | `difficulty` |
 |---|---|---|---|---|---|
-| 0 | `driving_range` | Driving Range | `driving_range_calm` | Calm 0.0 m/s | 1 |
-| 1 | `driving_range_light` | Driving Range Light Breeze | `driving_range_wind_light` | Light Breeze 4.0 m/s (8.9 mph) | 2 |
-| 2 | `driving_range_moderate` | Driving Range Moderate Breeze | `driving_range_wind_moderate` | Moderate Breeze 8.0 m/s (17.9 mph) | 3 |
-| 3 | `driving_range_strong` | Driving Range Strong Breeze | `driving_range_wind_strong` | Strong Breeze 12.0 m/s (26.8 mph) | 4 |
+| 0 | `driving_range` | No wind | `driving_range_calm` | Calm 0.0 m/s | 1 |
+| 1 | `driving_range_light` | Light wind | `driving_range_wind_light` | Light Breeze 4.0 m/s (8.9 mph) | 2 |
+| 2 | `driving_range_moderate` | Moderate wind | `driving_range_wind_moderate` | Moderate Breeze 8.0 m/s (17.9 mph) | 3 |
+| 3 | `driving_range_strong` | Strong wind | `driving_range_wind_strong` | Strong Breeze 12.0 m/s (26.8 mph) | 4 |
 
 The four are one `LayoutOption[]` in `DrivingRange.cs`, and the calm one *is* the option the course
 shipped with — same `layoutID`, same condition id, same 0 m/s, first in the list — so a config or a
 saved solo-progress line written before the layouts existed still names the same course and the same
 field, and a measurement run flies the air every row in `analysis\flight-comparison` was thrown in.
+
+**Each box reads its wind in two words.** A shipped layout box holds a word — `Gold`, `Moderate` —
+and the course's name in front of a wind band (`Driving Range Moderate Breeze`) ran past its edge,
+as did the card's own paragraph. So `DisplayName` and the card text (`Description`, which is what
+`curiosaText` carries) are the wind alone: `No wind`, `Light wind`, `Moderate wind`, `Strong wind`.
+Nothing is lost by that: the speed is still the HUD's wind label, the weather record's number and
+the log's sentence, which say `Moderate Breeze 8.0 m/s` as they always did, and the whole name a
+layout used to carry is kept as `LayoutOption.LegacyName` so a config written then still names the
+same wind — see the key rule below.
 
 **The speeds are the game's own bands, taken in the middle.** `CourseCondition.UpdateWindName`
 names a speed, and the HUD label and the telemetry's wind column read that name: under 3 m/s is
@@ -214,10 +223,14 @@ override outranks a layout's wind in the log's air note — a run that wants a h
 names one, and the layout's wind is not meant to silence it.
 
 **`TechDisc.DrivingRangeLayout`** is the new key: matched loosely the way the base-layout key is, so
-`calm`, `light`, `moderate`, `strong`, `strong breeze` and `driving_range_strong` each name one
-layout. A key written whole answers before a loose one, because `Driving Range Moderate Breeze`
-contains `driving_range`, which is another layout. Empty is the default and is the calm field. A word
-naming none of them is said once in the log, with the list and with what was flown instead.
+`calm`, `light`, `moderate`, `strong`, `strong breeze`, `driving_range_strong` and `Light wind` each
+name one layout. A key written whole answers before a loose one, and the whole name a layout's card
+carried before its box was shortened is still one of its names (`LegacyName`), because
+`Driving Range Moderate Breeze` contains `driving_range`, which is another layout. After the whole
+names, the ids and the weather records are swept before the box's words, so a loose word that says a
+wind reaches a layout that blows before it reaches the calm field, whose box reads `No wind`. Empty
+is the default and is the calm field. A word naming none of them is said once in the log, with the
+list and with what was flown instead.
 
 **The target is a thousand metres out.** A borrowed par-3's basket sits 90 m from its tee, which is
 two throws and an end — not a range. `MoveTargetFar` puts `hole.ActiveBasket` at
@@ -271,7 +284,7 @@ A round that names a layout of this course also names *which* layout, and that i
 air comes from: `CourseReadings.RangeLayoutIndex` is the first reading that names one, asked in the
 order a person's pick outranks a scene's default (the round's layout, the offline round's layout,
 the round's condition, the course screen, `layoutToPlay` last), and `Explain` prints it beside what
-it flies — `the range's own layout driving_range_strong (Driving Range Strong Breeze)`. See "The
+it flies — `the range's own layout driving_range_strong (Strong wind)`. See "The
 layouts" above for what that index decides.
 
 Two rules came out of the same measurement:

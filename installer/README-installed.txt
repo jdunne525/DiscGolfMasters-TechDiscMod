@@ -7,7 +7,7 @@ game. To play the game exactly as shipped again, uninstall it.
 
 Opening the panel
 -----------------
-"Tech Disc control panel" - a shortcut on the Desktop and in the Start menu, or this file:
+"DGM tech disc mod control panel" - a shortcut on the Desktop and in the Start menu, or this file:
 
   <mod folder>\TechDiscMod\TechDiscModGui.exe
 

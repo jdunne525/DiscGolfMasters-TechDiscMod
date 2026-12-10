@@ -3608,7 +3608,7 @@ namespace TechDiscPanelCheck
             Check("the course is the Driving Range, under one id",
                   DrivingRange.DisplayName == "Driving Range" &&
                   DrivingRange.LayoutId == "driving_range" &&
-                  DrivingRange.LayoutDisplayName == "Driving Range" &&
+                  DrivingRange.CalmLayoutDisplayName == "No wind" &&
                   DrivingRange.SoloCourseId == "driving_range");
             Check("and it carries a CourseID no shipped layout holds, so it cannot shadow a real course",
                   DrivingRange.CourseIdValue == 90);
@@ -3897,7 +3897,7 @@ namespace TechDiscPanelCheck
             Check("the course is offered in several layouts, and the calm field is the first of them",
                   o.Length == 4 && DrivingRange.DefaultLayoutIndex == 0 &&
                   o[0].LayoutId == DrivingRange.LayoutId &&
-                  o[0].DisplayName == DrivingRange.LayoutDisplayName &&
+                  o[0].DisplayName == DrivingRange.CalmLayoutDisplayName &&
                   o[0].ConditionId == DrivingRange.ConditionId &&
                   o[0].ConditionName == DrivingRange.ConditionName &&
                   o[0].WindSpeed == DrivingRange.ConditionWindSpeed &&
@@ -3923,9 +3923,10 @@ namespace TechDiscPanelCheck
                   DrivingRange.ConditionIndexOf("gentle_breeze") == -1);
             Check("no two layouts share an id, a condition id or a card name",
                   Distinct(ids) && Distinct(cids) && Distinct(names));
-            Check("and each is called a Driving Range, so the course line reads as one course",
-                  names.All(n => n.StartsWith("Driving Range", StringComparison.Ordinal)) &&
-                  names[0] == "Driving Range");
+            Check("and each box names its wind and nothing else, in words a shipped layout box holds",
+                  names[0] == "No wind" && names[1] == "Light wind" &&
+                  names[2] == "Moderate wind" && names[3] == "Strong wind" &&
+                  names.All(n => n.Length <= 14));
 
             // The air, which is the only thing between them.
             Check("the first layout is still and the rest blow, more and more of it",
@@ -3955,10 +3956,11 @@ namespace TechDiscPanelCheck
                   o[0].Difficulty < o[1].Difficulty && o[1].Difficulty < o[2].Difficulty &&
                   o[2].Difficulty < o[3].Difficulty && o.All(x => x.Difficulty >= 1 && x.Difficulty <= 5) &&
                   o[0].Difficulty == DrivingRange.Difficulty);
-            Check("every layout says the same field: the flat ground, what is cleared and the basket a kilometre out",
-                  o.All(x => Has(x.Description, "flat field") && Has(x.Description, "1000 m")) &&
-                  o[0].Description == DrivingRange.Description &&
-                  Has(o[3].Description, "strong breeze"));
+            Check("every layout's card text is its wind and nothing beside it - the box clips a " +
+                  "longer line, and the speed is said where it is read from",
+                  o.All(x => x.Description == x.DisplayName) &&
+                  o[0].Description == "No wind" && o[3].Description == "Strong wind" &&
+                  Has(DrivingRange.ConditionDescriptorFor(2), "8.0 m/s"));
             Check("and each weather record says its own speed, and a wind's says that the hole - " +
                   "not a patch in front of the sample - blows it",
                   o.All(x => Has(x.ConditionDescriptor, "windSpeed")) &&
@@ -3985,6 +3987,7 @@ namespace TechDiscPanelCheck
             Check("a layout record is read back as the layout it is, by id and by card name",
                   DrivingRange.LayoutIndexOf("driving_range", "Whatever") == 0 &&
                   DrivingRange.LayoutIndexOf("driving_range_moderate", "") == 2 &&
+                  DrivingRange.LayoutIndexOf("x", "Light wind") == 1 &&
                   DrivingRange.LayoutIndexOf("x", "Driving Range Light Breeze") == 1 &&
                   DrivingRange.LayoutIndexOf("canon_bronze", "Canon Park") == -1 &&
                   DrivingRange.LayoutIndexOf(null, null) == -1);
@@ -4001,7 +4004,9 @@ namespace TechDiscPanelCheck
                   DrivingRange.LayoutIndexFromKey("strong") == 3 &&
                   DrivingRange.LayoutIndexFromKey("strong breeze") == 3 &&
                   DrivingRange.LayoutIndexFromKey("DRIVING_RANGE_STRONG") == 3 &&
-                  DrivingRange.LayoutIndexFromKey("Driving Range Moderate Breeze") == 2);
+                  DrivingRange.LayoutIndexFromKey("Driving Range Moderate Breeze") == 2 &&
+                  DrivingRange.LayoutIndexFromKey("Light wind") == 1 &&
+                  DrivingRange.LayoutIndexFromKey("No wind") == 0);
             Check("and a loose word settles on the first layout it reaches, not on a coin toss",
                   DrivingRange.LayoutIndexFromKey("breeze") == 1 &&
                   DrivingRange.LayoutIndexFromKey("wind") == 1 &&
@@ -4098,7 +4103,7 @@ namespace TechDiscPanelCheck
                 Condition = "driving_range_wind_strong at 12.0 m/s",
                 ConditionIsRangeWind = true,
                 RangeLayoutIndex = 3,
-                RangeLayout = "driving_range_strong (Driving Range Strong Breeze)",
+                RangeLayout = "driving_range_strong (Strong wind)",
                 RangeLayoutWind = DrivingRange.WindText(3),
             };
             Check("a round carrying the course's own wind is read as the range without a layout on it",

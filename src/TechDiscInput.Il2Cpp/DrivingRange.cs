@@ -91,8 +91,18 @@ namespace TechDiscInput
 
         /// What the card and the course line say.
         internal const string DisplayName = "Driving Range";
-        internal const string LayoutDisplayName = "Driving Range";
         internal const string SoloCourseName = "Driving Range";
+
+        // The four words each layout's box reads: the wind it flies and nothing else. A layout's
+        // box in the shipped front end holds a word - `Gold`, `Moderate` - so the course's name in
+        // front of a wind band (`Driving Range Moderate Breeze`) ran out of it, and the card's own
+        // text ran out of its box too. Each option now says its wind in two words; the speed stays
+        // where it was read from, in the HUD's wind label, the condition's number and the log's
+        // sentence, which still say `Moderate Breeze 8.0 m/s`.
+        internal const string CalmLayoutDisplayName = "No wind";
+        internal const string LightLayoutDisplayName = "Light wind";
+        internal const string ModerateLayoutDisplayName = "Moderate wind";
+        internal const string StrongLayoutDisplayName = "Strong wind";
 
         /// The two ids this course is known by. A hand-edited config or a look-up matches on
         /// these, so they are lower-case ASCII with no spaces.
@@ -111,6 +121,9 @@ namespace TechDiscInput
             "flight can be compared with a simulation that has no wind in it. Debug.NoWind and " +
             "Debug.WindOverride are untouched by this course - a run that wants a wind at the " +
             "range names one and gets it.";
+        /// The course's own sentence about the calm field - the log's and the panel's words, not a
+        /// card's: a layout's card text is its wind and nothing else, so this is not what a box
+        /// reads. The card's line over the four options is `CourseDescription`.
         internal const string Description =
             "One huge flat field, nothing on it, no wind. The course the flight engines are " +
             "tested on: the game's own aerodynamics, the tuned engine, the simple tune or a " +
@@ -146,8 +159,9 @@ namespace TechDiscInput
         /// different amount of air moving over it. `ConditionName` and `WindSpeed` are what the
         /// weather record says - and `ConditionWindName` is the name the game's own `UpdateWindName`
         /// writes for that speed, so the label on the screen and the number on the record are one
-        /// wind - `DisplayName` what the option is called where the game lists them, `Difficulty` the
-        /// card's own slider: the same field is a harder round the more air moves.
+        /// wind - `DisplayName` the wind its box reads and `Description` the same words on the card,
+        /// short enough to stay inside the shipped boxes, `Difficulty` the card's own slider: the
+        /// same field is a harder round the more air moves.
         internal struct LayoutOption
         {
             /// Its place in the course, which is the order the game lists the layouts in.
@@ -166,7 +180,15 @@ namespace TechDiscInput
             internal float WindSpeed = 0f;
             /// `CourseLayout.difficulty`, 1..5, the card's slider.
             internal int Difficulty = 1;
-            /// The card's and the intro screen's text for this option.
+            /// The name this option's card read before its box was shortened to the wind alone.
+            /// A config line or a layout record written then names the layout by that whole name,
+            /// and it must still answer the same wind: `Driving Range Moderate Breeze` is the
+            /// moderate field, not the calm one whose id sits inside that name.
+            internal string LegacyName = "";
+            /// The card's text for this option: the wind it flies, in the two words its box reads.
+            /// The shipped card and teesign boxes hold a line about as long as a layout name, so
+            /// this is the wind and nothing beside it - the speed is the HUD's label, the weather
+            /// record's number and the log's sentence.
             internal string Description = "";
             /// The round-setup panel's sentence for this option's weather.
             internal string ConditionDescriptor = "";
@@ -189,31 +211,28 @@ namespace TechDiscInput
             {
                 Index = 0,
                 LayoutId = LayoutId,
-                DisplayName = LayoutDisplayName,
+                DisplayName = CalmLayoutDisplayName,
                 ConditionId = ConditionId,
                 ConditionName = ConditionName,
                 ConditionWindName = ConditionWindName,
                 WindSpeed = ConditionWindSpeed,
                 Difficulty = Difficulty,
-                Description = Description,
+                Description = CalmLayoutDisplayName,
+                LegacyName = "Driving Range",
                 ConditionDescriptor = ConditionDescriptor,
             },
             new LayoutOption
             {
                 Index = 1,
                 LayoutId = "driving_range_light",
-                DisplayName = "Driving Range Light Breeze",
+                DisplayName = LightLayoutDisplayName,
                 ConditionId = "driving_range_wind_light",
                 ConditionName = "Light Breeze",
                 ConditionWindName = "Light Breeze",
                 WindSpeed = 4.0f,
                 Difficulty = 2,
-                Description =
-                    "One huge flat field, nothing on it, with a light breeze over it - 4.0 m/s " +
-                    "(8.9 mph), the speed the game itself calls a light breeze. The same ground as " +
-                    "the calm Driving Range, cleared to the same line and with its basket the same " +
-                    "1000 m out, so what a throw does here that it does not do on the calm field is " +
-                    "the air's doing and not the ground's.",
+                Description = LightLayoutDisplayName,
+                LegacyName = "Driving Range Light Breeze",
                 ConditionDescriptor =
                     "The driving range's light-breeze layout: windSpeed 4.0 m/s over flat ground, " +
                     "the hole's own weather rather than a patch in front of GetWindAtPos, so the " +
@@ -225,19 +244,14 @@ namespace TechDiscInput
             {
                 Index = 2,
                 LayoutId = "driving_range_moderate",
-                DisplayName = "Driving Range Moderate Breeze",
+                DisplayName = ModerateLayoutDisplayName,
                 ConditionId = "driving_range_wind_moderate",
                 ConditionName = "Moderate Breeze",
                 ConditionWindName = "Moderate Breeze",
                 WindSpeed = 8.0f,
                 Difficulty = 3,
-                Description =
-                    "One huge flat field, nothing on it, with a moderate breeze over it - 8.0 m/s " +
-                    "(17.9 mph), the speed the game itself calls a moderate breeze, and near the " +
-                    "wind the hole this field borrows came in with. The same ground, cleared to the " +
-                    "same line and with its basket the same 1000 m (3281 ft) out as the calm field, " +
-                    "so the difference between two throws on the two layouts is the air and nothing " +
-                    "else.",
+                Description = ModerateLayoutDisplayName,
+                LegacyName = "Driving Range Moderate Breeze",
                 ConditionDescriptor =
                     "The driving range's moderate-breeze layout: windSpeed 8.0 m/s over flat " +
                     "ground, the hole's own weather rather than a patch in front of GetWindAtPos, " +
@@ -249,18 +263,14 @@ namespace TechDiscInput
             {
                 Index = 3,
                 LayoutId = "driving_range_strong",
-                DisplayName = "Driving Range Strong Breeze",
+                DisplayName = StrongLayoutDisplayName,
                 ConditionId = "driving_range_wind_strong",
                 ConditionName = "Strong Breeze",
                 ConditionWindName = "Strong Breeze",
                 WindSpeed = 12.0f,
                 Difficulty = 4,
-                Description =
-                    "One huge flat field, nothing on it, with a strong breeze over it - 12.0 m/s " +
-                    "(26.8 mph), a wind a drive turns over into. The same ground, cleared to the " +
-                    "same line and with its basket the same 1000 m (3281 ft) out as the calm field: " +
-                    "this is the layout that says how much a wind moves a disc when the ground cannot " +
-                    "be blamed for any of it.",
+                Description = StrongLayoutDisplayName,
+                LegacyName = "Driving Range Strong Breeze",
                 ConditionDescriptor =
                     "The driving range's strong-breeze layout: windSpeed 12.0 m/s over flat " +
                     "ground, the hole's own weather rather than a patch in front of GetWindAtPos, " +
@@ -675,15 +685,17 @@ namespace TechDiscInput
             return WindMph(lo).ToString("0") + " - " + WindMph(o.WindSpeed).ToString("0") + " mph";
         }
 
-        /// Which layout a layout record is, by its id or by the name its card shows, and -1 when it
-        /// is none of the range's. The id answers first: a layout this session built carries it, and
-        /// a layout the game loaded from the lists this session wrote carries the same one.
+        /// Which layout a layout record is, by its id or by the name its card shows - the name it
+        /// shows now, or the whole name it showed before its box was shortened to the wind - and -1
+        /// when it is none of the range's. The id answers first: a layout this session built carries
+        /// it, and a layout the game loaded from the lists this session wrote carries the same one.
         internal static int LayoutIndexOf(string layoutId, string displayName)
         {
             for (int i = 0; i < LayoutOptions.Length; i++)
             {
                 if (Matches(layoutId, LayoutOptions[i].LayoutId)) return i;
                 if (Matches(displayName, LayoutOptions[i].DisplayName)) return i;
+                if (Matches(displayName, LayoutOptions[i].LegacyName)) return i;
             }
             return -1;
         }
@@ -699,13 +711,17 @@ namespace TechDiscInput
         }
 
         /// Whether a config key names one of the range's layouts, matched loosely the way the
-        /// base-layout key is: the layout's own id, the name its card shows, its condition's id or
-        /// its condition's name. `light`, `moderate`, `strong`, `strong breeze`,
-        /// `driving_range_strong` and `calm` each name one layout. A key written whole answers first,
-        /// because a key spelling a layout's own name must not be settled by the shortest id sitting
-        /// inside it - `Driving Range Moderate Breeze` contains `driving_range`, which is another
-        /// layout. After that the first layout the word reaches answers, so `breeze` is the lightest
-        /// of the three rather than a coin toss. -1 when the key names nothing.
+        /// base-layout key is: the layout's own id, the name its card shows (the wind it is called
+        /// now, or the whole name it was called before the boxes were shortened), its condition's id
+        /// or its condition's name. `light`, `moderate`, `strong`, `strong breeze`,
+        /// `driving_range_strong`, `calm`, `Light wind` and `Driving Range Moderate Breeze` each name
+        /// one layout. A key written whole answers first, because a key spelling a layout's own name
+        /// must not be settled by the shortest id sitting inside it - `Driving Range Moderate Breeze`
+        /// contains `driving_range`, which is another layout. After that the ids and the weather
+        /// answers are swept before the box's words, so a word that says a wind reaches a layout that
+        /// blows before it reaches the calm field, whose box reads `No wind` and holds the word
+        /// without meaning it; the first layout the word reaches then answers, so `breeze` is the
+        /// lightest of the three rather than a coin toss. -1 when the key names nothing.
         internal static int LayoutIndexFromKey(string wanted)
         {
             if (string.IsNullOrWhiteSpace(wanted)) return -1;
@@ -715,14 +731,17 @@ namespace TechDiscInput
             {
                 var o = LayoutOptions[i];
                 if (Normalize(o.LayoutId) == w || Normalize(o.DisplayName) == w ||
-                    Normalize(o.ConditionId) == w || Normalize(o.ConditionName) == w) return i;
+                    Normalize(o.ConditionId) == w || Normalize(o.ConditionName) == w ||
+                    Normalize(o.LegacyName) == w) return i;
             }
             for (int i = 0; i < LayoutOptions.Length; i++)
             {
                 var o = LayoutOptions[i];
-                if (BaseMatches(wanted, o.LayoutId) || BaseMatches(wanted, o.DisplayName) ||
-                    BaseMatches(wanted, o.ConditionId) || BaseMatches(wanted, o.ConditionName)) return i;
+                if (BaseMatches(wanted, o.LayoutId) || BaseMatches(wanted, o.ConditionId) ||
+                    BaseMatches(wanted, o.ConditionName) || BaseMatches(wanted, o.LegacyName)) return i;
             }
+            for (int i = 0; i < LayoutOptions.Length; i++)
+                if (BaseMatches(wanted, LayoutOptions[i].DisplayName)) return i;
             return -1;
         }
 

@@ -27,8 +27,8 @@ https://github.com/jdunne525/DiscGolfMasters-TechDiscMod/releases
    panel opens as soon as the install finishes.
 
 You get: the mod in its own folder, with two files in the game folder that load it —
-`winhttp.dll` and a `doorstop_config.ini` pointing at the mod's folder — a **Tech Disc control
-panel** shortcut on your Desktop (and in the Start menu), and the same panel from the Start
+`winhttp.dll` and a `doorstop_config.ini` pointing at the mod's folder — a **DGM tech disc mod
+control panel** shortcut on your Desktop (and in the Start menu), and the same panel from the Start
 menu's "Tech Disc mod" folder. Nothing else about your game is touched, and you need no other
 program to run it.
 
@@ -565,9 +565,11 @@ wrong.
 A course that is nothing but a field: **3000 m of ground at one height, nothing standing in the way
 of a throw**, with its basket **1000 m (3281 ft) out** so a hole is a dozen throws rather than two,
 and offered in **four layouts over that one field that differ only in the air over it** —
-`Driving Range (Calm 0.0 m/s)`, `Driving Range Light Breeze (4.0 m/s, 8.9 mph)`,
-`Driving Range Moderate Breeze (8.0 m/s, 17.9 mph)` and `Driving Range Strong Breeze
-(12.0 m/s, 26.8 mph)`. It exists because every engine comparison in this repo is read against a
+`No wind (Calm 0.0 m/s)`, `Light wind (Light Breeze 4.0 m/s, 8.9 mph)`,
+`Moderate wind (Moderate Breeze 8.0 m/s, 17.9 mph)` and `Strong wind (Strong Breeze
+12.0 m/s, 26.8 mph)`. Each card reads its wind in those two words and nothing else — the shipped
+layout box holds a word like `Gold`, and the course's name in front of a wind band overflowed it.
+It exists because every engine comparison in this repo is read against a
 flight with nothing in it but the disc and the air — on a real hole the fairway tilts, the wind
 gusts and swings, and a drive that clips a tree is thrown away as a hit rather than measured. The
 calm layout is that field, and it is what every flight record here was thrown in; the three winds
@@ -670,7 +672,7 @@ the game folder clean.
 | the disc flies nothing like your Tech Disc throw, and the box's and the panel's engine line reads `engine  game physics, tuned` | that engine is the game's own physics with fitted numbers, not the server's flight: it is closer, not identical, and it knows drive-shaped throws. Choose **"Game engine as installed"** for the game as installed |
 | the disc flies as though the hole has no breeze | the panel's **"Wind off for the selected engine"** box is ticked (`TechDisc.ForceDisableWind`): the game's wind samples answer calm for whichever engine is selected, and the option that asks for a wind is left without one. `Debug.NoWind` is the harness's own version of the same calm |
 | a throw carries further than the last session's, with nothing else changed | the selected engine is the simple tune - the game's own flight with the release speed times a gain fitted on that speed. The release line says `simple tune: mph ... -> ... (x1.225 at 55.0 mph)`, and **"Game engine as installed"** flies the speed the game gave |
-| the ground under you is a flat green plane, and the log says `driving range: field built in scene …` | the Driving Range is what is loaded - `TechDisc.DrivingRangeCourse` playing one of its four layout cards, or `Debug.DrivingRangeOnHole` putting the field on whichever hole is loaded. That plane is the ground the tunes are measured on, and the line ends with the layout and its air - `the air over the field is Moderate Breeze 8.0 m/s of layout Driving Range Moderate Breeze, from …`; leave the hole and its own terrain comes back |
+| the ground under you is a flat green plane, and the log says `driving range: field built in scene …` | the Driving Range is what is loaded - `TechDisc.DrivingRangeCourse` playing one of its four layout cards, or `Debug.DrivingRangeOnHole` putting the field on whichever hole is loaded. That plane is the ground the tunes are measured on, and the line ends with the layout and its air - `the air over the field is Moderate Breeze 8.0 m/s of layout Moderate wind, from …`; leave the hole and its own terrain comes back |
 | a wind layout was picked and the screen still says no wind | the harness is answering the wind samples, not the hole: `Debug.NoWind` or `TechDisc.ForceDisableWind` answers calm in front of `GetWindAtPos`, and the field's build line says so - `Debug.NoWind or TechDisc.ForceDisableWind is on, so the wind samples are answered calm by the harness rather than by this hole's weather`. A layout's wind is the hole's weather and those two switches outrank it, which is what makes a wind testable on any engine |
 | the Driving Range is in the log's card lines but no Driving Range card is on the COURSES grid | measured, and open: that grid draws the courses its own prefab carries, and a course added to the game's layout lists, the offline list and the menu's master course list is not drawn on it. `Debug.DrivingRangeOnHole` with `TechDisc.DrivingRangeLayout` flies the same field with the same air without a card, and `plans\driving-range-course.md` says which seams were tried |
 | the Driving Range card was picked and the hole still looks like the course it borrowed | the log says why: `a hole is loaded in scene … but the round does not say it is the range - …` writes out what each place the game says its course answered. The field is put on a hole only when one of those readings names this course, and `Debug.DrivingRangeOnHole` is the switch that puts it on whichever hole is loaded without the card |
