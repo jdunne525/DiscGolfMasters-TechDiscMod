@@ -67,6 +67,18 @@ After the first launch
 The game shows a "GAME MODIFICATION DETECTED - Online modes will currently be unavailable"
 dialog: press Enter and it continues.
 
+If the mod stops loading
+------------------------
+Steam can carry a loader variable of its own. Restarting Steam from inside a modded game gives
+Steam that game's DOORSTOP_* variables, and from then on Steam hands DOORSTOP_DISABLE to every
+game it launches: the loader loads, does nothing, and the game starts exactly as shipped, with
+nothing about this install changed. This install's doorstop_config.ini says
+ignore_disable_switch = true, so that inherited variable is ignored and the mod loads anyway.
+Restarting Steam from the Desktop rather than from a game clears the variable, but nothing here
+depends on it. The switches that do work are the enabled line in that ini and the two files in
+the game folder - mod.cmd install puts them back, mod.cmd uninstall and Add and remove programs
+take them out.
+
 After a game update
 -------------------
 A Steam "verify integrity" or a game update can put the game's own winhttp.dll back and drop

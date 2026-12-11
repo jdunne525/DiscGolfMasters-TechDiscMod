@@ -567,13 +567,18 @@ begin
   // The loader is picked up from the game folder; these two paths are how it finds the rest of
   // the mod, which lives in the mod's own folder. Resolve-DgmDeployDir in tools\dgm-paths.ps1
   // reads this same line back to say where BepInEx and the plugin are.
+  //
+  // ignore_disable_switch is true so a stray DOORSTOP_DISABLE cannot switch the mod off: Steam
+  // inherits that variable when it is restarted from inside a modded game and then hands it to
+  // every game it launches, and the loader would load, say nothing and install no plugin. The
+  // 'enabled' line below and the two files in the game folder are the only switches.
   Text := DoorstopMarker + ' (written by TechDiscMod-Setup {#AppVersion})' + LineEnding +
     '[General]' + LineEnding +
     'enabled = true' + LineEnding +
     'target_assembly=' + ModHome + 'BepInEx\core\BepInEx.Unity.IL2CPP.dll' + LineEnding +
     'redirect_output_log = false' + LineEnding +
     'boot_config_override =' + LineEnding +
-    'ignore_disable_switch = false' + LineEnding +
+    'ignore_disable_switch = true' + LineEnding +
     LineEnding +
     '[UnityMono]' + LineEnding +
     'dll_search_path_override =' + LineEnding +

@@ -83,6 +83,13 @@ $Enabled = 'true'
 
 # BepInEx 6: doorstop hands the process to BepInEx.Unity.IL2CPP, which starts the bundled
 # .NET 6 coreclr and builds the game's IL2CPP domain from the metadata.
+#
+# ignore_disable_switch is true so that a stray DOORSTOP_DISABLE cannot switch the mod off. Steam
+# picks that variable up when it is restarted from inside a modded game - a modded game asking
+# Steam to restart leaves its own environment in Steam, and Steam hands it to every game it
+# launches - and then the loader loads, says nothing and installs no plugin, with nothing about
+# this install changed. `enabled = $Enabled` and the two files in the game folder are the only
+# switches this mod answers to.
 $ini = @"
 $marker
 [General]
@@ -90,7 +97,7 @@ enabled = $Enabled
 target_assembly=$loader
 redirect_output_log = false
 boot_config_override =
-ignore_disable_switch = false
+ignore_disable_switch = true
 
 [UnityMono]
 dll_search_path_override =
