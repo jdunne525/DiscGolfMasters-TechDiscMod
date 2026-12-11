@@ -1483,6 +1483,15 @@ Written 2026-11-30 at the end of task `U9jEDmSIKS92`.
   `CurUninstallStepChanged`, and there is no `{code|…}` form — and ISPP `#define` constants are only
   text, so inside `[Code]` they are written `'{#Name}'`. Also: MSYS bash rewrites `/VERYSILENT` into
   a path, so a silent setup run is started through `powershell Start-Process`.
+* **Two more, measured 2026-12-11 on the shared-loader uninstall:** `WizardSilent` cannot be called
+  during an uninstall at all - Inno raises `Cannot call WizardSilent function during Uninstall`,
+  reports a fatal internal error and deletes nothing, so an uninstall-time quiet test reads
+  `/SILENT` and `/VERYSILENT` off `ParamCount`/`ParamStr` (the second phase of the uninstall does
+  carry the switch). `DelTree` takes three Booleans and answers a Boolean - there is no out error
+  code to pass - and since Inno may already have emptied a folder it is `DelTree(...)` and
+  `DirExists(...)` together that says whether something was left behind. `FindFiles` and the `fa*`
+  attribute constants are not in the script's runtime: a folder walk is
+  `FindFirst`/`FindNext`/`FindClose` with `FileExists` and `DirExists` on each name.
 
 ## Since this file was written: a throw's throwing hand is read and reported, never moved
 
@@ -2359,3 +2368,48 @@ layout from**. The four layouts are on screen nowhere; the calm field is still r
   holds only committed work - once the disc-roster session commits or sets its own changes aside - and copy
   that dll. `_sandbox\game-full\BepInEx\config` is back on `tools\normal-play.cfg`, and the real install's
   config was again not touched.
+
+## Since this file was written: another mod loads through this loader, and the uninstall leaves it alone
+
+Written 2026-12-11 at the end of task `KYXsax1KeWHA`, which is recorded in full in
+[course-studio-coexistence.md](course-studio-coexistence.md). What was set up is
+[Course Studio v0.5.118-beta](https://github.com/josesantosdigital/disc-golf-masters-course-studio/releases/tag/v0.5.118-beta),
+whose plugin `CustomCourseLoader` installs itself into *this mod's* BepInEx when this mod put the
+loader in the game first, with its courses and imported maps beside its dll.
+
+* **One loader, two plugins, both loaded, and nothing here had to change for that.** Checked on the
+  real Steam install: this mod's plugin and Course Studio 0.5.118 both loaded, Course Studio added
+  seven custom courses to the offline selector, this mod's Driving Range card went in beside them,
+  and this mod's auto-run reached a Course Studio course (`Round scene hook: manager=RoundManager,
+  course=172582, layout=custom_bonelab-hoodcorner`) and threw on it with its own box on screen.
+* **What this side needed was about ownership, not loading.** `[UninstallDelete]` used to sweep
+  `{app}\BepInEx` and `{app}\dotnet` by folder and the mod folder whole; with another mod's plugin
+  in the plugin folder that deletes a mod this setup never installed - and Course Studio's data is
+  2.2 GB of bundles. The sweep is now decided at uninstall time by `OtherPluginDllNames`, which
+  walks the plugin folder two deep and names every dll that is not `TechDiscInput.Il2Cpp.dll`:
+  with one there nothing is swept and the uninstall says why; with none the old sweep happens at
+  `usPostUninstall`. `Get-DgmForeignPluginDlls` / `Format-DgmForeignPlugins` in `tools\dgm-paths.ps1`
+  give the same answer to `mod.cmd status` and `mod.cmd uninstall`, which now name whatever else
+  loads here instead of describing the plugin folder as this mod's alone.
+* **A throw does not complete while Course Studio is loaded, and it is not this mod's doing.** Its
+  prefix on `DiscBehaviour.FixedUpdate` reads `Rigidbody.velocity`, this build's interop has only
+  `get_linearVelocity`, and a `MissingMethodException` thrown when the caller is compiled escapes
+  its own `try/catch` - the game's body then never runs, so `launch:` prints and `throw landed:`
+  never does. Renaming its dll aside and swinging the same scripted throw landed at 83.6 m. Item 21
+  of [todo-left-open.md](todo-left-open.md) is that upstream list.
+* **Checked:** `cmd //c "tools\uninstall-test.cmd"` `== 76 passed, 0 failed ==` (ten of them are the
+  shared plugin folder); `cmd //c "tools\panel-test.cmd"` `== 882 passed, 0 failed ==`; the `.iss`
+  compiles; and `_sandbox\iss-coexist-test.sh` ran silent install/uninstall over three layouts -
+  mod folder alone, mod folder with `CustomCourseLoader` in it, and the mod folder chosen inside the
+  game with it - `== 30 passed, 0 failed ==`, the last one being the case where a game folder must
+  keep its own `Disc Golf Masters.exe` and `GameAssembly.dll` and lose only this setup's two files.
+* **Machine state after this task**: the real Steam install keeps both plugins -
+  `C:\Games\DiscGolfMasters_TechDiscMod\BepInEx\plugins` holds `TechDiscInput.Il2Cpp.dll` and
+  `CustomCourseLoader\` with the six maps the task's Mega folder carries and seven course jsons -
+  and its `com.techdisc.input.cfg` is back on play: `EnableUIDriver = false`,
+  `MeasurementAutoRun = false`, `SessionTag` empty, `AutoRunCourseCard = Driving Range`,
+  `AutoRunCardIndex = -1`, the Driving Range course still on. The game is not running. The beta's
+  package, installer and shipped source are in `_sandbox\coursestudio`, and the scratch runners are
+  `_sandbox\cs-menu.sh`, `_sandbox\cs-auto.sh` (`DISABLE_COURSE_STUDIO=1` renames Course Studio's dll
+  aside and puts it back), `_sandbox\cs-cfg.py` and the config copies in `_sandbox\cfg`, where
+  `keep-CSM.cfg` is the play config as it was found.

@@ -528,6 +528,16 @@ switch ($Action) {
         } else {
             Write-Host 'plugin: none staged - run tools\build-deploy-il2cpp.ps1'
         }
+        # Another plugin in the same folder loads through this mod's loader, so a status that only
+        # names this mod's plugin describes half of what the next launch starts. Course Studio
+        # installs into this folder on purpose when this mod installed the loader first.
+        $foreign = @(Get-DgmForeignPluginDlls $DeployDir)
+        if ($foreign.Count -gt 0) {
+            Write-Host "other plugins on this loader: $(Format-DgmForeignPlugins $foreign) - they load through"
+            Write-Host "  this mod's BepInEx, so tools\mod.cmd uninstall takes the loader out and they stop"
+            Write-Host "  loading. Their files stay in $(DgmPath $DeployDir 'BepInEx\plugins') and that mod's own"
+            Write-Host '  setup gives it a loader of its own.'
+        }
         if (Is-Installed) {
             $e = Enabled-State
             Write-Host "installed: yes  -> $(if ($e -eq 'true') { 'the mod loads at the next launch, and the Tech Disc throws' } elseif ($e -eq 'false') { 'doorstop_config.ini says enabled = false, a leftover from an older build: tools\mod.cmd install writes it back to true' } else { 'the ini has no enabled line: tools\mod.cmd install writes it' })"

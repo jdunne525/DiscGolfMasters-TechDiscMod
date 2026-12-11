@@ -54,13 +54,28 @@ While the mod is installed the game's online modes are closed on this machine: t
 refuses its anti-cheat handshake once a modification is present. Solo rounds, practice and
 offline games are unaffected.
 
+Another mod on the same loader
+------------------------------
+BepInEx loads every plugin dll in the mod folder's BepInEx\plugins, subfolders included, so a
+mod that needs no loader of its own can be loaded through this one. Course Studio does exactly
+that: when this mod installed the loader first, its setup puts CustomCourseLoader into this
+mod's plugin folder and its courses and imported maps under it. Both load at the same launch,
+and neither touches the other's files.
+
+What that means for this setup program: it installs into the same folder, and its Uninstall
+takes out only the files it wrote. If another mod's plugin is in the plugin folder at uninstall
+time nothing is swept - the mod's folder, BepInEx and that mod's courses and maps stay, and the
+uninstall says so. Nothing loads that plugin afterwards, because the game folder no longer names
+a loader: that mod's own setup gives it one. mod.cmd status names whatever else loads here.
+
 Uninstall
 ---------
 "Add and remove programs" entry "Tech Disc mod for Disc Golf Masters" - it removes the mod's
 folder and the two files it put in the game folder, including the doorstop_config.ini it wrote.
 The game's own files are never modified, so afterwards the game is as Steam installed it. Close
 the game first: a running game holds winhttp.dll, so the uninstall says so and removes nothing
-rather than leave half of it behind.
+rather than leave half of it behind. With another mod's plugin in the plugin folder the folders
+are left where they are - see "Another mod on the same loader" above.
 
 The panel's Uninstall button, or TechDiscMod\tools\mod.cmd uninstall, take those two files out
 without removing the mod's folder. If the loader cannot be deleted - the game still running, Steam

@@ -97,6 +97,12 @@ function Remove-Verified([string]$Path) {
 if ((-not $state.ShimPresent) -and (-not $state.IniPresent)) {
     Write-Host "nothing of this mod's in $GameDir - the game starts exactly as shipped."
     Write-Host "BepInEx and the plugin stay in $DeployDir - delete that folder too if you want it gone."
+    $sharing = @(Get-DgmForeignPluginDlls $DeployDir)
+    if ($sharing.Count -gt 0) {
+        Write-Host "  $(Format-DgmForeignPlugins $sharing) is in that folder as well: it loads through this"
+        Write-Host '  mod''s loader, so deleting the folder takes that mod''s plugin, its courses and its'
+        Write-Host '  maps out too. Take that mod out first if it is not yours to keep.'
+    }
     Write-Host "An install made by TechDiscMod-Setup.exe is removed by that setup program's own Uninstall,"
     Write-Host 'which takes out every file it put down.'
     exit 0
@@ -156,6 +162,19 @@ $takeIni = $state.IniPresent -and $state.IniIsOurs
 if ($claim -eq 'ours-leftover') {
     Write-Host "a half-uninstalled install: winhttp.dll is in the game folder and its doorstop_config.ini"
     Write-Host '  is gone, so nothing loads at the next launch, but the game folder is not back to as shipped.'
+}
+
+# Another plugin in this loader's own folder loads through the loader these two files switch on.
+# Nothing of that plugin is touched - this script deletes two files in a game folder and nothing
+# else - but taking them out stops that mod loading, which is worth saying before the delete
+# rather than after it. Course Studio documents exactly this: "Removing TechDiscMod's loader also
+# stops Course Studio."
+$foreign = @(Get-DgmForeignPluginDlls $DeployDir)
+if ($foreign.Count -gt 0) {
+    Write-Host "another mod loads through this loader: $(Format-DgmForeignPlugins $foreign)"
+    Write-Host "  its files stay in $(DgmPath $DeployDir 'BepInEx\plugins') and nothing here touches them;"
+    Write-Host '  with the game folder''s two files gone nothing starts that loader, so that mod loads'
+    Write-Host '  nothing until its own setup gives it a loader of its own.'
 }
 
 if ($DryRun) {
@@ -219,6 +238,10 @@ if ($state.ShimPresent -and (-not $state.LoaderIsOurs)) {
     Write-Host "  $shim stays: it is the game's own winhttp.dll, not this mod's loader."
 }
 Write-Host "BepInEx and the plugin stay in $DeployDir - delete that folder too if you want it gone."
+if ($foreign.Count -gt 0) {
+    Write-Host "  $(Format-DgmForeignPlugins $foreign) is in that folder too, and nothing loads it now that"
+    Write-Host "  no doorstop_config.ini names a loader. That mod's own setup gives it one."
+}
 Write-Host "An install made by TechDiscMod-Setup.exe is removed by that setup program's own Uninstall,"
 Write-Host 'which takes out every file it put down.'
 exit 0

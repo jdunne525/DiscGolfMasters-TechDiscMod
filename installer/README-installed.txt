@@ -39,6 +39,12 @@ Where things are
     tools\mod.cmd           the same thing in a command prompt
     tools\techdisc-token.cmd  shows whether a Play token is on file (never prints it)
 
+BepInEx\plugins is the loader's plugin folder, and the loader loads every plugin dll it finds
+there, subfolders included. Another mod can sit beside this one - Course Studio's
+CustomCourseLoader does that on purpose, installing itself into this folder when this mod put the
+loader in the game first - and its own courses and imported maps sit under it in
+BepInEx\plugins\CustomCourseLoader. That folder is that mod's, and nothing here deletes it.
+
 The command line, if you want it
 --------------------------------
   TechDiscMod\tools\mod.cmd status       what is installed, and what the next launch does
@@ -93,6 +99,12 @@ mod's folder and the two files the game folder was given: the loader, the config
 BepInEx, the plugin, the panel and the shortcuts. Close the game first - a running game holds
 the loader, so the uninstall says so and removes nothing rather than leave half of it behind.
 The game's own files are never modified, so the game is as Steam installed it.
+
+With another mod's plugin in BepInEx\plugins the uninstall sweeps nothing: it takes out the
+files this setup wrote - the plugin dll, the loader's core, the panel, the game folder's two
+files - and leaves the mod's folder standing so that mod's plugin, courses and maps stay.
+Nothing loads them after that, because the game folder no longer names a loader; that mod's own
+setup program gives it one. Deleting the mod's folder by hand takes that mod out with it.
 
 If a loader could not be deleted the game folder keeps it, and keeps its doorstop_config.ini
 beside it so that it can be named and removed later: the panel and mod.cmd then say NOT FULLY

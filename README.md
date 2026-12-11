@@ -606,6 +606,17 @@ what says the loader came from this mod, so the next Uninstall names it and take
 it does, the panel and `tools\mod.cmd status` say **NOT FULLY UNINSTALLED** rather than calling
 the game folder clean.
 
+A mod that needs no loader of its own can be loaded through this one: BepInEx loads every plugin
+dll in the mod folder's `BepInEx\plugins`, subfolders included. Course Studio does that on
+purpose — when this mod put the loader in the game first, its setup installs
+`CustomCourseLoader` into this mod's plugin folder, with its courses and imported maps beside
+it, and both load at the same launch. Uninstalling then takes out only the files this setup
+wrote: the plugin dll, the loader's core, the panel, the game folder's two files. The mod's
+folder and that mod's plugin, courses and maps stay, because they are not this setup's, and the
+uninstall says so. Nothing loads that plugin after the game folder's two files go — its own setup
+gives it a loader of its own — and deleting the mod's folder by hand takes it out with everything
+else in it.
+
 ## If something looks wrong
 
 | you see | what it means |
@@ -618,6 +629,7 @@ the game folder clean.
 | the disc fades the other way from your throw | check the box's `arm` word: a forehand throw only moves your stance if the stance you are in has a forehand version, and `TechDisc.AutoSwitchArm` off leaves the switch to `F` |
 | amber line on the box: `lefty throw …` / `righty throw …` | your throw's hand and the game's Lefty mode are different hands, so the disc flies the game's way; set Lefty mode on the game's settings screen — the mod will not do it for you |
 | game starts with the modification dialog | normal; press Enter |
+| the log fills with `System.MissingMethodException: Method not found: 'UnityEngine.Vector3 UnityEngine.Rigidbody.get_velocity()'` (or `LODGroup.SetLODs`, `Font.CreateDynamicFontFromOSFont`) every physics step, and a throw's `launch:` line prints while its `throw landed:` line never does | not this mod: that is another plugin in the same `BepInEx\plugins` folder calling a Unity method this game build no longer has. The line under the exception names the plugin's own code, and this mod reads the disc's speed through `Rigidbody.linearVelocity`, which that build does have. Measured 2026-12-11 with Course Studio 0.5.118 loaded: its patch runs at the START of the game's `DiscBehaviour.FixedUpdate`, its `body.velocity` call throws out of that patch every step, and the game's own throw bookkeeping never runs - the disc comes to rest on the fairway and the hole never takes the next lie, on a shipped course as much as on an imported one. With that plugin's dll set aside the same swing lands and the hole moves on. `plans\course-studio-coexistence.md` is the whole measurement |
 | panel shows a key with an expiry in the past | paste a new Play token |
 | the disc flies nothing like your throw | check the box's numbers — they are what your Tech Disc recorded — and the throw's line in `BepInEx\LogOutput.log`, which says what the disc was actually given; the nose angle's sign is `TechDisc.InvertNose`, on by default and no longer a box on the panel, because the Tech Disc gives nose-up as positive while the game's nose field tilts the nose DOWN for a positive value |
 | the disc flies short and even, and the panel's line under the radios says a Tech Disc path is selected | that path is simulated in **still air** - the request carries no wind - and down to a flat plane rather than this hole's terrain, so the game takes the disc back at the real ground. Choose **"Game engine as installed"** for the hole's own physics, or **"TechDisc path, with wind"** for a wind on the disc |

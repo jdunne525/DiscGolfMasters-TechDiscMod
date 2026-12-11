@@ -48,6 +48,45 @@ $DgmProcessName = 'Disc Golf Masters'
 # without it is somebody else's mod framework and this repo leaves it alone.
 $DgmDoorstopMarker = '# TechDiscInput doorstop config'
 
+# The files this mod writes into BepInEx\plugins. BepInEx loads every plugin dll in that folder,
+# subfolders included, so a folder holding a dll that is not one of these is another mod loading
+# through this mod's loader - Course Studio's CustomCourseLoader does exactly that on purpose,
+# installing itself into this mod's BepInEx when this mod installed the loader first. Status and
+# uninstall say that instead of calling the plugin folder this mod's own, and nothing of that
+# mod's is ever deleted here.
+$DgmOwnPluginFiles = @($DgmPluginName, 'tuned-flight.cfg', 'tuned-flight-all-discs.cfg')
+
+# The plugin dlls in a deploy folder that are not this mod's, each with the folder BepInEx loads
+# it from. A folder read as empty, unreadable or missing answers none rather than throwing: a
+# status line is not allowed to fail because a plugin folder could not be listed.
+function Get-DgmForeignPluginDlls([string]$DeployDir) {
+    if ([string]::IsNullOrEmpty($DeployDir)) { return @() }
+    $plugins = DgmPath $DeployDir 'BepInEx\plugins'
+    if (-not (Test-Path -LiteralPath $plugins)) { return @() }
+    $own = @($DgmOwnPluginFiles | ForEach-Object { $_.ToLowerInvariant() })
+    $found = @()
+    foreach ($file in @(Get-ChildItem -LiteralPath $plugins -Filter '*.dll' -File -Recurse -ErrorAction SilentlyContinue)) {
+        if ($own -contains $file.Name.ToLowerInvariant()) { continue }
+        $found += [pscustomobject]@{
+            Path     = $file.FullName
+            File     = $file.Name
+            Plugin   = [System.IO.Path]::GetFileNameWithoutExtension($file.Name)
+            Folder   = $file.Directory.FullName
+            # a plugin of its own brings a folder of its own: the dll, its courses and its maps
+            InFolder = ($file.Directory.FullName.TrimEnd('\').ToLowerInvariant() -ne $plugins.ToLowerInvariant())
+        }
+    }
+    return $found
+}
+
+# The names a person recognizes: a plugin standing in a folder of its own is named by that folder,
+# because that folder is where its data lives, and a loose dll is named by its own file.
+function Format-DgmForeignPlugins([object[]]$Dlls) {
+    $names = @($Dlls | ForEach-Object { if ($_.InFolder) { Split-Path -Leaf $_.Folder } else { $_.File } }) |
+        Where-Object { $_ } | Select-Object -Unique
+    return ($names -join ', ')
+}
+
 # The file TechDiscMod-Setup.exe writes into <mod folder>\TechDiscMod\ naming the game it
 # wired. The mod's files are not inside the game folder, so walking up from the tools folder
 # cannot find the game, and on a machine whose Steam registry says nothing this file is the

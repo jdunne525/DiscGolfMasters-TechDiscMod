@@ -294,6 +294,45 @@ try {
     Check 'and it is not said as installed' ($r.Out -match 'installed: no')
     $r = Run-Mod $game10 $deploy 'uninstall'
     Check 'mod.ps1 uninstall leaves that file too' (($r.Code -eq 0) -and (Test-Path $lib10))
+
+    # ---- another mod loading through this mod's loader ------------------------------------------
+
+    # Course Studio installs CustomCourseLoader into this mod's BepInEx when this mod put the
+    # loader in the game first, and its courses and imported maps go under that folder. Status says
+    # what shares the loader, and uninstall says that taking the loader out stops it loading while
+    # leaving its files - nothing here deletes a mod it did not install.
+    $deployShared = New-Deploy (Join-Path $script:scratch 'deploy-shared')
+    $sharedPlugins = Join-Path $deployShared '_sandbox\deploy-il2cpp\BepInEx\plugins'
+    $courseDir = Join-Path $sharedPlugins 'CustomCourseLoader\Courses'
+    New-Item -ItemType Directory -Force -Path $courseDir | Out-Null
+    Set-Content -Path (Join-Path $sharedPlugins 'CustomCourseLoader\CustomCourseLoader.dll') -Value 'scratch' -Encoding ASCII
+    Set-Content -Path (Join-Path $courseDir 'hoodcorner.json') -Value 'scratch' -Encoding ASCII
+    Set-Content -Path (Join-Path $sharedPlugins 'tuned-flight.cfg') -Value 'scratch' -Encoding ASCII
+    $foreign = Get-DgmForeignPluginDlls (Join-Path $deployShared '_sandbox\deploy-il2cpp')
+    Check "this mod's own plugin and its tuning files are not read as another mod's" `
+        (@($foreign | Where-Object { $_.File -like 'TechDiscInput*' -or $_.File -like 'tuned-flight*' }).Count -eq 0)
+    Check 'a plugin in a folder of its own is found' ((@($foreign).Count -eq 1) -and $foreign[0].InFolder)
+    Check 'and it is named by the folder that holds its data' ((Format-DgmForeignPlugins $foreign) -eq 'CustomCourseLoader')
+
+    $game11 = New-Game (Join-Path $script:scratch 'shared-loader')
+    Set-OurIni $game11 | Out-Null
+    Set-Shim $game11 $true | Out-Null
+    $r = Run-Mod $game11 $deployShared 'status'
+    Check 'status names the other plugin on this loader' ($r.Out -match 'other plugins on this loader: CustomCourseLoader')
+    Check 'and says this mod''s uninstall stops it loading' ($r.Out -match 'takes the loader out and they stop')
+    $r = Run-Uninstall $game11 $deployShared @('-DryRun')
+    Check 'uninstall says another mod loads through this loader' ($r.Out -match 'another mod loads through this loader: CustomCourseLoader')
+    Check 'and says its files are left where they are' ($r.Out -match 'nothing here touches them')
+    $r = Run-Uninstall $game11 $deployShared
+    Check 'uninstall exits 0 with another mod on the loader' ($r.Code -eq 0)
+    Check 'and both game-folder files went' ((-not (Test-Path (Join-Path $game11 'winhttp.dll'))) -and
+        (-not (Test-Path (Join-Path $game11 'doorstop_config.ini'))))
+    Check 'and nothing of that mod was deleted' ((Test-Path (Join-Path $sharedPlugins 'CustomCourseLoader\CustomCourseLoader.dll')) -and
+        (Test-Path (Join-Path $courseDir 'hoodcorner.json')))
+    Check 'and it says the plugin there loads nothing now' ($r.Out -match 'nothing starts that loader')
+    $r = Run-Uninstall $game11 $deployShared
+    Check 'uninstalling again still names what sits in the deploy folder' (($r.Out -match 'nothing of this mod') -and
+        ($r.Out -match 'CustomCourseLoader'))
 }
 finally {
     if (-not $Keep) {

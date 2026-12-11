@@ -157,21 +157,19 @@ Name: "{group}\Tech Disc mod - status"; Filename: "{app}\TechDiscMod\tools\mod.c
 Filename: "{app}\TechDiscMod\TechDiscModGui.exe"; Description: "Open the Tech Disc control panel (paste your Play token there)"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; The loader writes its switch file inside BepInEx\config, and a launched game writes interop
-; assemblies, a type cache and past-launch logs into BepInEx - none of it in the install log,
-; so Inno would leave a half-empty mod folder behind. The three folders this setup creates are
-; taken out whole, along with the ini it writes into {app} when the mod folder was chosen inside
-; the game. Nothing else is deleted by folder: the game's own files are only ever removed by the
-; install log, which knows exactly the two it put down.
+; The ini this setup writes into {app} when the mod folder was chosen inside the game, and the
+; panel and tools folder it writes into {app} in both layouts. Those are ours and go by name.
+;
+; BepInEx, dotnet and the mod's own folder are NOT deleted by folder here. BepInEx loads every
+; plugin dll in its plugin folder, subfolders included, and another mod can be loaded through this
+; loader on purpose - Course Studio installs itself into this mod's BepInEx when this mod installed
+; the loader first, and its courses and imported maps sit beside its dll, gigabytes of files this
+; setup never wrote. Whether anything else loads through this loader is only known at uninstall
+; time, which is what CurUninstallStepChanged below asks, and that answer decides whether the
+; loader's folders are swept or left where they are. Nothing else is ever deleted by folder: the
+; game's own files are only removed by the install log, which knows exactly the two it put down.
 Type: files; Name: "{app}\doorstop_config.ini"
-Type: filesandordirs; Name: "{app}\BepInEx"
-Type: filesandordirs; Name: "{app}\dotnet"
 Type: filesandordirs; Name: "{app}\TechDiscMod"
-; The mod's own folder whole, once its files are out of it - a launched game writes into BepInEx
-; things the install log never saw, and Inno leaves a folder that is not empty. When the mod
-; folder was chosen inside the game this names a folder that does not exist instead, so a game
-; folder is never deleted by folder: its own two files go by the install log, file by file.
-Type: filesandordirs; Name: "{code:ModFolderToDelete}"
 
 [Code]
 const
@@ -180,12 +178,16 @@ const
   SteamAppId = '2819400';
   DoorstopMarker = '# TechDiscInput doorstop config';
   GameRecordName = 'game-folder.txt';
+  PluginDllName = 'TechDiscInput.Il2Cpp.dll';
 
 var
   DetectedDir: string;
   GameDirValue: string;
   RecordedGame: string;
   GamePage: TInputDirWizardPage;
+  // Another mod's plugin dlls found in this loader's plugin folder, read at the start of the
+  // uninstall - before anything is deleted - because the answer decides what may be swept.
+  SharedLoaderDlls: string;
 
 function ValueAfterKey(const Line: string; const Key: string): string;
 var
@@ -328,15 +330,67 @@ begin
   Result := CompareText(GameDirValue, RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) <> 0;
 end;
 
-// Named in [UninstallDelete]. Evaluated while installing, when the game folder is already known,
-// and its answer is remembered as a plain path: the mod's folder when that is a folder of its
-// own, and a folder nothing ever writes to when the mod folder was chosen inside the game.
-function ModFolderToDelete(Param: string): string;
+// Named in nothing: the folder this setup created is swept in code, at usPostUninstall, where
+// whether another mod loads through this loader is known. What is left there is left on purpose.
+function UninstallModHome: string;
 begin
-  if GameFolderIsNotModFolder then
-    Result := ExpandConstant('{app}')
-  else
-    Result := ExpandConstant('{app}\TechDiscMod\nothing-the-setup-creates');
+  Result := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
+end;
+
+// The plugin dlls in one folder, appended to Names: this mod's own dll is skipped, and a dll
+// standing in a folder of its own is named by that folder as well, because that folder is where
+// that mod's own courses and maps live. Subfolders are walked down to Depth, because BepInEx
+// loads a plugin dll from a subfolder too and that is where a plugin that brings its own course
+// data puts its dll.
+procedure PluginDllNamesIn(const Dir: string; const PluginsDir: string; var Names: string;
+  Depth: Integer);
+var
+  Rec: TFindRec;
+  Full: string;
+begin
+  if FindFirst(AddBackslash(Dir) + '*.dll', Rec) then begin
+    try
+      repeat
+        Full := AddBackslash(Dir) + Rec.Name;
+        if FileExists(Full) and (CompareText(Rec.Name, PluginDllName) <> 0) then begin
+          if CompareText(Dir, PluginsDir) <> 0 then
+            Names := Names + ExtractFileName(Dir) + '\ ' + Rec.Name + ', '
+          else
+            Names := Names + Rec.Name + ', ';
+        end;
+      until not FindNext(Rec);
+    finally
+      FindClose(Rec);
+    end;
+  end;
+  if Depth <= 0 then Exit;
+  if not FindFirst(AddBackslash(Dir) + '*', Rec) then Exit;
+  try
+    repeat
+      Full := AddBackslash(Dir) + Rec.Name;
+      if (Rec.Name <> '.') and (Rec.Name <> '..') and DirExists(Full) then
+        PluginDllNamesIn(Full, PluginsDir, Names, Depth - 1);
+    until not FindNext(Rec);
+  finally
+    FindClose(Rec);
+  end;
+end;
+
+// The plugin dlls in this install's BepInEx\plugins that are not this mod's, named the way a
+// person would name them: 'CustomCourseLoader\CustomCourseLoader.dll', or a loose 'Other.dll'.
+function OtherPluginDllNames(const PluginsDir: string): string;
+var
+  Names: string;
+  P: Integer;
+begin
+  Result := '';
+  Names := '';
+  if not DirExists(PluginsDir) then Exit;
+  PluginDllNamesIn(PluginsDir, PluginsDir, Names, 2);
+  P := Length(Names);
+  if P >= 2 then
+    Names := Copy(Names, 1, P - 2);
+  Result := Names;
 end;
 
 // The game this install wired, read back from the record file the install wrote. Only the
@@ -539,6 +593,28 @@ begin
   Result := ResultCode = 0;
 end;
 
+// Whether this uninstall was started quietly. WizardSilent is an install-time question: asked
+// during an uninstall it raises 'Cannot call WizardSilent function during Uninstall', which Inno
+// reports as a fatal internal error and the uninstall does nothing at all - so a refusal that was
+// meant to be explained in words left the person with an internal error instead. The uninstall's
+// own command line is what says it is quiet; the second phase carries the switch, as the log line
+// 'Uninstall command line:' shows.
+function UninstallIsQuiet: Boolean;
+var
+  I: Integer;
+  Param: string;
+begin
+  Result := False;
+  for I := 1 to ParamCount() do begin
+    Param := ParamStr(I);
+    if (CompareText(Copy(Param, 1, 11), '/VERYSILENT') = 0) or
+       (CompareText(Copy(Param, 1, 7), '/SILENT') = 0) then begin
+      Result := True;
+      Break;
+    end;
+  end;
+end;
+
 function InitializeUninstall: Boolean;
 begin
   RecordedGame := ReadRecordedGameDir;
@@ -546,7 +622,7 @@ begin
   if GameProcessRunning then begin
     Log('Uninstall refused: ' + GameExeName + ' is running and holds the loader files. '
       + 'Close the game and run Uninstall again.');
-    if not WizardSilent() then
+    if not UninstallIsQuiet then
       MsgBox('Disc Golf Masters is running, and a running game holds the files this uninstall '
         + 'has to delete - the loader in the game folder (winhttp.dll) above all.'
         + #13#10#10
@@ -606,16 +682,96 @@ begin
     WriteDoorstopIni;
 end;
 
+// Whether the mod's folder is a folder of its own rather than the game folder. The record of the
+// game this install wired answers that at uninstall time, when the wizard - and GameDirValue -
+// are long gone; no record answers no, which leaves a folder in place rather than deletes a game
+// folder on a guess.
+function UninstallModHomeIsOwn: Boolean;
+var
+  Game: string;
+begin
+  Game := UninstallGameFolder;
+  Result := (Game <> '') and
+    (CompareText(RemoveBackslashUnlessRoot(Game), UninstallModHome()) <> 0);
+end;
+
+// The last sentence of the shared-loader message, which is a different thing depending on what the
+// folder left standing is. A mod folder of its own can be deleted, and that takes the other mod's
+// files with it; a mod installed inside the game folder cannot be spoken of that way - deleting it
+// would be deleting the game - so the other mod is pointed at its own Uninstall instead.
+function UninstallLeftFolderWords: string;
+begin
+  if UninstallModHomeIsOwn then
+    Result := #13#10#10 + 'Deleting ' + UninstallModHome() + ' takes that mod''s plugin, its'
+      + ' courses and its maps out too.'
+  else
+    Result := #13#10#10 + 'Those files sit inside the game folder this install was wired to, which'
+      + ' is not a folder to delete: take that mod out with its own Uninstall.';
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Lines: TArrayOfString;
   I: Integer;
-  Game, Ini, Shim: string;
+  Game, Ini, Shim, ModHome: string;
   IsOurs: Boolean;
 begin
+  // Asked before anything is deleted: once the loader's folders are gone the question cannot be
+  // asked at all, and its answer is what decides which folders may be swept.
+  if CurUninstallStep = usUninstall then begin
+    SharedLoaderDlls := OtherPluginDllNames(AddBackslash(UninstallModHome()) + 'BepInEx\plugins');
+    if SharedLoaderDlls <> '' then
+      Log('Another mod''s plugin loads through this loader: ' + SharedLoaderDlls + '. Those files'
+        + ' were not written by this setup, so the loader''s folders are left where they are at the'
+        + ' end of this uninstall; only the files this setup put down go.');
+    Exit;
+  end;
+
   // After the deletions, not before them: whether the loader went is only known once Inno has
   // tried, and that answer decides what may be done with the ini.
   if CurUninstallStep <> usPostUninstall then Exit;
+
+  // What this setup created around the plugin. With nothing else loading through this loader the
+  // folders are swept whole, because a launched game writes interop assemblies, a type cache and
+  // past-launch logs into BepInEx and none of that is in the install log; leaving them would
+  // leave a mod folder nobody owns. With another mod's plugin in the plugin folder nothing is
+  // swept: that folder is that mod's home as much as this one's - its plugin, its courses and its
+  // imported maps are in it - and this uninstall has no claim on any of it.
+  ModHome := UninstallModHome();
+  if SharedLoaderDlls <> '' then begin
+    Log('Left in place: ' + AddBackslash(ModHome) + 'BepInEx, because ' + SharedLoaderDlls +
+      ' loads through this loader. What this setup installed there - the loader''s core and the'
+      + ' plugin dll - is gone, so nothing starts that plugin until its own setup gives it a'
+      + ' loader; its own files, its dll in its folder and the courses and maps beside it, are'
+      + ' untouched, and ' + ModHome + ' is left standing around them.');
+    if not UninstallIsQuiet then
+      MsgBox('The Tech Disc mod is uninstalled: its plugin, its panel and the files this setup'
+        + ' wrote are gone.'
+        + #13#10#10 + 'The folder it installed into was left in place because another mod loads'
+        + ' through this loader:' + #13#10 + SharedLoaderDlls
+        + #13#10#10 + 'Its own files stay in ' + AddBackslash(ModHome) + 'BepInEx\plugins' +
+        ' - this uninstall does not touch a mod it did not install. That plugin loads nothing now,'
+        + ' because the loader it loaded through is gone: run that mod''s own setup to give it a'
+        + ' loader of its own.'
+        + UninstallLeftFolderWords,
+        mbInformation, MB_OK);
+  end else begin
+    // A folder Inno already emptied is not a folder left behind, so the words are only said when
+    // something is still standing in it.
+    if (not DelTree(AddBackslash(ModHome) + 'BepInEx', True, True, True)) and
+       DirExists(AddBackslash(ModHome) + 'BepInEx') then
+      Log('Could not remove ' + AddBackslash(ModHome) + 'BepInEx. Delete it yourself once'
+        + ' nothing holds it.');
+    if (not DelTree(AddBackslash(ModHome) + 'dotnet', True, True, True)) and
+       DirExists(AddBackslash(ModHome) + 'dotnet') then
+      Log('Could not remove ' + AddBackslash(ModHome) + 'dotnet. Delete it yourself once'
+        + ' nothing holds it.');
+    // The mod's own folder whole, when it is a folder of its own. A game folder is never deleted
+    // by folder: its two files go by the install log, file by file.
+    if UninstallModHomeIsOwn and (not DelTree(ModHome, True, True, True)) and
+       DirExists(ModHome) then
+      Log('Could not remove ' + ModHome + '. Delete it yourself once nothing holds it.');
+  end;
 
   Game := UninstallGameFolder;
   if Game = '' then Exit;
@@ -641,7 +797,7 @@ begin
     Log('Uninstall did not finish: ' + Shim + ' could not be deleted, so ' + Ini +
       ' was left in place as the record that it is this mod''s. Close the game and delete that'
       + ' loader, or run TechDiscMod\tools\mod.cmd uninstall while that folder is still there.');
-    if not WizardSilent() then
+    if not UninstallIsQuiet then
       MsgBox('The loader could not be removed from the game folder:'
         + #13#10 + Shim
         + #13#10#10 + 'Something is holding it - almost always a running game. The rest of the mod'

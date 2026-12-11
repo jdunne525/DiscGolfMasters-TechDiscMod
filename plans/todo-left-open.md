@@ -5,7 +5,8 @@ closed most of it, again 2026-11-30 after the left-handed throws of
 [techdisc-lefty-throws.md](techdisc-lefty-throws.md) were measured (item 6 below), and again
 2026-12-06 after the Driving Range card was played from the front end (item 11 below), and again
 2026-12-08 after task `9_yMW_XRH6wA` answered the "always use selected engine" report
-(item 14 below). The record
+(item 14 below), and again 2026-12-11 after Course Studio was set up on this mod's loader
+(item 21 below). The record
 of what was built and measured is
 [handoff-next-session.md](handoff-next-session.md), sections "Since this file was written:
 one build target, an installer, and a window that scrolls" and "…no on and no off, and the
@@ -33,8 +34,16 @@ panel is what the installer is for".
   chosen on its own page and gets only `winhttp.dll` and the ini that points at the mod's folder,
   and `<mod folder>\TechDiscMod\game-folder.txt` records which game was wired — which is what
   `ModPaths.RecordedGameDir` and `Get-DgmRecordedGameDir` answer from when Steam's records say
-  nothing. A mod folder chosen inside the game still works: the shim is not copied twice and the
-  whole-folder delete is pointed away so the game folder survives.
+  nothing. A mod folder chosen inside the game still works: the shim is not copied twice, and no
+  folder is ever deleted by folder when it is the game's - its own two files go by the install log,
+  file by file. **Changed 2026-12-11:** `{code:ModFolderToDelete}` is gone, and `{app}\BepInEx` and
+  `{app}\dotnet` are no longer listed here at all. `CurUninstallStepChanged` asks at the start of the
+  uninstall whether another mod's plugin dll sits in this loader's plugin folder - Course Studio
+  installs itself into it on purpose, with its courses and imported maps beside its dll - and with
+  one there nothing is swept, only the files this setup wrote go; with none there `BepInEx`,
+  `dotnet` and the mod's own folder are swept at `usPostUninstall`, which is what the old
+  `[UninstallDelete]` lines did for the interop assemblies, type cache and logs a launched game
+  writes into `BepInEx`. See [course-studio-coexistence.md](course-studio-coexistence.md).
 * **Installed means loaded.** Every writer of `doorstop_config.ini` writes `enabled = true`; there is
   no enable/disable verb left in the panel or the installer, and `mod.cmd enable|disable` only point
   at `install`, `uninstall` and `play-normal`.
@@ -405,3 +414,17 @@ panel is what the installer is for".
     but a captured attitude trail records no disc name, so those two commands fly a disc with its own
     section on its class's table. Either the trail's rows carry the disc, or the commands say in their
     output which section they used.
+21. **Course Studio's plugin throws out of the game's `DiscBehaviour.FixedUpdate` on this build, so a
+    throw never lands while it is loaded.** Added 2026-12-11 for the coexistence work of
+    [course-studio-coexistence.md](course-studio-coexistence.md). Both mods load through one BepInEx and
+    this mod's side is done — its uninstall leaves that mod's files alone and its scripts say what shares
+    the loader — but `CustomCourseLoader` 0.5.118 reads `Rigidbody.velocity`, calls
+    `LODGroup.SetLODs`, `Font.CreateDynamicFontFromOSFont` and a `RenderTexture.GetTemporary` overload
+    this Unity build does not have, and its call site's own `try/catch` cannot catch a
+    `MissingMethodException` thrown when the caller is compiled. The exception leaves its prefix on
+    `DiscBehaviour.FixedUpdate`, Il2CppInterop logs it, and the game's own body never runs: the `launch:`
+    line prints, `throw landed:` does not, and the hole never takes the next lie - on a shipped course as
+    much as on an imported one. Nothing here fixes it: it is four call sites and a guard on their side,
+    measured against this build's generated interop assemblies, where `get_linearVelocity` exists and
+    `get_velocity` does not. Until they rebuild, a throwing session needs their dll out of the plugin
+    folder - `_sandbox\cs-auto.sh` with `DISABLE_COURSE_STUDIO=1` renames it aside and puts it back.
