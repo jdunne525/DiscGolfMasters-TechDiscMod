@@ -87,6 +87,15 @@ namespace TechDiscInput
         /// A heartbeat, so a run watched through the log says it is alive while nothing is pressed.
         internal const double HeartbeatSec = 15;
 
+        /// Looks at the course list a run waits out when the card it was told to play is not built
+        /// yet. The solo course list is filled in pieces: the built-in cards first, then the cards
+        /// another mod appends - Course Studio's imported courses arrive that way, and its own
+        /// loader says a course is added only once its scene bundle is read. A run that presses the
+        /// last card of a half-built list plays some other hole, so a run asked for a card by
+        /// position waits for the list to finish. After this many looks it presses what is there
+        /// and says so, because a list that never grew is a list with nothing to wait for.
+        internal const int ListBuildWaitLooks = 12;
+
         // ---- what the run has done, and where it is ----
         private enum Stage { Waiting, Walking, Throwing, Done }
         private static Stage _stage = Stage.Waiting;
@@ -100,6 +109,7 @@ namespace TechDiscInput
         private static double _askedRowAt;
         private static int _restartsAtAsk;
         private static string _dumped = "";
+        private static int _listWaitLooks;
         private static readonly Dictionary<string, double> _pressedAt = new Dictionary<string, double>();
         private static readonly Dictionary<string, PropertyInfo> _textProps = new Dictionary<string, PropertyInfo>();
 
@@ -116,9 +126,14 @@ namespace TechDiscInput
                    $"whose text matches '{CourseNeedle}'" +
                    (CardIndex >= 0 ? $" (or card {CardIndex} of the list, by position)" : "") +
                    (string.IsNullOrWhiteSpace(LayoutNeedle) ? "" : $", picks the layout matching '{LayoutNeedle}'") +
-                   $", and throws one row of {ThrowScript.FilePath ?? "the script file"} per tee, asking for the next row " +
-                   $"{ThrowAfterSec:0.#} s after the tee reads ready. It presses at most {MaxPresses} buttons and " +
-                   $"refuses to press anything once a hole is loaded.";
+                   (string.IsNullOrWhiteSpace(ThrowScript.FilePath)
+                       ? ", and with no script file it swings the game's own controls once on the tee - " +
+                         "nothing armed, so the throw's numbers are the game's"
+                       : $", and throws one row of {ThrowScript.FilePath} per tee") +
+                   $", asking for the next throw {ThrowAfterSec:0.#} s after the tee reads ready. It presses at most " +
+                   $"{MaxPresses} buttons and refuses to press anything once a hole is loaded, and it waits up to " +
+                   $"{ListBuildWaitLooks} looks for a card it was told to play when the course list is still being " +
+                   $"built, because another mod appends its courses after the built-in ones.";
         }
 
         /// Called every frame from the injected frame loop, which is on a DontDestroyOnLoad object
@@ -344,24 +359,42 @@ namespace TechDiscInput
                              Find(cards, b => MatchesNeedle(b, CourseNeedle));
                 if (byText != null)
                 {
+                    _listWaitLooks = 0;
                     whyNot = $"the course list holds {cards.Count} card(s) and '{CourseNeedle}' is one of them " +
                              "(matched against the card's label and the course data its components carry)";
                     return byText;
                 }
                 if (CardIndex >= 0 && CardIndex < cards.Count)
                 {
+                    _listWaitLooks = 0;
                     whyNot = $"the course list holds {cards.Count} card(s) and card {CardIndex} of them, in the " +
                              $"order they were built, is the one this run was told to play " +
                              $"(Debug.AutoRunCardIndex), because none matched '{CourseNeedle}'";
                     return cards[CardIndex];
+                }
+                // The card this run was told to play is not in the list yet: a course another mod
+                // appends arrives after the built-in cards, so a list of five cards is a list still
+                // being built, and pressing its last card plays the wrong hole.
+                if (CardIndex >= 0 && _listWaitLooks < ListBuildWaitLooks)
+                {
+                    _listWaitLooks++;
+                    whyNot = $"the course list holds {cards.Count} card(s) but card {CardIndex} of them is not built " +
+                             $"yet, so this look presses nothing (wait {_listWaitLooks} of {ListBuildWaitLooks}): " +
+                             "a course another mod appends arrives after the built-in cards, and pressing the last " +
+                             "card of a list still being built plays a hole this run did not ask for";
+                    return null;
                 }
                 // A card is added at the end of the solo course list by DrivingRangeWorld, so the
                 // last card built is the range's - and the cards are sorted into the order they
                 // were built above, because FindObjectsByType's order is not that order and a run
                 // thrown on somebody else's hole is a run whose field is not the range.
                 whyNot = $"the course list holds {cards.Count} card(s), none of whose text or data matched " +
-                         $"'{CourseNeedle}' and no card index was given, so the last card built is played - " +
-                         "the range card is appended to the solo course list, and if this is not the range " +
+                         $"'{CourseNeedle}'" +
+                         (CardIndex >= 0
+                             ? $" and card {CardIndex} of them was never built within {ListBuildWaitLooks} looks at " +
+                               "the list, so the last card built is played"
+                             : " and no card index was given, so the last card built is played") +
+                         " - the range card is appended to the solo course list, and if this is not the range " +
                          "then Debug.AutoRunCourseCard or Debug.AutoRunCardIndex has to name it";
                 return cards[cards.Count - 1];
             }
@@ -638,10 +671,26 @@ namespace TechDiscInput
             var next = ThrowScript.Armed + 1;
             if (!ThrowScript.Enabled)
             {
+                // No rows to throw: the run swings the game's own controls once. Nothing is armed,
+                // so the launch numbers are the game's own and the log says `source=game controls`,
+                // which is the throw a person at the keyboard makes. A run that only walks to a tee
+                // and warns proves nothing about the game's own throw completion, and injected keys
+                // reach Unity only while this desktop owns the foreground - which is why the swing
+                // is asked for from inside, the same way a row is asked for.
                 _stage = Stage.Done;
-                Warn("auto-run: the tee is ready but Debug.ThrowScriptFile names no file, so there is " +
-                               "nothing to throw. A run needs its rows: the auto-run walks to the tee, the file " +
-                               "says what to throw there.");
+                if (TechDiscInputPlugin.ScriptedThrow.AskForArmedThrow("auto-run swing (no script file)"))
+                {
+                    _rowsAsked = 1;
+                    Say("auto-run: no script file names rows, so this run swung the game's own controls once " +
+                        "and stops here: nothing was armed onto the disc, so the throw's numbers are the " +
+                        "game's, and `throw landed:` is the game's own completion of that swing.");
+                }
+                else
+                {
+                    Warn("auto-run: the tee is ready but Debug.ThrowScriptFile names no file, and the swing " +
+                         "was refused - the line above says why. A run needs its rows for more than one throw: " +
+                         "the auto-run walks to the tee, the file says what to throw there.");
+                }
                 return;
             }
 
