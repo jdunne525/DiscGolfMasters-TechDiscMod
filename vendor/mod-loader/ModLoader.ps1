@@ -1003,6 +1003,22 @@ function Test-DgmProtectedFile([string]$Path) {
     return $false
 }
 
+# Whether a file under the loader is one the loader never shipped: a plugin's config in
+# BepInEx\config, or any log. BepInEx writes the config folder and its log when the game runs, and
+# a mod's own uninstall keeps its config and its log so that a reinstall comes back to the settings
+# the player left - including the play token, which is pasted once. If the loader's own removal
+# deleted them, uninstalling both mods would cost that token and the fix would be invisible until
+# someone reinstalled. The loader takes the runtime it installed and the folders that end up empty;
+# it does not answer for a mod's settings.
+function Test-DgmNotLoaderFile([string]$Path) {
+    if ([string]::IsNullOrEmpty($Path)) { return $false }
+    $full = try { [System.IO.Path]::GetFullPath($Path) } catch { return $true }
+    foreach ($part in $full.Split([char]92)) {
+        if ($part -ieq 'config') { return $true }
+    }
+    return $full.EndsWith('.log', [System.StringComparison]::OrdinalIgnoreCase)
+}
+
 # Delete one file, reporting what happened rather than assuming it. A file another process holds,
 # or a file that is not there, is said by name; the record of what remains is what the next run
 # finishes.
@@ -1155,6 +1171,10 @@ function Remove-DgmLoader {
         foreach ($file in @(Get-ChildItem -LiteralPath $dir -File -Recurse -Force -ErrorAction SilentlyContinue)) {
             if (Test-DgmProtectedFile $file.FullName) {
                 $actions += @{ Action = 'kept'; Path = $file.FullName; Reason = 'player data' }
+                continue
+            }
+            if (Test-DgmNotLoaderFile $file.FullName) {
+                $actions += @{ Action = 'kept'; Path = $file.FullName; Reason = 'a mod''s settings, not the loader''s' }
                 continue
             }
             $actions += Remove-DgmTrackedFile -Path $file.FullName -DryRun:$DryRun

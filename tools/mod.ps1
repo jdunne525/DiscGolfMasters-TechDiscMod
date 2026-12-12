@@ -419,18 +419,44 @@ if ($Build) {
 # Install is the one action that puts the mod in. The loader and the plugin are checked before
 # the ini is written, so an installed game folder always loads something rather than nothing.
 function Install-Mod {
+    # A recorded home can be an emptied one: uninstalling the last mod took the loader and this mod's
+    # dll out of it, and the record stays so the next install comes back to the same folder rather
+    # than into a checkout's scratch folder. This repo's build folder holds both, so the install
+    # brings them back instead of sending the player to a build step.
+    $stage = DgmPath $RepoDir '_sandbox\deploy-il2cpp'
+    if ((-not (Test-Path $plugin)) -and (Test-Path (DgmPath $stage 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll'))) {
+        New-Item -ItemType Directory -Force -Path (DgmPath $DeployDir 'BepInEx\plugins') | Out-Null
+        Copy-Item -LiteralPath (DgmPath $stage 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll') `
+                  -Destination $plugin -Force
+        foreach ($cfg in @('tuned-flight.cfg', 'tuned-flight-all-discs.cfg')) {
+            if (Test-Path (DgmPath $stage "BepInEx\config\$cfg")) {
+                Copy-Item -LiteralPath (DgmPath $stage "BepInEx\config\$cfg") `
+                          -Destination (DgmPath $DeployDir "BepInEx\config\$cfg") -Force
+            }
+        }
+        Write-Host "  the plugin came from this repo's build folder $stage"
+    }
     if (-not (Test-Path $plugin)) {
         throw "no TechDiscInput.Il2Cpp.dll in $DeployDir\BepInEx\plugins - run tools\build-deploy-il2cpp.ps1 (or mod.ps1 -Action install -Build)."
     }
-    if (-not (Test-Path (DgmPath $DeployDir 'BepInEx\core'))) {
-        throw "the deploy folder $DeployDir has no BepInEx - the mod cannot load from it. Re-run tools\build-deploy-il2cpp.ps1."
+    # The loader's own files come from a folder that holds the whole runtime: the home itself when it
+    # still has one, this repo's build folder when an uninstall emptied the home.
+    $loaderPackage = ''
+    if ((-not (Test-Path (DgmPath $DeployDir 'BepInEx\core'))) -and (Test-Path (DgmPath $stage 'BepInEx\core'))) {
+        $loaderPackage = $stage
+        Write-Host "  $DeployDir has no BepInEx - this install brings the loader into it, from $stage"
+    }
+    elseif (-not (Test-Path (DgmPath $DeployDir 'BepInEx\core'))) {
+        throw "the deploy folder $DeployDir has no BepInEx, and no folder here holds one - the mod cannot load from it. Re-run tools\build-deploy-il2cpp.ps1."
     }
     if ((-not (Is-Installed)) -or ((Game-Folder-State).IniIsLoader)) {
         # Either nothing is installed yet, or what is installed loads through the shared mod loader.
         # Both go through install-mod.ps1: it asks the loader for the game folder's two files, which
         # records this mod beside the other one and leaves the loader's own enabled line alone.
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-mod.ps1') `
-            -GameDir $GameDir -RepoDir $RepoDir -DeployDir $DeployDir
+        # `-File` drops an empty argument, so the package is only passed when there is one.
+        $installArgs = @('-GameDir', $GameDir, '-RepoDir', $RepoDir, '-DeployDir', $DeployDir)
+        if ($loaderPackage) { $installArgs += @('-LoaderPackage', $loaderPackage) }
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-mod.ps1') @installArgs
         if ($LASTEXITCODE -ne 0) { throw "install-mod.ps1 failed ($LASTEXITCODE)" }
         return
     }

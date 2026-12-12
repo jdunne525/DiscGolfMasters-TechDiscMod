@@ -44,6 +44,10 @@ param(
     # a loader - core, coreclr, the game's ini and shim - appearing inside the repo's own scratch
     # folder.
     [string]$LoaderRoot = '',
+    # The folder holding the loader's own files (BepInEx core, the .NET coreclr runtime, the shim) when
+    # the loader has to be brought and the deploy folder is not itself a package - which is the case
+    # after a full uninstall emptied this mod's home, where the build was staged elsewhere.
+    [string]$LoaderPackage = '',
     [switch]$DryRun,
     [switch]$Force
 )
@@ -76,14 +80,28 @@ $shimSrc = DgmPath $DeployDir 'winhttp.dll'
 $loader  = DgmPath $DeployDir 'BepInEx\core\BepInEx.Unity.IL2CPP.dll'
 $coreclr = DgmPath $DeployDir 'dotnet\coreclr.dll'
 $corlibDir = DgmPath $DeployDir 'dotnet'
-# The core and the runtime have to be in the deploy folder to bring a loader from it. The shim is
-# only needed to bring one: a loader that is already in place has its shim in the game folder, and
-# requiring a second copy beside its BepInEx would refuse the install of a mod coming second.
+# The folder the loader's files come from: the deploy folder, or the package named with
+# -LoaderPackage when the build was staged away from the loader's home - which is what an install
+# that follows a full uninstall needs, because that uninstall took the runtime out of the home and
+# left the build in this repo's build folder.
+$PackageDir = if ($LoaderPackage) { Resolve-DgmAbsPath $LoaderPackage } else { $DeployDir }
+$pkgLoader  = DgmPath $PackageDir 'BepInEx\core\BepInEx.Unity.IL2CPP.dll'
+$pkgCoreclr = DgmPath $PackageDir 'dotnet\coreclr.dll'
+if ($PackageDir -ne $DeployDir) {
+    $loader = $pkgLoader
+    $coreclr = $pkgCoreclr
+    $corlibDir = DgmPath $PackageDir 'dotnet'
+    $shimSrc = DgmPath $PackageDir 'winhttp.dll'
+}
+# The core and the runtime have to be somewhere this install can copy from, to bring a loader from
+# it. The shim is only needed to bring one: a loader that is already in place has its shim in the
+# game folder, and requiring a second copy beside its BepInEx would refuse the install of a mod
+# coming second.
 foreach ($p in @($loader, $coreclr)) {
-    if (-not (Test-Path $p)) { throw "Missing $p - run tools\build-deploy-il2cpp.ps1 first (or unzip BepInEx 6 Unity.IL2CPP win-x64 into $DeployDir)." }
+    if (-not (Test-Path $p)) { throw "Missing $p - run tools\build-deploy-il2cpp.ps1 first (or unzip BepInEx 6 Unity.IL2CPP win-x64 into $PackageDir)." }
 }
 if (-not (Test-Path $shimSrc) -and -not (Test-Path (DgmPath $GameDir 'winhttp.dll'))) {
-    throw "Missing $shimSrc - run tools\build-deploy-il2cpp.ps1 first (or unzip BepInEx 6 Unity.IL2CPP win-x64 into $DeployDir)."
+    throw "Missing $shimSrc - run tools\build-deploy-il2cpp.ps1 first (or unzip BepInEx 6 Unity.IL2CPP win-x64 into $PackageDir)."
 }
 
 # The loader is the DiscGolfMasters_ModLoader repo, pinned under vendor\mod-loader: it owns the game
@@ -122,7 +140,9 @@ if ($UseLoader) {
     if (-not $LoaderRoot) { $LoaderRoot = $DeployDir }
     # A package is handed to the loader only when a loader has to be brought. A loader already here
     # needs no copy of its own files, whatever folder this script was pointed at.
-    $LoaderPackage = if (Test-DgmLoaderRoot $LoaderRoot) { '' } else { $DeployDir }
+    $LoaderPackage = if ($LoaderPackage) { $LoaderPackage }
+                     elseif (Test-DgmLoaderRoot $LoaderRoot) { '' }
+                     else { $DeployDir }
     # The plugin this install puts in the loader's plugin folder: the staged build first, and the
     # repo's own build output behind it, so an install onto a loader that is already here still
     # installs the dll this checkout built rather than leaving whatever older dll is in that folder.
