@@ -940,6 +940,9 @@ namespace TechDiscInput
                 (UnityAction<UnityEngine.SceneManagement.Scene, UnityEngine.SceneManagement.LoadSceneMode>)
                     DrivingRangeSceneLoaded;
             Log.LogInfo($"Harmony patches applied: {harmony.GetPatchedMethods().Count()}");
+            // What else loads through this loader, and which of it sits on the game's throw. Said at
+            // load rather than after a round nobody could explain: see Coexistence.cs.
+            Coexistence.ReportAtLoad();
 
             _powerListener = (UnityAction<Vector2>)OnPowerInputChanged;
             InputHandler.onPowerInputChanged.AddListener(_powerListener);
@@ -1398,6 +1401,10 @@ namespace TechDiscInput
                 // game's distance is a line to the final lie with the roll inside it, which is
                 // not the quantity a simulated path ends at, so both halves are recorded.
                 FlightRecorder.BeginThrow(__instance, t);
+                // The watch on this disc's completion: launch: above is written, throw landed: below
+                // is the game's own Throw.ThrowComplete. A disc that never gets that line is said by
+                // Coexistence.Tick rather than left as a round that simply did not advance.
+                Coexistence.NoteLaunch($"disc={DiscName(t)}, source={LaunchState.Source}, putt={t.isPutt}");
             }
 
             /// <summary>
@@ -1433,6 +1440,8 @@ namespace TechDiscInput
                     // the row was written, so the row carries it. Between throws the wind zone,
                     // the audio and the HUD get the hole's own reading back.
                     WindHarness.EndThrow();
+                    // The disc completed: the watch stops for it, and the next launch starts a new one.
+                    Coexistence.NoteComplete();
                 }
                 catch (Exception e)
                 {
@@ -2149,6 +2158,9 @@ namespace TechDiscInput
                 // A run that drives the game itself: walking the front end until a hole is loaded,
                 // then throwing the script file's rows. Off, this looks at nothing.
                 MeasurementRun.Tick(player);
+                // The throw that never finished, if this disc is flying past Coexistence.TimeoutSeconds:
+                // one error naming what is loaded here and the command that takes the other plugin out.
+                Coexistence.Tick(player);
                 // The switch on the keys that measure or drive the game rather than play it. Off, F9,
                 // F10, F12 and the repeat key are not read at all; the side step, the arrow keys and
                 // the flight cycle key are play controls and are read whatever this says.
