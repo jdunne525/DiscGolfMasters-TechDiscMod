@@ -173,8 +173,8 @@ switch ($Verb.ToLowerInvariant()) {
         } else {
             ''
         }
-        Install-DgmLoader -GameDir $game -LoaderRoot $root -SourceDir $loaderSource -BroughtInBy $modName `
-            -ModulePath $module | Out-Host
+        Show-Actions (Install-DgmLoader -GameDir $game -LoaderRoot $root -SourceDir $loaderSource -BroughtInBy $modName `
+            -ModulePath $module)
         if ($sourceDll -ne $targetDll) {
             New-Item -ItemType Directory -Force -Path $pluginDir | Out-Null
             Copy-Item -LiteralPath $sourceDll -Destination $targetDll -Force
@@ -182,16 +182,27 @@ switch ($Verb.ToLowerInvariant()) {
         $configPath = DgmPath $root 'BepInEx\config\com.techdisc.input.cfg'
         $modVersion = Read-FirstLine (Join-Path $RepoDir 'mod-version.txt')
         if (-not $modVersion) { $modVersion = [string](Get-Item -LiteralPath $targetDll).VersionInfo.FileVersion }
-        Register-DgmMod -GameDir $game -LoaderRoot $root -ModId $modId -Name $modName `
+        $recordResult = Register-DgmMod -GameDir $game -LoaderRoot $root -ModId $modId -Name $modName `
             -Version $modVersion -PluginPath $targetDll `
             -Files @($targetDll) -Keep @($configPath, (DgmPath $root 'BepInEx\LogOutput.log')) `
-            -Installer 'TechDiscMod install-mod.ps1' -RecordFile (Join-Path $RepoDir '.techdisc-game-dir.txt') | Out-Host
+            -Installer 'TechDiscMod install-mod.ps1' -RecordFile (Join-Path $RepoDir '.techdisc-game-dir.txt')
+        Write-Host ('  {0,-10} {1} v{2}' -f 'registered', $recordResult.Mod['id'], $recordResult.Mod['version'])
+        Write-Host ('  {0,-10} {1}' -f 'registry', $recordResult.Registry)
         if (-not $SkipRecord) {
             Set-Content -LiteralPath (Join-Path $RepoDir '.techdisc-game-dir.txt') -Value $game -Encoding ASCII
         }
+        # The switch is the player's and it survives an update: a dll copied over a mod that is
+        # switched off ends up renamed aside, and one file is left rather than a dll beside its own
+        # renamed copy. The loader's library decides this, so this mod and the other one agree.
+        foreach ($switchAction in @(Sync-DgmPluginSwitch -LoaderRoot $root -ModId $modId -PluginPath $targetDll)) {
+            Write-Host ('  {0,-10} {1}' -f $switchAction.Action, $(if ($switchAction.From) { "$($switchAction.From) -> $($switchAction.To)" } else { $switchAction.Path }))
+        }
         $audit = Join-Path $PSScriptRoot 'interop-audit.ps1'
+        $auditDll = if (Test-Path -LiteralPath $targetDll) { $targetDll }
+                    elseif (Test-Path -LiteralPath ($targetDll + '.disabled')) { $targetDll + '.disabled' }
+                    else { $targetDll }
         if (Test-Path -LiteralPath $audit -PathType Leaf) {
-            & $audit -Dll $targetDll -LoaderRoot $root -Quiet | Out-Host
+            & $audit -Dll $auditDll -LoaderRoot $root -Quiet | Out-Host
             if ($LASTEXITCODE -eq 7) {
                 Write-Host 'This build asks the installed game for a member its interop does not answer. Do not start the game with it installed.'
                 exit 7

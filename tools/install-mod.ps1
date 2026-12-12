@@ -135,8 +135,13 @@ if ($UseLoader) {
         return
     }
 
-    Install-DgmLoader -GameDir $GameDir -LoaderRoot $LoaderRoot -SourceDir $LoaderPackage `
-        -BroughtInBy 'TechDiscMod' -ModulePath $LoaderModule -Force:$Force | Out-Host
+    # The loader's own answer, said as lines rather than as the object it returns: an install log
+    # read by a person wants the file and the verb, not a rendered hashtable.
+    $loaderResult = Install-DgmLoader -GameDir $GameDir -LoaderRoot $LoaderRoot -SourceDir $LoaderPackage `
+        -BroughtInBy 'TechDiscMod' -ModulePath $LoaderModule -Force:$Force
+    foreach ($a in @($loaderResult.Actions)) {
+        Write-Host ('  {0,-10} {1}{2}' -f $a.Action, $a.Path, $(if ($a.Reason) { " ($($a.Reason))" } else { '' }))
+    }
 
     if ($targetDll -ne $sourceDll) {
         New-Item -ItemType Directory -Force -Path (DgmPath $LoaderRoot 'BepInEx\plugins') | Out-Null
@@ -154,10 +159,19 @@ if ($UseLoader) {
     $recordFile = Join-Path $RepoDir '.techdisc-game-dir.txt'
     $modVersion = (Get-Content -LiteralPath (Join-Path $RepoDir 'mod-version.txt') -ErrorAction SilentlyContinue | Select-Object -First 1)
     if (-not $modVersion) { $modVersion = [string](Get-Item -LiteralPath $targetDll).VersionInfo.FileVersion }
-    Register-DgmMod -GameDir $GameDir -LoaderRoot $LoaderRoot -ModId 'techdiscmod' -Name 'TechDiscMod' `
+    $recordResult = Register-DgmMod -GameDir $GameDir -LoaderRoot $LoaderRoot -ModId 'techdiscmod' -Name 'TechDiscMod' `
         -Version $modVersion -PluginPath $targetDll -Files @($targetDll) `
         -Keep @((DgmPath $LoaderRoot 'BepInEx\config\com.techdisc.input.cfg'), (DgmPath $LoaderRoot 'BepInEx\LogOutput.log')) `
-        -Installer 'tools\install-mod.ps1' -RecordFile $recordFile | Out-Host
+        -Installer 'tools\install-mod.ps1' -RecordFile $recordFile
+    Write-Host ('  {0,-10} {1} v{2}' -f 'registered', $recordResult.Mod['id'], $recordResult.Mod['version'])
+    Write-Host ('  {0,-10} {1}' -f 'registry', $recordResult.Registry)
+    # The switch is the player's and it survives an update: this install's dll takes the name the
+    # record says - renamed aside when the mod is switched off - and one file is left, not a dll
+    # beside its own renamed copy. The loader's library decides it, so both mods agree.
+    foreach ($switchAction in @(Sync-DgmPluginSwitch -LoaderRoot $LoaderRoot -ModId 'techdiscmod' -PluginPath $targetDll)) {
+        Write-Host ('  {0,-10} {1}' -f $switchAction.Action,
+            $(if ($switchAction.From) { "$($switchAction.From) -> $($switchAction.To)" } else { $switchAction.Path }))
+    }
     Set-Content -LiteralPath $recordFile -Value $GameDir -Encoding ASCII
     $loaderStatus = Get-DgmLoaderStatus -GameDir $GameDir -LoaderRoot $LoaderRoot
     Write-Host ('mods on this loader: ' + (@($loaderStatus.Mods | ForEach-Object { $_.Id }) -join ', '))

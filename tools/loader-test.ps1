@@ -141,6 +141,27 @@ $null = Run-Loader @('-Verb', 'enable', '-Mod', 'coursestudio', '-GameDir', $gam
 Check 'and both are back under their own names' ((Test-Path -LiteralPath $oursDll -PathType Leaf) -and (Test-Path -LiteralPath $courseDll -PathType Leaf))
 Check 'and nothing is left renamed aside' (-not (Test-Path -LiteralPath ($oursDll + '.disabled')) -and -not (Test-Path -LiteralPath ($courseDll + '.disabled')))
 
+# ---------------------------------------------------------------- an update over a switched-off mod
+Say '- installing this mod again while it is switched off keeps it switched off, and leaves one dll'
+$null = Run-Loader @('-Verb', 'disable', '-Mod', 'techdiscmod', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
+Write-File $oursDll 'a newer build'
+$synced = @(Sync-DgmPluginSwitch -LoaderRoot $deploy -ModId 'techdiscmod' -PluginPath $oursDll)
+Check 'and the dll this install brought took the name the switch says' `
+    ((-not (Test-Path -LiteralPath $oursDll)) -and (Test-Path -LiteralPath ($oursDll + '.disabled')))
+Check 'and one dll is left, not a dll beside its own renamed copy' `
+    (@(Get-ChildItem -LiteralPath (Join-Path $deploy 'BepInEx\plugins') -Filter 'TechDiscInput*' -File).Count -eq 1)
+Check 'and it is this install''s dll' ((Read-Text ($oursDll + '.disabled')).Trim() -eq 'a newer build')
+$offState = @(Get-DgmLoaderStatus -GameDir $game -LoaderRoot $deploy).Mods | Where-Object { $_.Id -eq 'techdiscmod' }
+Check 'and the record and the disk say the same thing' `
+    ((@($offState).Count -eq 1) -and (@($offState)[0].OnDisk -eq 'disabled') -and (-not (@($offState)[0].Enabled)))
+Check 'and a second run of the install changes nothing' (@(Sync-DgmPluginSwitch -LoaderRoot $deploy -ModId 'techdiscmod' -PluginPath $oursDll).Count -eq 0)
+$null = Run-Loader @('-Verb', 'enable', '-Mod', 'techdiscmod', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
+Check 'and one command brings it back, still the newer dll' `
+    ((Test-Path -LiteralPath $oursDll) -and ((Read-Text $oursDll).Trim() -eq 'a newer build') -and
+     (-not (Test-Path -LiteralPath ($oursDll + '.disabled'))))
+$null = Run-Loader @('-Verb', 'disable', '-Mod', 'techdiscmod', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
+$null = Run-Loader @('-Verb', 'enable', '-Mod', 'techdiscmod', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
+
 # ---------------------------------------------------------------- uninstall ours alone
 Say '- uninstalling this mod leaves Course Studio installed and loading'
 $run = Run-Loader @('-Verb', 'uninstall', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
