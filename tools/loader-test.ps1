@@ -55,6 +55,7 @@ function New-DeployFolder([string]$Dir) {
     Write-File (Join-Path $Dir 'BepInEx\core\BepInEx.Unity.IL2CPP.dll') 'core'
     Write-File (Join-Path $Dir 'BepInEx\core\0Harmony.dll') 'harmony'
     Write-File (Join-Path $Dir 'dotnet\coreclr.dll') 'runtime'
+    Write-File (Join-Path $Dir 'dotnet\System.Private.CoreLib.dll') 'corlib'
     Write-File (Join-Path $Dir 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll') 'techdisc'
     [System.IO.File]::WriteAllBytes((Join-Path $Dir 'winhttp.dll'),
         [System.Text.Encoding]::ASCII.GetBytes('PE stub Doorstop.Entrypoint:Start hands the process to doorstop.dll'))
@@ -277,6 +278,28 @@ Add-Type -OutputAssembly (Join-Path $Dir 'good\P.dll') -OutputType Library `
     Say '       (no pwsh on this machine: the interop audit needs PowerShell 7)'
     $script:fail += 3
 }
+
+# ---- where an install goes when nothing names a loader ------------------------------------------
+
+# Both mods uninstalled leaves the game folder with no ini, and an install run from a checkout then
+# answered the checkout's own staging folder - and brought a whole loader, core, coreclr and the game
+# folder's shim, into a folder whose job is to hold what is staged for an install. The folder the last
+# install used is recorded, and that record answers before the staging folder does.
+. (Join-Path $repoRoot 'tools\dgm-paths.ps1')
+$homeRepo = Join-Path $scratch 'home-repo'
+$homeReal = Join-Path $scratch 'home-real'
+Write-File (Join-Path $homeReal 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll') 'plugin'
+Write-File (Join-Path $homeRepo 'mod-home.txt') $homeReal
+Check 'the folder the last install used answers when no ini does' `
+    ((Resolve-DgmDeployDir -GameDir '' -RepoDir $homeRepo) -eq $homeReal)
+Write-File (Join-Path $homeRepo 'mod-home.txt') (Join-Path $scratch 'home-deleted')
+Check 'a record naming a folder that is gone answers nothing' `
+    ((Resolve-DgmDeployDir -GameDir '' -RepoDir $homeRepo) -eq (Join-Path $homeRepo '_sandbox\deploy-il2cpp'))
+$recorded = Set-DgmModHomeRecord -RepoDir $homeRepo -DeployDir $homeReal
+Check 'and the install writes that record' ((Read-Text $recorded).Trim() -eq $homeReal)
+$before = Read-Text $recorded
+Set-DgmModHomeRecord -RepoDir $homeRepo -DeployDir $homeReal | Out-Null
+Check 'and writing it again changes nothing' ((Read-Text $recorded) -eq $before)
 
 if ($Keep) { Say "scratch kept at $scratch" }
 else {

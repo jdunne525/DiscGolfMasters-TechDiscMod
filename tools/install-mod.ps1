@@ -23,6 +23,7 @@
 #   powershell -File tools\install-mod.ps1 -GameDir "G:\Games\steam_joe\steamapps\common\Disc Golf Masters"
 #   powershell -File tools\install-mod.ps1                       # finds the install itself
 #   powershell -File tools\install-mod.ps1 -GameDir "<install>" -DeployDir "<BepInEx folder>"
+#   powershell -File tools\install-mod.ps1 -DeployDir "<staged build>" -LoaderRoot "<loader home>"
 #   powershell -File tools\install-mod.ps1 -DryRun               # say what would be written
 #
 # An install is switched on: `enabled = true`, because there is no on/off switch to press
@@ -37,6 +38,12 @@ param(
     [string]$GameDir,
     [string]$RepoDir = '',
     [string]$DeployDir = '',
+    # Where the loader lives, when it is not the deploy folder: an external deploy folder that holds
+    # the loader's files, with the build staged somewhere else. Without this, an install that has to
+    # bring a loader brings it into the folder holding the staged build, which on this machine meant
+    # a loader - core, coreclr, the game's ini and shim - appearing inside the repo's own scratch
+    # folder.
+    [string]$LoaderRoot = '',
     [switch]$DryRun,
     [switch]$Force
 )
@@ -59,6 +66,11 @@ if (-not (Test-DgmIl2Cpp $GameDir)) {
 }
 
 if (-not $DeployDir) { $DeployDir = Resolve-DgmDeployDir -GameDir $GameDir -RepoDir $RepoDir }
+# A path handed in relative - `_sandbox\deploy-il2cpp` - is joined against whatever folder a copy
+# runs from, and the loader's own file copies then land under a mangled path inside the loader root.
+# Both folders are made absolute here, so the same command answers the same way from anywhere.
+if ($DeployDir) { $DeployDir = Resolve-DgmAbsPath $DeployDir }
+if ($LoaderRoot) { $LoaderRoot = Resolve-DgmAbsPath $LoaderRoot }
 
 $shimSrc = DgmPath $DeployDir 'winhttp.dll'
 $loader  = DgmPath $DeployDir 'BepInEx\core\BepInEx.Unity.IL2CPP.dll'
@@ -101,7 +113,13 @@ if ($UseLoader) {
     # folder the game no longer reads, which is what happened when this script used $DeployDir
     # whatever the ini said.
     $foundRoot = Resolve-DgmLoaderRoot -GameDir $GameDir
-    $LoaderRoot = if ($foundRoot -and (Test-DgmLoaderRoot $foundRoot)) { $foundRoot } else { $DeployDir }
+    # -LoaderRoot when the caller names the loader's home; the game folder's ini when a loader is
+    # already in place, because the mod that installs second installs onto it; then the mod's own
+    # folder; and only last the folder the build was staged in.
+    $LoaderRoot = if ($LoaderRoot) { $LoaderRoot }
+                  elseif ($foundRoot -and (Test-DgmLoaderRoot $foundRoot)) { $foundRoot }
+                  else { Resolve-DgmDeployDir -GameDir $GameDir -RepoDir $RepoDir }
+    if (-not $LoaderRoot) { $LoaderRoot = $DeployDir }
     # A package is handed to the loader only when a loader has to be brought. A loader already here
     # needs no copy of its own files, whatever folder this script was pointed at.
     $LoaderPackage = if (Test-DgmLoaderRoot $LoaderRoot) { '' } else { $DeployDir }
@@ -236,6 +254,13 @@ if (-not $UseLoader) {
     Copy-Item $shimSrc (DgmPath $GameDir 'winhttp.dll') -Force
     Set-Content -Path $IniPath -Value $ini -Encoding ASCII
 }
+
+# Where the loader went, recorded for the next run: an uninstall of both mods takes the game
+# folder's ini out, and without this record the next install answers the repo's own staging folder
+# and brings a loader into it. mod-home.txt is gitignored - it names this machine, not the source.
+$installedHome = $(if ($UseLoader) { $LoaderRoot } else { $DeployDir })
+$homeRecord = Set-DgmModHomeRecord -RepoDir $RepoDir -DeployDir $installedHome
+if ($homeRecord) { Write-Host ('  {0,-10} {1}' -f 'mod-home', $homeRecord) }
 
 Write-Host "Mod installed into $GameDir"
 Write-Host "  backend: IL2CPP (BepInEx 6)"

@@ -119,3 +119,4 @@ tools/acceptance/cfg/
 # hold one machine's paths - the same reason game-folder.txt is not committed.
 loader-repo.txt
 .techdisc-game-dir.txt
+mod-home.txt

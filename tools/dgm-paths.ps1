@@ -104,6 +104,23 @@ function DgmPath([string]$Base, [string]$Tail) {
     $Base.TrimEnd('\') + '\' + $Tail
 }
 
+# A path as an absolute one, resolved against where PowerShell stands rather than where the process
+# started - Windows PowerShell keeps those two apart, and `.Provider.Path` answers nothing for a plain
+# location. A folder handed in relative is otherwise joined into copies as a relative string, and a
+# file's own full path minus that relative prefix names a tail that is not a tail: one install wrote
+# BepInEx\core\cMod\_sandbox\deploy-il2cpp\... into a real loader that way.
+function Resolve-DgmAbsPath([string]$Path) {
+    if ([string]::IsNullOrEmpty($Path)) { return '' }
+    try {
+        if ([System.IO.Path]::IsPathRooted($Path)) { return [System.IO.Path]::GetFullPath($Path) }
+        $here = (Get-Location -PSProvider FileSystem).Path
+        if (-not $here) { $here = [System.IO.Directory]::GetCurrentDirectory() }
+        return [System.IO.Path]::GetFullPath((DgmPath $here $Path))
+    } catch {
+        return $Path
+    }
+}
+
 function Get-DgmSteamInstallPaths {
     $paths = @()
     foreach ($key in @(
@@ -381,6 +398,40 @@ function Find-DgmModHomeDir {
 
 # ---- the deploy folder: where BepInEx, the plugin dll, its config and its log live -------
 
+# The record of the folder this repo's install last put the loader in. It is written by
+# tools\install-mod.ps1 and read back when nothing else answers - which is the moment right after
+# both mods were uninstalled: the game folder's ini is gone, and the mod's own folder still holds
+# the player's Course Studio data and the setup program. Without the record, an install run from a
+# repo checkout answers rule 4 - the repo's own staging folder - and brings a whole loader, core and
+# coreclr and a copy of the shim, into a folder whose job is to hold what is staged for an install.
+# A record naming a folder that is not there any more answers nothing: it is a folder that was
+# deleted, not a folder to go back to.
+function Get-DgmModHomeRecordPath([string]$RepoDir) {
+    if (-not $RepoDir) { return '' }
+    return (DgmPath $RepoDir 'mod-home.txt')
+}
+
+function Read-DgmModHomeRecord([string]$RepoDir) {
+    $path = Get-DgmModHomeRecordPath $RepoDir
+    if (-not $path -or (-not (Test-Path -LiteralPath $path -PathType Leaf))) { return '' }
+    $folder = (Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue).Trim()
+    if (-not $folder) { return '' }
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { return '' }
+    return $folder
+}
+
+function Set-DgmModHomeRecord([string]$RepoDir, [string]$DeployDir) {
+    $path = Get-DgmModHomeRecordPath $RepoDir
+    if (-not $path -or (-not $DeployDir)) { return '' }
+    $previous = ''
+    if (Test-Path -LiteralPath $path -PathType Leaf) {
+        $previous = (Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue).Trim()
+    }
+    if ($previous -eq $DeployDir) { return $path }
+    Set-Content -LiteralPath $path -Value $DeployDir -Encoding ASCII
+    return $path
+}
+
 # The deploy folder an ini names: target_assembly gives BepInEx\core, coreclr_path gives dotnet, and
 # both sit under the deploy folder. The loader the ini names has to be there - an ini an uninstall
 # left behind names a loader that has gone, and answering it would aim every command at a folder
@@ -432,6 +483,12 @@ function Resolve-DgmDeployDir {
     #    the one holding the TechDiscMod folder these scripts run from
     $modHome = Find-DgmModHomeDir
     if ($modHome) { return $modHome }
+
+    # 3b. the folder this repo's install last used, when nothing above answers. Rule 4 is a staging
+    #     folder, not a home: bringing a loader into it writes core, coreclr and the game folder's
+    #     ini and shim into a checkout's scratch folder.
+    $recorded = Read-DgmModHomeRecord $RepoDir
+    if ($recorded) { return $recorded }
 
     # 4. a repo build: the sandbox deploy folder tools\build-deploy-il2cpp.ps1 fills
     if ($RepoDir) { return (DgmPath $RepoDir '_sandbox\deploy-il2cpp') }

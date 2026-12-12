@@ -90,11 +90,20 @@ namespace TechDiscInput
         /// Looks at the course list a run waits out when the card it was told to play is not built
         /// yet. The solo course list is filled in pieces: the built-in cards first, then the cards
         /// another mod appends - Course Studio's imported courses arrive that way, and its own
-        /// loader says a course is added only once its scene bundle is read. A run that presses the
-        /// last card of a half-built list plays some other hole, so a run asked for a card by
-        /// position waits for the list to finish. After this many looks it presses what is there
-        /// and says so, because a list that never grew is a list with nothing to wait for.
-        internal const int ListBuildWaitLooks = 12;
+        /// loader says a course is added only once its scene bundle is read, which on a machine with
+        /// gigabytes of imported maps is tens of seconds. A run that presses the last card of a
+        /// half-built list plays some other hole, so a run asked for a card - by name or by position
+        /// - waits for the list to finish. Every look that finds the list bigger than the last
+        /// restarts the wait, because a growing list has something still to arrive; a wait of
+        /// ListBuildWaitLooks looks with no growth is a list with nothing to wait for, and then it
+        /// presses what is there and says so.
+        internal const int ListBuildWaitLooks = 30;
+        /// How far apart the looks of that wait are. The walk's own look is Debug.AutoRunStepSec;
+        /// waiting on a bundle costs a look every four seconds rather than twelve log lines a minute.
+        internal const double ListBuildWaitSec = 4.0;
+        /// The whole wait, however much the list keeps growing: a run that never finds its card has
+        /// to stop somewhere and play a hole rather than sit at the course list forever.
+        internal const int ListBuildWaitTotalLooks = 90;
 
         // ---- what the run has done, and where it is ----
         private enum Stage { Waiting, Walking, Throwing, Done }
@@ -110,6 +119,9 @@ namespace TechDiscInput
         private static int _restartsAtAsk;
         private static string _dumped = "";
         private static int _listWaitLooks;
+        private static int _listWaitTotalLooks;
+        private static int _lastListCount;
+        private static bool _waitedForList;
         private static readonly Dictionary<string, double> _pressedAt = new Dictionary<string, double>();
         private static readonly Dictionary<string, PropertyInfo> _textProps = new Dictionary<string, PropertyInfo>();
 
@@ -272,6 +284,9 @@ namespace TechDiscInput
             var want = PickTarget(buttons, out var why);
             if (want == null)
             {
+                // a look spent waiting for a card another mod has not appended yet is a look that
+                // does not need to look again in a second: the wait sets its own cadence
+                if (_waitedForList) _nextAt = Math.Max(_nextAt, now + ListBuildWaitSec);
                 Say($"auto-run: {why}, so nothing is pressed this look");
                 return;
             }
@@ -304,6 +319,8 @@ namespace TechDiscInput
         /// `whyNot` when nothing on the screen is the next thing to press.</summary>
         private static ButtonInfo PickTarget(List<ButtonInfo> buttons, out string whyNot)
         {
+            // says whether THIS look waited on the course list, so Step spaces only a waiting look
+            _waitedForList = false;
             // A dialog first: while one is up the game takes no other input, and the build pops
             // "GAME MODIFICATION DETECTED" on launch because it is a modded install.
             var dialog = Find(buttons, b => LooksLikeDismiss(b));
@@ -373,15 +390,27 @@ namespace TechDiscInput
                     return cards[CardIndex];
                 }
                 // The card this run was told to play is not in the list yet: a course another mod
-                // appends arrives after the built-in cards, so a list of five cards is a list still
-                // being built, and pressing its last card plays the wrong hole.
-                if (CardIndex >= 0 && _listWaitLooks < ListBuildWaitLooks)
+                // appends arrives after the built-in cards, so a list of twelve cards can be a list
+                // still being built, and pressing its last card plays the wrong hole.
+                if (cards.Count > _lastListCount)
+                {
+                    // the list grew since the last look: something is still arriving, so the wait
+                    // this run has already spent says nothing about whether the card is coming
+                    _lastListCount = cards.Count;
+                    _listWaitLooks = 0;
+                }
+                if ((CourseNeedle.Length > 0 || CardIndex >= 0) &&
+                    _listWaitLooks < ListBuildWaitLooks && _listWaitTotalLooks < ListBuildWaitTotalLooks)
                 {
                     _listWaitLooks++;
-                    whyNot = $"the course list holds {cards.Count} card(s) but card {CardIndex} of them is not built " +
-                             $"yet, so this look presses nothing (wait {_listWaitLooks} of {ListBuildWaitLooks}): " +
-                             "a course another mod appends arrives after the built-in cards, and pressing the last " +
-                             "card of a list still being built plays a hole this run did not ask for";
+                    _listWaitTotalLooks++;
+                    _waitedForList = true;
+                    whyNot = $"the course list holds {cards.Count} card(s) but the card this run was told to play " +
+                             $"is not built yet, so this look presses nothing (wait {_listWaitLooks} of " +
+                             $"{ListBuildWaitLooks} at {ListBuildWaitSec:0.#} s, {_listWaitTotalLooks} of " +
+                             $"{ListBuildWaitTotalLooks} in all): a course another mod appends arrives after the " +
+                             "built-in cards, and pressing the last card of a list still being built plays a hole " +
+                             "this run did not ask for";
                     return null;
                 }
                 // A card is added at the end of the solo course list by DrivingRangeWorld, so the
@@ -391,9 +420,10 @@ namespace TechDiscInput
                 whyNot = $"the course list holds {cards.Count} card(s), none of whose text or data matched " +
                          $"'{CourseNeedle}'" +
                          (CardIndex >= 0
-                             ? $" and card {CardIndex} of them was never built within {ListBuildWaitLooks} looks at " +
+                             ? $" and card {CardIndex} of them was not built within {_listWaitTotalLooks} looks at " +
                                "the list, so the last card built is played"
-                             : " and no card index was given, so the last card built is played") +
+                             : $" and no card index was given, and the list did not grow within " +
+                               $"{_listWaitTotalLooks} looks at it, so the last card built is played") +
                          " - the range card is appended to the solo course list, and if this is not the range " +
                          "then Debug.AutoRunCourseCard or Debug.AutoRunCardIndex has to name it";
                 return cards[cards.Count - 1];
