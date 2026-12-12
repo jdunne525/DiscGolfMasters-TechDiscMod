@@ -2492,10 +2492,11 @@ environment variables):
   left no loader, and the game folder was back to no `doorstop_config.ini` and no `winhttp.dll`.
 
 **Tests.** Loader repo `tools\loader-test.ps1` `== 148 passed, 0 failed ==`. This repo:
-`tools\loader.cmd sync` `== 6 passed, 0 failed ==`, `tools\loader-test.cmd` `== 71 passed, 0 failed ==`,
+`tools\loader.cmd sync` `== 6 passed, 0 failed ==`, `tools\loader-test.cmd` `== 76 passed, 0 failed ==`,
 `tools\uninstall-test.cmd` `== 76 passed, 0 failed ==` (baseline kept), `tools\panel-test.cmd`
-`== 882 passed, 0 failed ==`, `installer\techdisc-mod.iss` compiles (`TechDiscMod-Setup-0.0.0+check.exe`,
-70.4 MB) and `_sandbox\iss-coexist-test.sh` `== 30 passed, 0 failed ==`. Course Studio:
+`== 882 passed, 0 failed ==`, `installer\techdisc-mod.iss` compiles (`TechDiscMod-Setup-0.1.69+dd464596.exe`,
+70.4 MB, from the version the deployed plugin carries) and `_sandbox\iss-coexist-test.sh`
+`== 30 passed, 0 failed ==`. Course Studio:
 `Tools\TestLoaderIntegration.ps1` `== 85 passed, 0 failed ==`,
 `Tools\TestBuildInstall.ps1 -ReferenceGameRoot <loader root>` passes both the fresh and the update case,
 `TestCleanModsToggle`, `TestAllModsToggle`, `TestGitIgnore`, `TestCourseConverters`,
@@ -2508,8 +2509,26 @@ compatible shared files, external TechDiscMod-style BepInEx, and preflight refus
 Windows PowerShell 5.1 has no `Expand-Archive`, which is why those three are reported from PowerShell 7
 rather than as failures.
 
-**Handed back.** Both plugin dlls present and enabled (`techdiscmod TechDiscMod enabled v0.1.65`,
-`coursestudio Course Studio enabled v0.5.118`), nothing renamed aside, the game not running, the game
-folder carrying the loader's ini and shim and nothing else of the mod, the play config written by
-`tools\mod.cmd play-normal`, and the 2.2 GB of imported maps and the courses beside them where they were
-found.
+Two more things this session settled in the tools, each with a fixture behind it: an install onto a
+loader that already carries this mod's plugin takes the dll staged for an install rather than the one
+already in the plugin folder - the deploy folder on this machine *is* the loader's home, so reading it
+first meant a fresh build never reached the game - and it says `same ... the plugin there is this build's
+file already` when the bytes match, so a second run of an install says what it did.
+`tools\build-installer.ps1 -Version <something else>` now refuses to run against a loader that has mods
+installed on it: compiling a setup program under a check version rewrote the plugin a person was playing
+with, and the refusal says to use `-NoBuild` or a scratch `-DeployDir`.
+
+**Handed back.** Both plugin dlls present and enabled (`coursestudio Course Studio enabled v0.5.118`,
+`techdiscmod TechDiscMod enabled v0.1.69+dd464596`), nothing renamed aside, the game not running, the
+game folder carrying the loader's `doorstop_config.ini` - `enabled = true` and
+`ignore_disable_switch = true`, pointing at `C:\Games\DiscGolfMasters_TechDiscMod` - and `winhttp.dll`,
+and nothing else of the mod; the play config written by `tools\mod.cmd play-normal` rather than the
+scratch file `_sandbox\cfg\keep-CSM.cfg`, because that file is a measurement setup with the harness
+switches on and the hand-back wanted a machine that plays normally; and the 2.2 GB of imported maps and
+the 5.5 MB of courses where they were found. The launch that ended the session, both plugins loaded:
+`Loading [TechDiscInput 0.1.69+dd464596]`,
+`Loading [Disc Golf Masters Custom Course Loader 0.5.118]`,
+`throw landed: distance=88.7 m (291.0 ft) basket=False putt=False penalized=False duration=7.3s
+disc=Explorer source=game controls`, `side step: the game has moved the player to its own lie at
+(529.3, 40.0, 586.2)`, then `Round scene hook: manager=RoundManager, course=258800,
+layout=custom_bonelab-711, custom=bonelab-711.` and `0` exceptions in 74 KB of log.
