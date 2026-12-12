@@ -143,22 +143,25 @@ if ($UseLoader) {
     $LoaderPackage = if ($LoaderPackage) { $LoaderPackage }
                      elseif (Test-DgmLoaderRoot $LoaderRoot) { '' }
                      else { $DeployDir }
-    # The plugin this install puts in the loader's plugin folder: the newest dll this checkout has,
-    # whichever folder the build staged it in. The deploy folder is a candidate too, but it is the
-    # loader's own home on this machine, so the file in it is the one already installed - reading it
-    # first would copy the old dll onto itself and leave the build this checkout just made unpacked.
+    # The plugin this install puts in the loader's plugin folder, in the order the folders mean: the
+    # staging folder tools\build-deploy-il2cpp.ps1 built for an install first, then the project's own
+    # build output. The deploy folder is a candidate last, because on a machine where this mod is
+    # installed it is the loader's home and the file in it is the one already installed - reading it
+    # first meant a fresh build never reached the plugin folder and the game kept loading the older
+    # dll. The project's build output is behind the staging folder for the same reason in another
+    # direction: tools\build-installer.ps1 compiles the plugin again under the version its setup
+    # program is named for, and that build is for the setup, not for this install.
     $pluginCandidates = @(
-        (DgmPath $DeployDir ('BepInEx\plugins\' + $DgmPluginDllName)),
         (Join-Path $RepoDir '_sandbox\deploy-il2cpp\BepInEx\plugins\TechDiscInput.Il2Cpp.dll'),
         (Join-Path $RepoDir 'bin\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.dll'),
-        (Join-Path $RepoDir 'src\TechDiscInput.Il2Cpp\bin\Release\net6.0\TechDiscInput.Il2Cpp.dll')
+        (Join-Path $RepoDir 'src\TechDiscInput.Il2Cpp\bin\Release\net6.0\TechDiscInput.Il2Cpp.dll'),
+        (DgmPath $DeployDir ('BepInEx\plugins\' + $DgmPluginDllName))
     )
     $targetDll = DgmPath $LoaderRoot ('BepInEx\plugins\' + $DgmPluginDllName)
     $targetFull = [System.IO.Path]::GetFullPath($targetDll)
     $available = @($pluginCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
     if (-not $available) { throw "no $DgmPluginDllName to install: run tools\build-deploy-il2cpp.ps1 first." }
     $sourceDll = @($available | Where-Object { [System.IO.Path]::GetFullPath($_) -ne $targetFull } |
-        Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc } -Descending |
         Select-Object -First 1)
     if (-not $sourceDll) {
         # nothing but the file already in that folder: this install has no newer build to put there,

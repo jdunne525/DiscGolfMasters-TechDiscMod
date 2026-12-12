@@ -66,6 +66,7 @@ $RepoDir = Split-Path -Parent $PSScriptRoot
 # so they cannot drift from each other. Imported as a module rather than dot-sourced: a dot-sourced
 # script runs in this script's scope and would write its own parameter defaults over $RepoDir.
 Import-Module (Join-Path $PSScriptRoot 'mod-version.psm1') -Force -Verbose:$false
+$AskedVersion = $Version
 if ($Version) {
     $Version = $Version.Trim()
     Write-Host "version: $Version (as asked for, with -Version)"
@@ -95,6 +96,18 @@ $OutDir = DgmPath $RepoDir 'installer'
 Write-Host "staging from: $DeployDir"
 
 if (-not $NoBuild) {
+    # The build writes its stamped dll into the staging folder, and on a machine where the mod is
+    # installed that folder is the loader's home - the folder the game loads from. A setup program
+    # compiled under a version someone named (-Version, e.g. a 0.0.0+check build made to prove the
+    # .iss compiles) would then leave the player holding a check build. Say so rather than doing it.
+    $liveDll = DgmPath $DeployDir 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll'
+    if ($AskedVersion -and (Test-Path -LiteralPath (DgmPath $DeployDir 'loader-mods.json') -PathType Leaf) -and
+        (Test-Path -LiteralPath $liveDll -PathType Leaf)) {
+        $liveStamp = [string]([System.Diagnostics.FileVersionInfo]::GetVersionInfo($liveDll).ProductVersion)
+        if ($liveStamp -and $liveStamp -ne $Version) {
+            throw "$DeployDir is a loader with mods installed on it, and its plugin says '$liveStamp'; building this setup under '$Version' would replace the plugin that game loads. Compile the setup from what is deployed with -NoBuild, or build into a staging folder of your own with -DeployDir <folder>."
+        }
+    }
     & (Join-Path $PSScriptRoot 'build-deploy-il2cpp.ps1') -DeployDir $DeployDir -GameDir $GameDir -ModVersion $Version
 }
 
