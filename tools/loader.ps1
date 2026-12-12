@@ -187,7 +187,7 @@ switch ($Verb.ToLowerInvariant()) {
             -Files @($targetDll) -Keep @($configPath, (DgmPath $root 'BepInEx\LogOutput.log')) `
             -Installer 'TechDiscMod install-mod.ps1' -RecordFile (Join-Path $RepoDir '.techdisc-game-dir.txt')
         Write-Host ('  {0,-10} {1} v{2}' -f 'registered', $recordResult.Mod['id'], $recordResult.Mod['version'])
-        Write-Host ('  {0,-10} {1}' -f 'registry', $recordResult.Registry)
+        Write-Host ('  {0,-10} {1}' -f $recordResult.Write['Action'], $recordResult.Write['Path'])
         if (-not $SkipRecord) {
             Set-Content -LiteralPath (Join-Path $RepoDir '.techdisc-game-dir.txt') -Value $game -Encoding ASCII
         }

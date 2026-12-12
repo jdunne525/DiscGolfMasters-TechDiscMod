@@ -164,7 +164,7 @@ if ($UseLoader) {
         -Keep @((DgmPath $LoaderRoot 'BepInEx\config\com.techdisc.input.cfg'), (DgmPath $LoaderRoot 'BepInEx\LogOutput.log')) `
         -Installer 'tools\install-mod.ps1' -RecordFile $recordFile
     Write-Host ('  {0,-10} {1} v{2}' -f 'registered', $recordResult.Mod['id'], $recordResult.Mod['version'])
-    Write-Host ('  {0,-10} {1}' -f 'registry', $recordResult.Registry)
+    Write-Host ('  {0,-10} {1}' -f $recordResult.Write['Action'], $recordResult.Write['Path'])
     # The switch is the player's and it survives an update: this install's dll takes the name the
     # record says - renamed aside when the mod is switched off - and one file is left, not a dll
     # beside its own renamed copy. The loader's library decides it, so both mods agree.
