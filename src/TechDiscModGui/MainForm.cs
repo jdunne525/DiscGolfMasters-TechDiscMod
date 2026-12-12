@@ -78,6 +78,9 @@ namespace TechDiscModGui
         private Label _lKeyState, _lKeyExpiry;
 
         private Button _btnInstall, _btnUninstall, _btnBuild, _btnRefresh;
+        private Button _btnLoaderStatus, _btnLoaderAdopt;
+        private Label _lLoader;
+        private FlowLayoutPanel _flowLoaderMods;
         private Button _btnStartGame, _btnStartSteam, _btnBrowse, _btnOpenDeploy, _btnOpenLog, _btnReadLog, _btnCancel;
         private Button _btnSaveKey, _btnPasteKey, _btnRemoveKey, _btnCheckKey;
         private TextBox _keyBox;
@@ -170,9 +173,10 @@ namespace TechDiscModGui
 
             _content.Controls.Add(BuildWhereItIs(), 0, 1);
             _content.Controls.Add(BuildInstallGroup(), 0, 2);
-            _content.Controls.Add(BuildSource(), 0, 3);
-            _content.Controls.Add(BuildApiKey(), 0, 4);
-            _content.Controls.Add(BuildOutput(), 0, 5);
+            _content.Controls.Add(BuildLoaderGroup(), 0, 3);
+            _content.Controls.Add(BuildSource(), 0, 4);
+            _content.Controls.Add(BuildApiKey(), 0, 5);
+            _content.Controls.Add(BuildOutput(), 0, 6);
 
             _status = WrapAt(new Label
             {
@@ -524,6 +528,110 @@ namespace TechDiscModGui
 
             g.Controls.Add(t);
             return g;
+        }
+
+        private GroupBox BuildLoaderGroup()
+        {
+            // The shared mod loader's own page: what loads through this loader, and the loader's
+            // verbs for each mod on it. The other mod is never touched by this panel's Uninstall -
+            // its enable, disable and uninstall go through tools\loader.ps1, on its id.
+            var g = Group("Mods on this loader");
+            var t = TwoColumn();
+
+            _lLoader = Value();
+            Row(t, "loader", _lLoader);
+
+            _flowLoaderMods = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Margin = new Padding(0, 2, 0, 2),
+            };
+            Span(t, _flowLoaderMods);
+
+            var flow = Buttons();
+            _btnLoaderStatus = Button("Loader status", async (_, _) => await LoaderRunAsync("loader status", "status", ""));
+            _btnLoaderAdopt = Button("Adopt an old install", async (_, _) => await LoaderRunAsync("adopt", "adopt", ""));
+            flow.Controls.Add(_btnLoaderStatus);
+            flow.Controls.Add(_btnLoaderAdopt);
+            Span(t, flow);
+
+            var note = Note(
+                "One loader loads both mods: doorstop_config.ini and winhttp.dll in the game folder, " +
+                "BepInEx and the .NET runtime, belong to the mod loader, not to either mod. Each mod is " +
+                "switched off by renaming its own plugin dll, and each mod's Uninstall removes only that " +
+                "mod's files - the loader goes only when the last mod is gone. Course Studio's courses, " +
+                "imported maps and editor are its player's data and no uninstall deletes them.");
+            Span(t, note);
+
+            g.Controls.Add(t);
+            return g;
+        }
+
+        /// One row per mod the loader recorded: its name, its version, what the next launch loads,
+        /// what an uninstall of it would remove, and the loader's verbs for it. Rebuilt on every
+        /// refresh, because what sits in the plugin folder is the truth and it can change between
+        /// refreshes.
+        private void RebuildLoaderRows(ModState st)
+        {
+            _flowLoaderMods.Controls.Clear();
+            var mods = st.LoaderMods;
+            if (mods.Count == 0)
+            {
+                _flowLoaderMods.Controls.Add(Note(st.LoaderRegistryPresent
+                    ? "the loader recorded no mod in it"
+                    : "no loader registry here. If this loader was put in before the mod loader repo " +
+                      "existed, press 'Adopt an old install' - it takes the ini over without breaking " +
+                      "the install and writes the registry."));
+                return;
+            }
+            foreach (var m in mods)
+            {
+                var own = m.Id == ModState.OwnModId;
+                var row = new FlowLayoutPanel
+                {
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    FlowDirection = FlowDirection.LeftToRight,
+                    WrapContents = false,
+                    Margin = new Padding(0, 1, 0, 1),
+                };
+                var label = new Label
+                {
+                    AutoSize = true,
+                    Text = m.Line,
+                    ForeColor = m.DllPresent ? Color.FromArgb(18, 120, 40)
+                        : m.DisabledOnDisk ? Color.FromArgb(140, 105, 20)
+                        : Color.Firebrick,
+                    Margin = new Padding(0, 4, 12, 2),
+                };
+                row.Controls.Add(label);
+                row.Controls.Add(Button(m.DllPresent ? "Switch off" : "Switch on",
+                    async (_, _) => await LoaderRunAsync(m.DllPresent ? $"switch off {m.Id}" : $"switch on {m.Id}",
+                        m.DllPresent ? "disable" : "enable", m.Id)));
+                // This mod's own install and uninstall stay the buttons above, so there is one path
+                // each way for it; the other mod is reached only through the loader's verb, which is
+                // what keeps its files out of this mod's uninstall.
+                if (!own)
+                    row.Controls.Add(Button($"Uninstall {m.Name}",
+                        async (_, _) =>
+                        {
+                            if (MessageBox.Show(this,
+                                "This is the mod loader's own uninstall of " + (string.IsNullOrEmpty(m.Name) ? m.Id : m.Name) + ": " +
+                                "it removes that mod's plugin and the files it recorded, and keeps its player's data" +
+                                (m.Keep.Count == 0 ? "" : " (" + string.Join(", ", m.Keep) + ")") + ".\n\n"
+                                + "This mod's own files stay, and the loader stays as long as a mod loads through "
+                                + "it.\n\nThe game has to be closed. Uninstall it?",
+                                "Uninstall " + (string.IsNullOrEmpty(m.Name) ? m.Id : m.Name),
+                                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                            { Say("left " + m.Id + " alone"); return; }
+                            await LoaderRunAsync($"uninstall {m.Id}", "uninstall", m.Id);
+                        }));
+                _flowLoaderMods.Controls.Add(row);
+                _flowLoaderMods.Controls.Add(Note(m.RemovalLine + (own ? "; this mod's Install and Uninstall are the buttons above" : "")));
+            }
         }
 
         private GroupBox BuildSource()
@@ -888,6 +996,8 @@ namespace TechDiscModGui
                         : $" (the config still holds a TechDisc.Enabled = {st.StaleSourceKey} key that the plugin no longer reads)") +
                     (st.LoadsAtNextLaunch ? "" : ", and the mod is not loaded at all");
                 _lConfig.Text = OrMissing(st.ConfigPath, st.ConfigPresent);
+                _lLoader.Text = st.LoaderModsText();
+                RebuildLoaderRows(st);
                 _lLog.Text = st.LogPresent
                     ? $"{st.LogPath}  ({st.LogBytes} bytes, {st.LogLastWriteUtc.ToLocalTime():yyyy-MM-dd HH:mm})"
                     : OrMissing(st.LogPath, false);
@@ -932,6 +1042,11 @@ namespace TechDiscModGui
             _btnStartGame.Enabled = !_busy && st != null && st.HasGame;
             _btnStartSteam.Enabled = !_busy && st != null && st.HasGame;
             _btnBrowse.Enabled = !_busy;
+            // the loader's verbs need the repo's tools and a closed game, and they are offered even
+            // when this mod is not installed: a loader the other mod brought in is still this mod's
+            // loader to install onto
+            _btnLoaderStatus.Enabled = !_busy && st != null && st.HasRepo;
+            _btnLoaderAdopt.Enabled = !_busy && st != null && st.HasRepo && !st.GameRunning;
             _btnSaveKey.Enabled = _btnPasteKey.Enabled = _btnRemoveKey.Enabled = _btnCheckKey.Enabled = !_busy && st != null && st.HasRepo;
             _btnCancel.Enabled = _busy;
         }
@@ -1019,6 +1134,13 @@ namespace TechDiscModGui
             if (answer != DialogResult.Yes) { Say("uninstall cancelled"); return; }
             await RunAsync("uninstall", (p, ct) => ModTasks.UninstallAsync(_st.ToolsDir, _st.GameDir, p, ct), needsGameClosed: true);
         }
+
+        /// <summary>One verb of the shared mod loader, on one mod's id, with its output in the log
+        /// pane. Nothing here is done in C#: the loader's PowerShell tool is the only thing that
+        /// rewrites the loader's files, so the panel and the command line cannot disagree.</summary>
+        private Task LoaderRunAsync(string label, string verb, string modId) =>
+            RunAsync(label, (p, ct) => ModTasks.LoaderAsync(_st.ToolsDir, verb, modId, _st.GameDir, p, ct),
+                     needsGameClosed: true);
 
         private async Task BuildAsync()
         {

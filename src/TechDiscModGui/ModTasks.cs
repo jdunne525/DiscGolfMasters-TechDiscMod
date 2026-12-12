@@ -81,6 +81,22 @@ namespace TechDiscModGui
             RunToolAsync(toolsDir, "mod.ps1", WithGameDir(new[] { "-Action", "uninstall" }, gameDir), onLine, ct);
 
         /// <summary>
+        /// One verb of the shared mod loader (tools\loader.ps1, the pinned copy of the loader repo's
+        /// tool): status, adopt, enable, disable, uninstall of a named mod. This is how the panel
+        /// touches the other mod - by the loader's own verb, on its id, so neither mod's files are
+        /// reached through the other's uninstall, and re-enabling a mod is the same one command as
+        /// disabling it.
+        /// </summary>
+        public static Task<RunResult> LoaderAsync(string toolsDir, string verb, string modId, string gameDir,
+                                                 IProgress<string> onLine, CancellationToken ct)
+        {
+            var args = new List<string> { "-Verb", verb };
+            if (!string.IsNullOrEmpty(modId)) { args.Add("-Mod"); args.Add(modId); }
+            args.AddRange(WithGameDir(new string[] { "-SkipRecord" }, gameDir));
+            return RunToolAsync(toolsDir, "loader.ps1", args, onLine, ct);
+        }
+
+        /// <summary>
         /// Rebuild the plugin and stage it. Only the shipped IL2CPP build is built for, and
         /// the game folder is passed so the build compiles against that install rather than a
         /// sandbox default. Only ever run where the repo's build script is present: an install

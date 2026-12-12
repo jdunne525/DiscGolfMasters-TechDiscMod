@@ -30,6 +30,13 @@ namespace TechDiscModGui
         // an ini without it is somebody else's mod framework, and this panel leaves it alone
         // (uninstall-mod.ps1 does the same).
         public const string DoorstopMarker = "# TechDiscInput doorstop config";
+        /// The marker the shared mod loader (DiscGolfMasters_ModLoader) writes on the ini it owns.
+        /// An ini of ours adopted by that loader carries both: the loader's marker as its first
+        /// line and ours kept in the "adopted from" note, so neither side loses its witness.
+        /// An ini with only this marker is the loader's, brought in by the other mod, and it
+        /// still says where the loader is - which is where this mod's plugin loads from when this
+        /// mod is installed onto it.
+        public const string LoaderMarker = "# Disc Golf Masters mod loader doorstop config";
 
         public const string ShippedSteamAppId = "2819400";
         public const string ExeName = "Disc Golf Masters.exe";
@@ -383,7 +390,10 @@ namespace TechDiscModGui
         /// </summary>
         public static string DeployDirFromIni(string iniText)
         {
-            if (string.IsNullOrEmpty(iniText) || !iniText.Contains(DoorstopMarker)) return null;
+            // Either marker is a loader this mod can load through: ours, or the shared loader's.
+            // A third framework's ini carries neither and gives no folder.
+            if (string.IsNullOrEmpty(iniText) ||
+                (!iniText.Contains(DoorstopMarker) && !iniText.Contains(LoaderMarker))) return null;
             var target = IniFile.Read(iniText, "General", "target_assembly");
             if (!string.IsNullOrWhiteSpace(target))
             {
@@ -401,6 +411,11 @@ namespace TechDiscModGui
             }
             return null;
         }
+
+        /// <summary>Does this ini text carry the shared loader's marker - the loader repo, not a
+        /// mod, owns the game folder's two files?</summary>
+        public static bool IniIsLoaderOwned(string iniText) =>
+            !string.IsNullOrEmpty(iniText) && iniText.Contains(LoaderMarker);
 
         /// <summary>The Steam URI that starts this install, so the game can be started the way
         /// Steam wants it started (Steamworks init fails otherwise).</summary>
