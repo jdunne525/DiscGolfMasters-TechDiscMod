@@ -133,7 +133,7 @@ function Game-Folder-Files-Note {
                'verify or a game update put back. Nothing loads. tools\mod.cmd uninstall removes the ini ' +
                'of ours and leaves that file, which is the game''s.'
     }
-    if ($s.ShimPresent -and $s.IniPresent -and (-not $s.IniIsOurs)) {
+    if ($s.ShimPresent -and $s.IniPresent -and (-not $s.IniIsOurs) -and (-not $s.IniIsLoader)) {
         return "a doorstop_config.ini that is not ours, and a winhttp.dll beside it, are in the game " +
                'folder - another mod framework''s files. This toolchain leaves both exactly as they are.'
     }
@@ -425,12 +425,16 @@ function Install-Mod {
     if (-not (Test-Path (DgmPath $DeployDir 'BepInEx\core'))) {
         throw "the deploy folder $DeployDir has no BepInEx - the mod cannot load from it. Re-run tools\build-deploy-il2cpp.ps1."
     }
-    if (-not (Is-Installed)) {
+    if ((-not (Is-Installed)) -or ((Game-Folder-State).IniIsLoader)) {
+        # Either nothing is installed yet, or what is installed loads through the shared mod loader.
+        # Both go through install-mod.ps1: it asks the loader for the game folder's two files, which
+        # records this mod beside the other one and leaves the loader's own enabled line alone.
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-mod.ps1') `
             -GameDir $GameDir -RepoDir $RepoDir -DeployDir $DeployDir
         if ($LASTEXITCODE -ne 0) { throw "install-mod.ps1 failed ($LASTEXITCODE)" }
+        return
     }
-    else { Write-Host "already installed in $GameDir - making sure it loads" }
+    Write-Host "already installed in $GameDir - making sure it loads"
     # installed means loaded, and this line is what decides it: written true here too, so a
     # game folder whose ini an older build left at false is put right by the same command.
     Set-Enabled 'true'
@@ -470,6 +474,19 @@ switch ($Action) {
     }
 
     'uninstall' {
+        if ((Game-Folder-State).IniIsLoader) {
+            # The loader owns the game folder's two files and the registry of what loads through it.
+            # This mod's own files go, the other mod's do not, and the loader goes only with the last
+            # mod - which is what this script cannot decide on its own.
+            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'loader.ps1') `
+                -Verb uninstall -GameDir $GameDir -DeployDir $DeployDir
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host ''
+                Write-Host "uninstall did NOT finish (exit $LASTEXITCODE): the game folder still holds a file of this mod's."
+                exit $LASTEXITCODE
+            }
+            return
+        }
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'uninstall-mod.ps1') `
             -GameDir $GameDir -RepoDir $RepoDir
         # A delete that failed is a failed uninstall, not a done one: the exit code carries it,
@@ -534,9 +551,15 @@ switch ($Action) {
         $foreign = @(Get-DgmForeignPluginDlls $DeployDir)
         if ($foreign.Count -gt 0) {
             Write-Host "other plugins on this loader: $(Format-DgmForeignPlugins $foreign) - they load through"
-            Write-Host "  this mod's BepInEx, so tools\mod.cmd uninstall takes the loader out and they stop"
-            Write-Host "  loading. Their files stay in $(DgmPath $DeployDir 'BepInEx\plugins') and that mod's own"
-            Write-Host '  setup gives it a loader of its own.'
+            if ((Game-Folder-State).IniIsLoader) {
+                Write-Host "  the same loader. tools\mod.cmd uninstall takes only this mod's own files out:"
+                Write-Host "  that mod keeps loading from $(DgmPath $DeployDir 'BepInEx\plugins'), and the loader"
+                Write-Host '  goes only when the last mod registered on it goes.'
+            } else {
+                Write-Host "  this mod's BepInEx, so tools\mod.cmd uninstall takes the loader out and they stop"
+                Write-Host "  loading. Their files stay in $(DgmPath $DeployDir 'BepInEx\plugins') and that mod's own"
+                Write-Host '  setup gives it a loader of its own.'
+            }
         }
         # The loader's registry, read through the pinned loader library rather than by parsing the
         # json here: one source of truth says which mods are installed on this loader, and this repo
@@ -559,6 +582,11 @@ switch ($Action) {
         if (Is-Installed) {
             $e = Enabled-State
             Write-Host "installed: yes  -> $(if ($e -eq 'true') { 'the mod loads at the next launch, and the Tech Disc throws' } elseif ($e -eq 'false') { 'doorstop_config.ini says enabled = false, a leftover from an older build: tools\mod.cmd install writes it back to true' } else { 'the ini has no enabled line: tools\mod.cmd install writes it' })"
+            if ((Game-Folder-State).IniIsLoader) {
+                Write-Host '  the ini in the game folder is the shared mod loader''s, not this mod''s own:'
+                Write-Host '  tools\loader.cmd status answers for both mods, and either mod''s own uninstall'
+                Write-Host '  takes its own files out - the loader goes only when the last mod does.'
+            }
         } else {
             Write-Host 'installed: no (no winhttp.dll + doorstop_config.ini of ours in the game folder) - tools\mod.cmd install puts them in'
         }

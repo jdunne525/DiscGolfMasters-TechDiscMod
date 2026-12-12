@@ -48,6 +48,11 @@ $DgmProcessName = 'Disc Golf Masters'
 # without it is somebody else's mod framework and this repo leaves it alone.
 $DgmDoorstopMarker = '# TechDiscInput doorstop config'
 
+# The line the shared mod loader's ini starts with. The loader is its own repo
+# (DiscGolfMasters_ModLoader) and both mods load through it, so an ini carrying this marker names a
+# loader either mod brought in - and where it points is where this mod's plugin loads from.
+$DgmLoaderMarker = '# Disc Golf Masters mod loader doorstop config'
+
 # The files this mod writes into BepInEx\plugins. BepInEx loads every plugin dll in that folder,
 # subfolders included, so a folder holding a dll that is not one of these is another mod loading
 # through this mod's loader - Course Studio's CustomCourseLoader does exactly that on purpose,
@@ -293,23 +298,29 @@ function Get-DgmGameFolderState {
     $iniText = $null
     if ($iniPresent) { $iniText = Get-Content -LiteralPath $ini -Raw -ErrorAction SilentlyContinue }
     $iniIsOurs = ($iniText -ne $null) -and $iniText.Contains($DgmDoorstopMarker)
+    # The shared mod loader's ini is not this mod's file to delete, but it is the switch this mod
+    # loads under: whichever mod brought the loader, the game loads both plugins through it. Status
+    # says "installed" for it, and uninstall hands it to the loader rather than calling it somebody
+    # else's framework.
+    $iniIsLoader = ($iniText -ne $null) -and $iniText.Contains($DgmLoaderMarker)
     $shimPresent = -not [string]::IsNullOrEmpty($shim) -and (Test-Path -LiteralPath $shim)
     $content = if ($shimPresent) { Get-DgmShimContent $shim } else { 'absent' }
     $modFiles = Test-DgmModFilesForGame -GameDir $GameDir -DeployDir $DeployDir
-    $claim = Get-DgmShimClaim -IniPresent $iniPresent -IniIsOurs $iniIsOurs -ShimContent $content -ModFilesSeen $modFiles
+    $claim = Get-DgmShimClaim -IniPresent $iniPresent -IniIsOurs ($iniIsOurs -or $iniIsLoader) -ShimContent $content -ModFilesSeen $modFiles
 
     return [pscustomobject]@{
         GameDir      = $GameDir
         IniPath      = $ini
         IniPresent   = $iniPresent
         IniIsOurs    = $iniIsOurs
+        IniIsLoader  = $iniIsLoader
         ShimPath     = $shim
         ShimPresent  = $shimPresent
         ShimContent  = $content
         ModFilesSeen = $modFiles
         ShimClaim    = $claim
         LoaderIsOurs = (Get-DgmLoaderIsOurs $content)
-        Installed    = ($iniIsOurs -and (Get-DgmLoaderIsOurs $content))
+        Installed    = (($iniIsOurs -or $iniIsLoader) -and (Get-DgmLoaderIsOurs $content) -and $modFiles)
         ShimLeftBehind = ($shimPresent -and ($claim -eq 'ours-leftover'))
     }
 }
@@ -370,35 +381,47 @@ function Find-DgmModHomeDir {
 
 # ---- the deploy folder: where BepInEx, the plugin dll, its config and its log live -------
 
+# The deploy folder an ini names: target_assembly gives BepInEx\core, coreclr_path gives dotnet, and
+# both sit under the deploy folder. The loader the ini names has to be there - an ini an uninstall
+# left behind names a loader that has gone, and answering it would aim every command at a folder
+# that does not exist.
+function Read-DgmDeployFromIni([string]$Text) {
+    if ($Text -match '(?m)^\s*target_assembly\s*=\s*(.+?)\s*$') {
+        if (Test-Path -LiteralPath $Matches[1] -PathType Leaf) {
+            $core = Split-Path -Parent $Matches[1]          # <deploy>\BepInEx\core
+            $bep = if ($core) { Split-Path -Parent $core } else { $null }
+            $deploy = if ($bep) { Split-Path -Parent $bep } else { $null }
+            if ($deploy) { return $deploy }
+        }
+    }
+    if ($Text -match '(?m)^\s*coreclr_path\s*=\s*(.+?)\s*$') {
+        if (Test-Path -LiteralPath $Matches[1] -PathType Leaf) {
+            $dotnet = Split-Path -Parent $Matches[1]        # <deploy>\dotnet
+            $deploy = if ($dotnet) { Split-Path -Parent $dotnet } else { $null }
+            if ($deploy) { return $deploy }
+        }
+    }
+    return $null
+}
+
 function Resolve-DgmDeployDir {
     param([string]$GameDir, [string]$RepoDir)
 
     # 1. what the game folder's own ini points at. This is the only true answer, and it covers
     #    both layouts: a setup-program install points at the mod's own folder, an install-mod.ps1
     #    run points at a deploy folder of its own.
+    #
+    # An ini carrying the mod loader's marker counts too: the loader may sit in a folder this repo
+    # did not choose, because the other mod's install brought it. Where the game loads a plugin from
+    # is that folder, and answering "not ours" to it would make status, the log and the config point
+    # at a staging folder nothing loads from.
     if ($GameDir) {
         $ini = DgmPath $GameDir 'doorstop_config.ini'
         if (Test-Path $ini) {
             $text = Get-Content $ini -Raw -ErrorAction SilentlyContinue
-            if ($text -and $text.Contains($DgmDoorstopMarker)) {
-                if ($text -match '(?m)^\s*target_assembly\s*=\s*(.+?)\s*$') {
-                    # The loader the ini names has to be there. An ini an uninstall left behind
-                    # names a loader that has gone, and answering it would aim every command at
-                    # a folder that does not exist.
-                    if (Test-Path -LiteralPath $Matches[1] -PathType Leaf) {
-                        $core = Split-Path -Parent $Matches[1]          # <deploy>\BepInEx\core
-                        $bep = if ($core) { Split-Path -Parent $core } else { $null }
-                        $deploy = if ($bep) { Split-Path -Parent $bep } else { $null }
-                        if ($deploy) { return $deploy }
-                    }
-                }
-                if ($text -match '(?m)^\s*coreclr_path\s*=\s*(.+?)\s*$') {
-                    if (Test-Path -LiteralPath $Matches[1] -PathType Leaf) {
-                        $dotnet = Split-Path -Parent $Matches[1]        # <deploy>\dotnet
-                        $deploy = if ($dotnet) { Split-Path -Parent $dotnet } else { $null }
-                        if ($deploy) { return $deploy }
-                    }
-                }
+            if ($text -and ($text.Contains($DgmDoorstopMarker) -or $text.Contains($DgmLoaderMarker))) {
+                $deploy = Read-DgmDeployFromIni $text
+                if ($deploy) { return $deploy }
             }
         }
         # 2. an installer install whose ini was removed: BepInEx is still in the game folder

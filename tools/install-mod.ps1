@@ -64,8 +64,14 @@ $shimSrc = DgmPath $DeployDir 'winhttp.dll'
 $loader  = DgmPath $DeployDir 'BepInEx\core\BepInEx.Unity.IL2CPP.dll'
 $coreclr = DgmPath $DeployDir 'dotnet\coreclr.dll'
 $corlibDir = DgmPath $DeployDir 'dotnet'
-foreach ($p in @($shimSrc, $loader, $coreclr)) {
+# The core and the runtime have to be in the deploy folder to bring a loader from it. The shim is
+# only needed to bring one: a loader that is already in place has its shim in the game folder, and
+# requiring a second copy beside its BepInEx would refuse the install of a mod coming second.
+foreach ($p in @($loader, $coreclr)) {
     if (-not (Test-Path $p)) { throw "Missing $p - run tools\build-deploy-il2cpp.ps1 first (or unzip BepInEx 6 Unity.IL2CPP win-x64 into $DeployDir)." }
+}
+if (-not (Test-Path $shimSrc) -and -not (Test-Path (DgmPath $GameDir 'winhttp.dll'))) {
+    throw "Missing $shimSrc - run tools\build-deploy-il2cpp.ps1 first (or unzip BepInEx 6 Unity.IL2CPP win-x64 into $DeployDir)."
 }
 
 # The loader is the DiscGolfMasters_ModLoader repo, pinned under vendor\mod-loader: it owns the game
@@ -88,31 +94,72 @@ if ($UseLoader) {
         throw "$IniPath carries a marker the mod loader does not know, so it belongs to another mod framework. Remove it by hand, or pass -Force to write this mod's loader over it."
     }
 
+    # The loader root is the folder the game's ini points at, when a loader is already there: the
+    # mod that installed first brought it, and the mod that installs second installs onto it. The
+    # deploy folder this script was pointed at is the loader's package only when there is no loader
+    # yet - pointing the ini at a second loader would leave the other mod's plugin sitting in a
+    # folder the game no longer reads, which is what happened when this script used $DeployDir
+    # whatever the ini said.
+    $foundRoot = Resolve-DgmLoaderRoot -GameDir $GameDir
+    $LoaderRoot = if ($foundRoot -and (Test-DgmLoaderRoot $foundRoot)) { $foundRoot } else { $DeployDir }
+    # A package is handed to the loader only when a loader has to be brought. A loader already here
+    # needs no copy of its own files, whatever folder this script was pointed at.
+    $LoaderPackage = if (Test-DgmLoaderRoot $LoaderRoot) { '' } else { $DeployDir }
+    # The plugin this install puts in the loader's plugin folder: the staged build first, and the
+    # repo's own build output behind it, so an install onto a loader that is already here still
+    # installs the dll this checkout built rather than leaving whatever older dll is in that folder.
+    $pluginCandidates = @(
+        (DgmPath $DeployDir ('BepInEx\plugins\' + $DgmPluginDllName)),
+        (Join-Path $RepoDir 'bin\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.dll'),
+        (Join-Path $RepoDir 'src\TechDiscInput.Il2Cpp\bin\Release\net6.0\TechDiscInput.Il2Cpp.dll')
+    )
+    $sourceDll = @($pluginCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }) | Select-Object -First 1
+    if (-not $sourceDll) { throw "no $DgmPluginDllName to install: run tools\build-deploy-il2cpp.ps1 first." }
+    $targetDll = DgmPath $LoaderRoot ('BepInEx\plugins\' + $DgmPluginDllName)
+
     if ($DryRun) {
-        $planRoot = Resolve-DgmLoaderRoot -GameDir $GameDir -Requested $DeployDir
-        Write-Host "would ask the mod loader at $planRoot for the two game-folder files, and delete nothing:"
-        Write-Host "  winhttp.dll          copied from $shimSrc"
-        Write-Host "  doorstop_config.ini  with enabled = true and ignore_disable_switch = true, pointing at $loader"
-        Write-Host '  a registry record for TechDiscMod, naming only this mod''s own files'
-        foreach ($m in @(Get-DgmRegistryMods (Get-DgmModRegistry $planRoot))) {
+        Write-Host "would ask the mod loader at $LoaderRoot for the two game-folder files, and delete nothing:"
+        if ($LoaderPackage) {
+            Write-Host "  winhttp.dll          copied from $shimSrc"
+            Write-Host "  the loader's BepInEx core and .NET coreclr, from $LoaderPackage"
+        } else {
+            Write-Host "  nothing of the loader's own: a loader is already here and this mod copies no loader file"
+        }
+        Write-Host "  doorstop_config.ini  with enabled = true and ignore_disable_switch = true"
+        Write-Host "  a registry record for TechDiscMod, naming only this mod's own files"
+        foreach ($m in @(Get-DgmRegistryMods (Get-DgmModRegistry $LoaderRoot))) {
             Write-Host ("  a mod already registered here: {0} ({1})" -f $m['id'], $m['pluginPath'])
         }
-        Write-Host "BepInEx, the plugin, its config and its log stay in $DeployDir."
+        if ($targetDll -ne $sourceDll) { Write-Host "  $targetDll, copied from $sourceDll" }
+        Write-Host "BepInEx, the plugin, its config and its log stay in $LoaderRoot."
         return
     }
 
-    $switch = Write-DgmLoaderSwitch -GameDir $GameDir -LoaderRoot $DeployDir -BroughtInBy 'TechDiscMod' `
-        -SourceShim $shimSrc -Force:$Force
-    foreach ($a in @($switch.Actions)) { Write-Host ("  {0,-10} {1}" -f $a.Action, $a.Path) }
+    Install-DgmLoader -GameDir $GameDir -LoaderRoot $LoaderRoot -SourceDir $LoaderPackage `
+        -BroughtInBy 'TechDiscMod' -ModulePath $LoaderModule -Force:$Force | Out-Host
 
-    $targetDll = DgmPath $DeployDir ('BepInEx\plugins\' + $DgmPluginDllName)
+    if ($targetDll -ne $sourceDll) {
+        New-Item -ItemType Directory -Force -Path (DgmPath $LoaderRoot 'BepInEx\plugins') | Out-Null
+        Copy-Item -LiteralPath $sourceDll -Destination $targetDll -Force
+        foreach ($extra in @('tuned-flight.cfg', 'tuned-flight-all-discs.cfg')) {
+            $from = @( (DgmPath $DeployDir ('BepInEx\plugins\' + $extra)), (Join-Path $RepoDir ('analysis\tuned-physics\' + $extra)) ) |
+                    Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            if ($from) {
+                Copy-Item -LiteralPath $from -Destination (DgmPath $LoaderRoot ('BepInEx\plugins\' + $extra)) -Force
+            }
+        }
+        Write-Host ("  {0,-10} {1} (from $sourceDll)" -f 'copy', $targetDll)
+    }
+
     $recordFile = Join-Path $RepoDir '.techdisc-game-dir.txt'
-    Register-DgmMod -GameDir $GameDir -LoaderRoot $DeployDir -ModId 'techdiscmod' -Name 'TechDiscMod' `
-        -PluginPath $targetDll -Files @($targetDll) `
-        -Keep @((DgmPath $DeployDir 'BepInEx\config\com.techdisc.input.cfg'), (DgmPath $DeployDir 'BepInEx\LogOutput.log')) `
+    $modVersion = (Get-Content -LiteralPath (Join-Path $RepoDir 'mod-version.txt') -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if (-not $modVersion) { $modVersion = [string](Get-Item -LiteralPath $targetDll).VersionInfo.FileVersion }
+    Register-DgmMod -GameDir $GameDir -LoaderRoot $LoaderRoot -ModId 'techdiscmod' -Name 'TechDiscMod' `
+        -Version $modVersion -PluginPath $targetDll -Files @($targetDll) `
+        -Keep @((DgmPath $LoaderRoot 'BepInEx\config\com.techdisc.input.cfg'), (DgmPath $LoaderRoot 'BepInEx\LogOutput.log')) `
         -Installer 'tools\install-mod.ps1' -RecordFile $recordFile | Out-Host
     Set-Content -LiteralPath $recordFile -Value $GameDir -Encoding ASCII
-    $loaderStatus = Get-DgmLoaderStatus -GameDir $GameDir -LoaderRoot $DeployDir
+    $loaderStatus = Get-DgmLoaderStatus -GameDir $GameDir -LoaderRoot $LoaderRoot
     Write-Host ('mods on this loader: ' + (@($loaderStatus.Mods | ForEach-Object { $_.Id }) -join ', '))
     foreach ($m in @($loaderStatus.Mods)) {
         if ($m.Id -eq 'techdiscmod') { continue }
@@ -178,9 +225,9 @@ if (-not $UseLoader) {
 
 Write-Host "Mod installed into $GameDir"
 Write-Host "  backend: IL2CPP (BepInEx 6)"
-Write-Host "  loader:  $loader"
-Write-Host "  plugins: $(DgmPath $DeployDir 'BepInEx\plugins')"
-Write-Host "  log:     $(DgmPath $DeployDir 'BepInEx\LogOutput.log')"
+Write-Host "  loader:  $(if ($UseLoader) { $LoaderRoot } else { $loader })"
+Write-Host "  plugins: $(DgmPath $(if ($UseLoader) { $LoaderRoot } else { $DeployDir }) 'BepInEx\plugins')"
+Write-Host "  log:     $(DgmPath $(if ($UseLoader) { $LoaderRoot } else { $DeployDir }) 'BepInEx\LogOutput.log')"
 Write-Host "  switch:  enabled = $Enabled - the mod loads at the next launch"
 Write-Host ''
 Write-Host 'Start the game from Steam (the Steam client must be logged in, or the game'
