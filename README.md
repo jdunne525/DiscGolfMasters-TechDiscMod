@@ -59,6 +59,17 @@ Disc Golf Masters shows one dialog any time it starts with a mod in it:
   screen is missing, the mod is not in — the panel says so.
 * Please note the game won't let you buy things when the mod is installed, so click the uninstall button within the mod loader gui tool to disable the mod to be able to purchase things.  The mod can be reinstalled afterwards.  (No need to uninstall the mod loader fully).
 
+## The loader, and the other mod
+
+The loading files - `doorstop_config.ini` and `winhttp.dll` in the game folder, `BepInEx\` and the
+.NET runtime beside the game - belong to the [Disc Golf Masters mod loader](docs/mod-loader.md), a
+repo of its own, not to this mod. Any mod installed first brings it; a mod installed second finds it
+and adds only its own plugin, so both mods load through one loader and each has its own install,
+uninstall and on/off switch. The panel's **Mods on this loader** box lists every mod that loads here
+and switches the other one with the loader's own verb; `tools\loader.cmd status` says the same on the
+command line. Uninstalling one mod leaves the other loading, and the loader goes only when the last
+mod is gone - which puts the game folder back to what Steam installed.
+
 ## Put your Tech Disc key in
 
 The panel's **"Tech Disc API key"** box is the only thing you have to add. Get a Play token

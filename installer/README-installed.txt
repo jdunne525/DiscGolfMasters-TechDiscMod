@@ -18,8 +18,9 @@ Where things are
 ----------------
 <game folder>\              Disc Golf Masters, installed by Steam
   winhttp.dll               the loader the game process picks up
-  doorstop_config.ini       which loader to load (this mod's, switched on, pointing at the
-                            mod folder below)
+  doorstop_config.ini       which loader to load - the mod loader's own file, marked as such,
+                            switched on and pointing at the mod folder below. Neither mod
+                            overwrites it; whichever mod installed first brought it in.
 
 <mod folder>\               the mod's own folder - C:\Games\DiscGolfMasters_TechDiscMod unless
                             another was chosen at install
@@ -33,21 +34,33 @@ Where things are
                             one over it, so this is the launch you are reading about, not the
                             history of them
   dotnet\                   .NET 6 coreclr the loader starts the game's domain with
+  loader-mods.json          the loader's registry: every mod installed on it, its version, its
+                            plugin, whether it loads, and which files an uninstall of it removes
   TechDiscMod\              the control panel and the command-line switches
     TechDiscModGui.exe      the panel: the same thing in a window
     game-folder.txt         which game this install loads into
     tools\mod.cmd           the same thing in a command prompt
+    tools\loader.cmd        the mod loader's verbs: status, enable, disable, uninstall of either
+                            mod, adopt for an install made before the loader repo existed
     tools\techdisc-token.cmd  shows whether a Play token is on file (never prints it)
 
 BepInEx\plugins is the loader's plugin folder, and the loader loads every plugin dll it finds
 there, subfolders included. Another mod can sit beside this one - Course Studio's
-CustomCourseLoader does that on purpose, installing itself into this folder when this mod put the
-loader in the game first - and its own courses and imported maps sit under it in
+CustomCourseLoader does that on purpose, installing itself onto the loader whichever mod brought it
+in first - and its own courses and imported maps sit under it in
 BepInEx\plugins\CustomCourseLoader. That folder is that mod's, and nothing here deletes it.
+Either mod can be switched off and back on (tools\loader.cmd disable -Mod <id>, then enable -Mod
+<id>: that mod's dll is renamed aside, its data untouched), and each mod's uninstall removes only
+that mod's files. The loader and the game folder's two files go only when the last mod on it is
+gone, which puts the game folder back to what Steam installed.
 
 The command line, if you want it
 --------------------------------
   TechDiscMod\tools\mod.cmd status       what is installed, and what the next launch does
+  TechDiscMod\tools\loader.cmd status    every mod on this loader, its state, and what an uninstall
+                                         of each one removes
+  TechDiscMod\tools\loader.cmd disable -Mod coursestudio   switch the other mod off, one command;
+                                         enable -Mod coursestudio puts it back
   TechDiscMod\tools\mod.cmd install      put the game folder's two files back in (e.g. after a
                                          game update)
   TechDiscMod\tools\mod.cmd uninstall    take them out: the game starts exactly as shipped
