@@ -129,6 +129,25 @@ if ($ModVersion -and $Stamped -ne $ModVersion) {
 }
 Write-Host "plugin version: $(if ($Stamped) { $Stamped } else { 'none stamped (no git in reach, so the project Version was used)' })"
 
+# The release gate on this repo's own dll: every UnityEngine and Assembly-CSharp member the built
+# plugin asks for must be one the installed game's generated interop answers. A member the build did
+# not generate throws System.MissingMethodException when the calling method is compiled - before any
+# try block - and a patch on a Unity message takes the game's own code down with it, which is how
+# Course Studio's plugin stopped a thrown disc from landing. The reader is the pinned loader's
+# InteropAudit.ps1, run through tools\interop-audit.ps1.
+$audit = Join-Path $PSScriptRoot 'interop-audit.ps1'
+if (Test-Path -LiteralPath $audit -PathType Leaf) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $audit -Dll $dll -RepoDir $RepoDir
+    if ($LASTEXITCODE -eq 3) {
+        Write-Host 'interop audit skipped: no installed loader to audit against yet (install once, then this gate is real).'
+    }
+    elseif ($LASTEXITCODE -ne 0) {
+        throw "interop audit failed ($LASTEXITCODE): the built plugin asks this build for a member it does not answer. Nothing was staged."
+    }
+} else {
+    Write-Host "no tools\interop-audit.ps1 - the built plugin was not checked against the installed interop"
+}
+
 New-Item -ItemType Directory -Force -Path (Join-Path $DeployDir 'BepInEx\plugins') | Out-Null
 Copy-Item $dll (Join-Path $DeployDir 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll') -Force
 Write-Host "staged $dll -> $DeployDir\BepInEx\plugins\TechDiscInput.Il2Cpp.dll"

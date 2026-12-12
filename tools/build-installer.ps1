@@ -245,9 +245,24 @@ if ($Stamped -ne $Version) {
 Write-Host "the plugin the payload carries: v$Stamped"
 
 foreach ($f in @('mod.cmd', 'mod.ps1', 'dgm-paths.ps1', 'techdisc-token.cmd', 'techdisc-token.ps1',
-                 'install-mod.ps1', 'uninstall-mod.ps1', 'normal-play.cfg')) {
+                 'install-mod.ps1', 'uninstall-mod.ps1', 'normal-play.cfg',
+                 'loader.cmd', 'loader.ps1', 'interop-audit.ps1', 'pin-loader.ps1')) {
     $src = DgmPath $RepoDir "tools\$f"
     if (Test-Path $src) { Copy-Item $src (DgmPath $PayloadDir "tools\$f") -Force }
+}
+
+# The loader library travels with the installed tools: the installed loader.ps1 speaks to the
+# loader repo through this pinned copy, so a person who installed with the setup program can still
+# switch either mod off, read the loader's status and adopt an old install - the same verbs the
+# repo's tools answer with, and the same pinned file the repo's sync check guards.
+$VendorSrc = DgmPath $RepoDir 'vendor\mod-loader'
+if (Test-Path -LiteralPath $VendorSrc -PathType Container) {
+    $VendorOut = DgmPath $PayloadDir 'tools\vendor\mod-loader'
+    New-Item -ItemType Directory -Force -Path $VendorOut | Out-Null
+    foreach ($f in @(Get-ChildItem -LiteralPath $VendorSrc -File -Force)) {
+        Copy-Item -LiteralPath $f.FullName -Destination (DgmPath $VendorOut $f.Name) -Force
+    }
+    Write-Host "the pinned loader library the installed tools carry: $(Split-Path -Leaf $VendorOut)"
 }
 
 Copy-Item (DgmPath $RepoDir 'installer\README-installed.txt') (DgmPath $PayloadDir 'README-installed.txt') -Force

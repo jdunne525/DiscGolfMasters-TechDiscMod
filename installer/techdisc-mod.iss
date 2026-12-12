@@ -149,6 +149,13 @@ Name: "{autodesktop}\DGM tech disc mod control panel"; Filename: "{app}\TechDisc
 Name: "{group}\Tech Disc mod - status"; Filename: "{app}\TechDiscMod\tools\mod.cmd"; Parameters: "status"
 
 [Run]
+; The install recorded on the mod loader, by the loader's own tool. That writes this mod's entry
+; in the loader's registry - name, version, plugin dll, and the config and log that belong to it -
+; and it writes the ini again as the loader's own file, which carries the loader's marker beside
+; ours and both switches the loader needs. Hidden, and it waits: recording an install is not
+; something to choose. If it cannot run - a game up and holding the loader - the ini this setup
+; wrote above still loads the mod, and the panel's Install button records it later.
+Filename: "{app}\TechDiscMod\tools\loader.cmd"; Parameters: "{code:LoaderRecordArgs}"; StatusMsg: "Recording this install on the mod loader"; Flags: runhidden waituntilterminated
 ; The panel opens when the install finishes. Inno Setup ticks a postinstall box on the finish
 ; page by default, and it is the only box there, so "open the panel" is ticked unless the
 ; person unticks it - which is the whole point of showing it. (The run list is not exposed to
@@ -177,6 +184,8 @@ const
   Il2CppDllName = 'GameAssembly.dll';
   SteamAppId = '2819400';
   DoorstopMarker = '# TechDiscInput doorstop config';
+  LoaderMarker = '# Disc Golf Masters mod loader doorstop config';
+  LoaderRegistryName = 'loader-mods.json';
   GameRecordName = 'game-folder.txt';
   PluginDllName = 'TechDiscInput.Il2Cpp.dll';
 
@@ -188,6 +197,10 @@ var
   // Another mod's plugin dlls found in this loader's plugin folder, read at the start of the
   // uninstall - before anything is deleted - because the answer decides what may be swept.
   SharedLoaderDlls: string;
+  // The same question answered from the mod loader's own registry, which names each mod, its
+  // version and the files that belong to it. The dlls are the witness when nothing is recorded;
+  // the registry is the witness when it is, and it is what the setup shows a person.
+  SharedLoaderMods: string;
 
 function ValueAfterKey(const Line: string; const Key: string): string;
 var
@@ -374,6 +387,109 @@ begin
   finally
     FindClose(Rec);
   end;
+end;
+
+// A quoted value in the loader's registry line for that key: '"id":  "techdiscmod"'. Empty when
+// the line holds no such value.
+function QuotedValueAfter(const Line: string; const Key: string): string;
+var
+  Rest: string;
+  P, Q1, Q2: Integer;
+begin
+  Result := '';
+  P := Pos('"' + Key + '"', Line);
+  if P = 0 then Exit;
+  Rest := Copy(Line, P + Length(Key) + 2, Length(Line));
+  Q1 := Pos('"', Rest);
+  if Q1 = 0 then Exit;
+  Rest := Copy(Rest, Q1 + 1, Length(Rest));
+  Q2 := Pos('"', Rest);
+  if Q2 = 0 then Exit;
+  Result := Copy(Rest, 1, Q2 - 1);
+end;
+
+// An unquoted value in that line - '"enabled":  true'. Read as its word, because the loader's
+// JSON writes a bool bare.
+function BareValueAfter(const Line: string; const Key: string): string;
+var
+  Rest, Value: string;
+  Start, P: Integer;
+begin
+  Result := '';
+  P := Pos('"' + Key + '"', Line);
+  if P = 0 then Exit;
+  Rest := Copy(Line, P + Length(Key) + 2, Length(Line));
+  Start := 1;
+  while (Start <= Length(Rest)) and ((Rest[Start] = ' ') or (Rest[Start] = #9)) do
+    Start := Start + 1;
+  Value := Copy(Rest, Start, Length(Rest));
+  P := Pos(',', Value);
+  if P > 0 then Value := Copy(Value, 1, P - 1);
+  Value := Trim(Value);
+  Result := Value;
+end;
+
+// The mod loader's registry, read the way the loader writes it: its JSON puts one key on a line,
+// so a scan of the lines finds each mod, its version and whether it is switched on. This reads
+// what the loader wrote rather than parsing JSON: a registry written on a single line names
+// nothing here, and the dlls in the plugin folder are the witness then, as they always were. An
+// empty answer is normal - a loader put in place before the loader repo existed has no registry.
+// ExcludeOwn drops this mod's own record, which is what leaves the other mods a person is shown.
+function LoaderRegistryModsIn(const LoaderRoot: string; const ExcludeId: string): string;
+var
+  Lines: TArrayOfString;
+  I, Count: Integer;
+  Line, Id, Name, Ver, Off, List: string;
+begin
+  Result := '';
+  List := '';
+  Count := 0;
+  Id := '';
+  if not LoadStringsFromFile(AddBackslash(LoaderRoot) + LoaderRegistryName, Lines) then Exit;
+  for I := 0 to GetArrayLength(Lines) - 1 do begin
+    Line := Lines[I];
+    if Pos('"id":', Line) > 0 then begin
+      if (Id <> '') and (CompareText(Id, ExcludeId) <> 0) then begin
+        if Name = '' then Name := Id;
+        List := List + Name;
+        if Ver <> '' then List := List + ' v' + Ver;
+        if Off = 'true' then List := List + ' (switched off)'
+          else List := List + ' (enabled)';
+        if Count > 0 then List := List + ', ';
+        Count := Count + 1;
+      end;
+      Id := QuotedValueAfter(Line, 'id');
+      Name := '';
+      Ver := '';
+      Off := '';
+      Continue;
+    end;
+    if Pos('"name":', Line) > 0 then Name := QuotedValueAfter(Line, 'name')
+    else if Pos('"version":', Line) > 0 then Ver := QuotedValueAfter(Line, 'version')
+    else if Pos('"enabled":', Line) > 0 then Off := BareValueAfter(Line, 'enabled');
+  end;
+  if (Id <> '') and (CompareText(Id, ExcludeId) <> 0) then begin
+    if Name = '' then Name := Id;
+    List := List + Name;
+    if Ver <> '' then List := List + ' v' + Ver;
+    if Off = 'true' then List := List + ' (switched off)'
+      else List := List + ' (enabled)';
+    if Count > 0 then List := List + ', ';
+  end;
+  Result := List;
+end;
+
+// Every mod the loader records at this root, this mod's own record included.
+function LoaderRegistryMods(const LoaderRoot: string): string;
+begin
+  Result := LoaderRegistryModsIn(LoaderRoot, '');
+end;
+
+// The other mods on this loader - which is the answer that decides whether the loader's folders
+// may be swept at uninstall, and the two names a person is shown.
+function OtherLoaderMods(const LoaderRoot: string): string;
+begin
+  Result := LoaderRegistryModsIn(LoaderRoot, 'techdiscmod');
 end;
 
 // The plugin dlls in this install's BepInEx\plugins that are not this mod's, named the way a
@@ -648,7 +764,9 @@ begin
   // inherits that variable when it is restarted from inside a modded game and then hands it to
   // every game it launches, and the loader would load, say nothing and install no plugin. The
   // 'enabled' line below and the two files in the game folder are the only switches.
-  Text := DoorstopMarker + ' (written by TechDiscMod-Setup {#AppVersion})' + LineEnding +
+  Text := LoaderMarker + ' (written by TechDiscMod-Setup {#AppVersion}, which brings the mod loader in)' + LineEnding +
+    '# this mod''s own marker, kept so its own tools read this install as theirs: ' + DoorstopMarker +
+    ' (written by TechDiscMod-Setup {#AppVersion})' + LineEnding +
     '[General]' + LineEnding +
     'enabled = true' + LineEnding +
     'target_assembly=' + ModHome + 'BepInEx\core\BepInEx.Unity.IL2CPP.dll' + LineEnding +
@@ -675,11 +793,37 @@ begin
     Log('Could not write the record of the game folder in ' + ModHome + 'TechDiscMod');
 end;
 
+function LoaderRecordArgs(Param: string): string;
+var
+  Game: string;
+begin
+  // This setup knows which game it wired, so it says so: tools\loader.ps1 can find an install
+  // through Steam's records when nothing names one, and a setup program installing into a scratch
+  // folder would otherwise record - and re-wire - the game the machine happens to have rather than
+  // the one this install was pointed at. The mod folder is named too, because the ini this setup
+  // just wrote is what the loader would otherwise read, and naming the folder says it plainly.
+  Game := GameDirValue;
+  Result := 'install -GameDir "' + RemoveBackslashUnlessRoot(Game) + '" -DeployDir "' +
+            RemoveBackslashUnlessRoot(ExpandConstant('{app}')) + '"';
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Mods: string;
 begin
   // Installed means loaded: the loader's switch is written true and nothing else.
-  if CurStep = ssPostInstall then
+  if CurStep = ssPostInstall then begin
     WriteDoorstopIni;
+    // What the loader already records, named. Course Studio installs into this loader when this
+    // mod brought it in first, and a person who installs the second mod should see both names -
+    // the same two names the panel shows and the same two the loader's status prints.
+    Mods := LoaderRegistryMods(ExpandConstant('{app}'));
+    if Mods <> '' then begin
+      Log('The mod loader at ' + ExpandConstant('{app}') + ' already records: ' + Mods + '.');
+      Log('This setup installs only the Tech Disc mod''s own plugin; that mod keeps its own files, and ' +
+        'its own setup is what uninstalls it.');
+    end;
+  end;
 end;
 
 // Whether the mod's folder is a folder of its own rather than the game folder. The record of the
@@ -715,15 +859,24 @@ var
   I: Integer;
   Game, Ini, Shim, ModHome: string;
   IsOurs: Boolean;
+  OtherWords: string;
 begin
   // Asked before anything is deleted: once the loader's folders are gone the question cannot be
   // asked at all, and its answer is what decides which folders may be swept.
   if CurUninstallStep = usUninstall then begin
     SharedLoaderDlls := OtherPluginDllNames(AddBackslash(UninstallModHome()) + 'BepInEx\plugins');
+    // The loader's registry is read beside the dlls, because the two answers are not the same
+    // question: a mod switched off has its dll renamed as 'X.dll.disabled', which the dll scan
+    // does not see, and its courses and imported maps are still sitting in that folder with a
+    // claim on them. Either answer alone is enough to leave the loader's folders standing.
+    SharedLoaderMods := OtherLoaderMods(UninstallModHome());
     if SharedLoaderDlls <> '' then
       Log('Another mod''s plugin loads through this loader: ' + SharedLoaderDlls + '. Those files'
         + ' were not written by this setup, so the loader''s folders are left where they are at the'
         + ' end of this uninstall; only the files this setup put down go.');
+    if SharedLoaderMods <> '' then
+      Log('The mod loader records another mod on this loader: ' + SharedLoaderMods + '. Its own setup '
+        + 'installs and uninstalls it; this uninstall leaves its files, its plugin and its data alone.');
     Exit;
   end;
 
@@ -738,23 +891,27 @@ begin
   // swept: that folder is that mod's home as much as this one's - its plugin, its courses and its
   // imported maps are in it - and this uninstall has no claim on any of it.
   ModHome := UninstallModHome();
-  if SharedLoaderDlls <> '' then begin
-    Log('Left in place: ' + AddBackslash(ModHome) + 'BepInEx, because ' + SharedLoaderDlls +
-      ' loads through this loader. What this setup installed there - the loader''s core and the'
+  if (SharedLoaderDlls <> '') or (SharedLoaderMods <> '') then begin
+    Log('Left in place: ' + AddBackslash(ModHome) + 'BepInEx, because ' +
+      SharedLoaderDlls + SharedLoaderMods + ' loads through this loader. What this setup installed there - the loader''s core and the'
       + ' plugin dll - is gone, so nothing starts that plugin until its own setup gives it a'
       + ' loader; its own files, its dll in its folder and the courses and maps beside it, are'
       + ' untouched, and ' + ModHome + ' is left standing around them.');
-    if not UninstallIsQuiet then
+    if not UninstallIsQuiet then begin
+      OtherWords := SharedLoaderDlls;
+      if SharedLoaderMods <> '' then
+        OtherWords := OtherWords + #13#10 + 'and the mod loader records ' + SharedLoaderMods;
       MsgBox('The Tech Disc mod is uninstalled: its plugin, its panel and the files this setup'
         + ' wrote are gone.'
         + #13#10#10 + 'The folder it installed into was left in place because another mod loads'
-        + ' through this loader:' + #13#10 + SharedLoaderDlls
+        + ' through this loader:' + #13#10 + OtherWords
         + #13#10#10 + 'Its own files stay in ' + AddBackslash(ModHome) + 'BepInEx\plugins' +
         ' - this uninstall does not touch a mod it did not install. That plugin loads nothing now,'
         + ' because the loader it loaded through is gone: run that mod''s own setup to give it a'
-        + ' loader of its own.'
+        + ' loader of its own, or its own installer onto a loader this mod leaves standing.'
         + UninstallLeftFolderWords,
         mbInformation, MB_OK);
+    end;
   end else begin
     // A folder Inno already emptied is not a folder left behind, so the words are only said when
     // something is still standing in it.
