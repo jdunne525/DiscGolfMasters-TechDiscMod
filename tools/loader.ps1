@@ -1,0 +1,289 @@
+# loader.ps1 - TechDiscMod's side of the shared Disc Golf Masters mod loader.
+#
+#   tools\loader.cmd status
+#   tools\loader.cmd install   [-DeployDir <loader folder>]
+#   tools\loader.cmd enable|disable        (this mod by default; -Mod <id> for the other one)
+#   tools\loader.cmd uninstall [-DryRun]
+#   tools\loader.cmd adopt
+#   tools\loader.cmd audit     [-Dll <built dll>]
+#   tools\loader.cmd sync
+#
+# The loader is the DiscGolfMasters_ModLoader repo, pinned under vendor\mod-loader: it owns the game
+# folder's doorstop_config.ini and winhttp.dll, BepInEx's core and the .NET coreclr runtime, and the
+# registry of mods installed on it. This script speaks to that registry for TechDiscMod's own record
+# and for the other mod's enable/disable, so one mod never rewrites another's loader file.
+#
+# Exit codes are the loader's: 0 done or nothing to do, 1 an action failed, 2 the game is running,
+# 3 no IL2CPP install or no loader, 4 refused (foreign ini, a link, protected data), 5 no registry,
+# 6 that mod is not registered, 7 the interop audit failed.
+
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][string]$Verb,
+    [string]$GameDir = '',
+    [string]$DeployDir = '',
+    [string]$RepoDir = '',
+    [string]$Mod = 'techdiscmod',
+    [string]$Dll = '',
+    [switch]$SkipRecord,
+    [switch]$DryRun,
+    [switch]$Json
+)
+
+$ErrorActionPreference = 'Stop'
+# the pinned library travels with this script; -RepoDir only says where the record file goes, which
+# a fixture test points at a scratch folder so it never writes into a real checkout
+$repoRoot = Split-Path -Parent $PSScriptRoot
+if (-not $RepoDir) { $RepoDir = $repoRoot }
+$module = Join-Path $repoRoot 'vendor\mod-loader\ModLoader.ps1'
+if (-not (Test-Path -LiteralPath $module -PathType Leaf)) {
+    Write-Host 'vendor\mod-loader\ModLoader.ps1 is missing: pin it with tools\pin-loader.ps1 from the loader repo.'
+    exit 1
+}
+. (Join-Path $PSScriptRoot 'dgm-paths.ps1')
+# dgm-paths.ps1 defines DgmPath, Find-DgmInstallDir and Get-DgmGameFolderState of its own, and the
+# loader library defines the same names: the library is sourced last so the loader's answers are the
+# ones this script uses.
+. $module
+
+$modId = 'techdiscmod'
+$modName = 'TechDiscMod'
+$pluginDllName = 'TechDiscInput.Il2Cpp.dll'
+
+function Read-FirstLine([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
+    (Get-Content -LiteralPath $Path -Raw -ErrorAction SilentlyContinue) -split "`r?`n" |
+        ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -First 1
+}
+
+function Resolve-GameDir([string]$Chosen) {
+    try {
+        $dir = Find-DgmInstallDir -Chosen $Chosen -RecordFiles @((Join-Path $RepoDir '.techdisc-game-dir.txt')) `
+            -FromDir $RepoDir
+    } catch {
+        Write-Host $_.Exception.Message
+        exit 3
+    }
+    if (-not $dir) {
+        $dir = Find-DgmInstallDir -Chosen $Chosen
+        if (-not $dir) { Write-Host "no Disc Golf Masters install found: pass -GameDir <folder with Disc Golf Masters.exe and GameAssembly.dll>"; exit 3 }
+    }
+    $state = Get-DgmGameFolderState -GameDir $dir
+    if ($state.IniOwnership -eq 'foreign') {
+        Write-Host "$(DgmPath $dir 'doorstop_config.ini') carries a marker the loader does not know, so it belongs to another mod framework. Nothing was changed."
+        exit 4
+    }
+    return $dir
+}
+
+function Resolve-LoaderRoot([string]$Game, [string]$Requested) {
+    # loader-repo.txt names the loader repo's checkout, not this game's loader folder, so it is not
+    # read here: the ini in the game folder is what says where the loader is.
+    $resolved = Resolve-DgmLoaderRoot -GameDir $Game -Requested $Requested
+    if (-not $resolved) {
+        $deploy = Resolve-DgmDeployDir -GameDir $Game -RepoDir $RepoDir
+        $resolved = $deploy
+    }
+    return [System.IO.Path]::GetFullPath($resolved.TrimEnd('\'))
+}
+
+function Show-Actions($Result) {
+    foreach ($a in @($Result.Actions)) {
+        Write-Host ('  {0,-10} {1}{2}' -f $a.Action, $a.Path, $(if ($a.Reason) { " ($($a.Reason))" } else { '' }))
+    }
+}
+
+function Show-Status([string]$Game, [string]$Root) {
+    $status = Get-DgmLoaderStatus -GameDir $Game -LoaderRoot $Root
+    if ($Json) { ConvertTo-Json $status -Depth 6; return }
+    Write-Host "game folder    : $($status.GameDir)"
+    Write-Host "loader root    : $($status.LoaderRoot)"
+    Write-Host "loader usable  : $($status.LoaderUsable)"
+    Write-Host "ini ownership  : $($status.IniOwnership)$(if ($status.IniMarker) { " - $($status.IniMarker)" } else { '' })"
+    Write-Host "loader adopted : $($status.Adopted)"
+    Write-Host "brought in by  : $($status.LoaderOwner)"
+    Write-Host "plugin folder  : $($status.PluginDir)"
+    Write-Host "mods on this loader:"
+    if (@($status.Mods).Count -eq 0) {
+        Write-Host '  none registered - tools\loader.cmd adopt reads the plugin folder and registers what is here,'
+        Write-Host '  or tools\loader.cmd install registers this mod.'
+    }
+    foreach ($m in @($status.Mods)) {
+        Write-Host ('  {0,-14} {1,-22} {2,-9} v{3,-9} {4}' -f $m.Id, $m.Name,
+                    $(if ($m.Enabled) { 'enabled' } else { 'disabled' }), $m.Version, $m.Plugin)
+        if ($m.OnDisk -ne 'present') { Write-Host ("                   (on disk: {0})" -f $m.OnDisk) }
+    }
+    $others = @($status.Unrecorded | ForEach-Object { $_.Name })
+    Write-Host ('plugins here with no loader record: {0}' -f $(if (@($others).Count) { $others -join ', ' } else { 'none' }))
+    Write-Host "the game is running: $($status.GameRunning)"
+}
+
+switch ($Verb.ToLowerInvariant()) {
+    'path' {
+        $game = Resolve-GameDir $GameDir
+        Write-Host (Resolve-LoaderRoot $game $DeployDir)
+        exit 0
+    }
+
+    'status' {
+        $game = Resolve-GameDir $GameDir
+        Show-Status $game (Resolve-LoaderRoot $game $DeployDir)
+        exit 0
+    }
+
+    'mods' {
+        $game = Resolve-GameDir $GameDir
+        $root = Resolve-LoaderRoot $game $DeployDir
+        $registry = Get-DgmModRegistry $root
+        if (-not $registry) { Write-Host "no mod registry in $root"; exit 5 }
+        foreach ($m in @(Get-DgmRegistryMods $registry)) {
+            Write-Host ('{0}  {1}  v{2}  {3}' -f $m['id'], $m['name'], $m['version'], $m['pluginPath'])
+        }
+        exit 0
+    }
+
+    'install' {
+        $game = Resolve-GameDir $GameDir
+        if (Test-DgmGameRunning) { Write-Host 'Disc Golf Masters is running; close it before you install.'; exit 2 }
+        $root = Resolve-LoaderRoot $game $DeployDir
+        $pluginDir = DgmPath $root 'BepInEx\plugins'
+        $targetDll = DgmPath $pluginDir $pluginDllName
+        $builtDll = Join-Path $RepoDir "bin\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.dll"
+        $sourceDll = if (Test-Path -LiteralPath $targetDll -PathType Leaf) { $targetDll }
+                     elseif (Test-Path -LiteralPath $builtDll -PathType Leaf) { $builtDll } else { '' }
+        if (-not $sourceDll) {
+            Write-Host "nothing to install: build with tools\build-deploy-il2cpp.ps1, or pass -DeployDir <folder holding $pluginDllName>."
+            exit 1
+        }
+        if ($DryRun) {
+            Write-Host "would bring the loader at $root and install $targetDll; the other mod on that loader keeps its own files."
+            exit 0
+        }
+        $loaderSource = if ($root -ne $DeployDir) { $DeployDir } else { '' }
+        Install-DgmLoader -GameDir $game -LoaderRoot $root -SourceDir $loaderSource -BroughtInBy $modName `
+            -ModulePath $module | Out-Host
+        if ($sourceDll -ne $targetDll) {
+            New-Item -ItemType Directory -Force -Path $pluginDir | Out-Null
+            Copy-Item -LiteralPath $sourceDll -Destination $targetDll -Force
+        }
+        $configPath = DgmPath $root 'BepInEx\config\com.techdisc.input.cfg'
+        $modVersion = Read-FirstLine (Join-Path $RepoDir 'mod-version.txt')
+        if (-not $modVersion) { $modVersion = [string](Get-Item -LiteralPath $targetDll).VersionInfo.FileVersion }
+        Register-DgmMod -GameDir $game -LoaderRoot $root -ModId $modId -Name $modName `
+            -Version $modVersion -PluginPath $targetDll `
+            -Files @($targetDll) -Keep @($configPath, (DgmPath $root 'BepInEx\LogOutput.log')) `
+            -Installer 'TechDiscMod install-mod.ps1' -RecordFile (Join-Path $RepoDir '.techdisc-game-dir.txt') | Out-Host
+        if (-not $SkipRecord) {
+            Set-Content -LiteralPath (Join-Path $RepoDir '.techdisc-game-dir.txt') -Value $game -Encoding ASCII
+        }
+        $audit = Join-Path $PSScriptRoot 'interop-audit.ps1'
+        if (Test-Path -LiteralPath $audit -PathType Leaf) {
+            & $audit -Dll $targetDll -LoaderRoot $root -Quiet | Out-Host
+            if ($LASTEXITCODE -eq 7) {
+                Write-Host 'This build asks the installed game for a member its interop does not answer. Do not start the game with it installed.'
+                exit 7
+            }
+        }
+        Show-Status $game $root
+        exit 0
+    }
+
+    'enable' {
+        $game = Resolve-GameDir $GameDir
+        if (Test-DgmGameRunning) { Write-Host 'Disc Golf Masters is running; close it before you switch a mod.'; exit 2 }
+        $root = Resolve-LoaderRoot $game $DeployDir
+        if (-not (Test-Path -LiteralPath (Get-DgmRegistryPath $root) -PathType Leaf)) {
+            Write-Host "no mod registry at $root"; exit 5
+        }
+        if (-not (Get-DgmRegistryMod (Get-DgmModRegistry $root) $Mod)) { Write-Host "no mod '$Mod' is registered in $root"; exit 6 }
+        Show-Actions (Set-DgmModEnabled -LoaderRoot $root -ModId $Mod -Enabled $true -DryRun:$DryRun)
+        Show-Status $game $root
+        exit 0
+    }
+
+    'disable' {
+        $game = Resolve-GameDir $GameDir
+        if (Test-DgmGameRunning) { Write-Host 'Disc Golf Masters is running; close it before you switch a mod.'; exit 2 }
+        $root = Resolve-LoaderRoot $game $DeployDir
+        if (-not (Test-Path -LiteralPath (Get-DgmRegistryPath $root) -PathType Leaf)) {
+            Write-Host "no mod registry at $root"; exit 5
+        }
+        if (-not (Get-DgmRegistryMod (Get-DgmModRegistry $root) $Mod)) { Write-Host "no mod '$Mod' is registered in $root"; exit 6 }
+        Show-Actions (Set-DgmModEnabled -LoaderRoot $root -ModId $Mod -Enabled $false -DryRun:$DryRun)
+        Show-Status $game $root
+        exit 0
+    }
+
+    'uninstall' {
+        $game = Resolve-GameDir $GameDir
+        if (Test-DgmGameRunning) { Write-Host 'Disc Golf Masters is running; close it before you uninstall.'; exit 2 }
+        $root = Resolve-LoaderRoot $game $DeployDir
+        if (-not (Test-Path -LiteralPath (Get-DgmRegistryPath $root) -PathType Leaf)) {
+            Write-Host "no mod registry at ${root}: tools\uninstall-mod.ps1 still removes this mod's own files"; exit 5
+        }
+        if (-not (Get-DgmRegistryMod (Get-DgmModRegistry $root) $Mod)) { Write-Host "no mod '$Mod' is registered in $root"; exit 6 }
+        $result = Remove-DgmModInstall -LoaderRoot $root -ModId $Mod -GameDir $game -DryRun:$DryRun
+        Show-Actions $result
+        foreach ($k in @($result.Kept)) { Write-Host ('  kept       {0}{1}' -f $k.Path, $(if ($k.Reason) { " ($($k.Reason))" } else { '' })) }
+        # What the loader itself would be afterwards, told the same way whether this is a dry run
+        # or the real thing: the loader's own answer is the list of mods still registered on it and
+        # the plugin dlls still in its folder, so a dry run cannot promise a loader the real run
+        # then takes away.
+        $loader = $result.Loader
+        # Where-Object on each list: a loader that went answers nothing at all, and @($null) counts
+        # as one item with no name - which would both miscount what remains and bind a null to a path.
+        $modsLeft = @(@($loader.Mods) | Where-Object { $_ })
+        $dllsLeft = @(@($loader.Dlls) | Where-Object { $_ })
+        $holds = @(
+            $(if ($modsLeft.Count -gt 0) { 'still registered: ' + ($modsLeft -join ', ') } else { '' }),
+            $(if ($dllsLeft.Count -gt 0) {
+                  'still a plugin dll here: ' + (@($dllsLeft | ForEach-Object { Split-Path -Leaf $_ }) -join ', ')
+               } else { '' })
+        ) | Where-Object { $_ }
+        if ($DryRun) {
+            if ($loader.Removed) {
+                Write-Host 'loader after this: it would go - this mod is the last registered mod and the last plugin dll on this loader'
+            } else {
+                Write-Host ('loader after this: it would stay - ' + ($holds -join '; '))
+            }
+        } else {
+            if ($loader.Removed) {
+                Write-Host 'loader after this: gone - this mod was the last registered mod and the last plugin dll on this loader'
+            } else {
+                Write-Host ('loader after this: still there - ' + ($holds -join '; '))
+            }
+        }
+        exit 0
+    }
+
+    'adopt' {
+        $game = Resolve-GameDir $GameDir
+        if (Test-DgmGameRunning) { Write-Host 'Disc Golf Masters is running; the loader cannot be rewritten under it.'; exit 2 }
+        $result = Initialize-DgmLoaderAdoption -GameDir $game -LoaderRoot $DeployDir -BroughtInBy $modName `
+            -DryRun:$DryRun
+        Show-Actions $result
+        Show-Status $game (Resolve-LoaderRoot $game $DeployDir)
+        exit 0
+    }
+
+    'audit' {
+        $audit = Join-Path $PSScriptRoot 'interop-audit.ps1'
+        $args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $audit)
+        if ($Dll) { $args += @('-Dll', $Dll) }
+        if ($DeployDir) { $args += @('-LoaderRoot', $DeployDir) }
+        $args += @('-RepoDir', $repoRoot)
+        & powershell.exe @args
+        exit $LASTEXITCODE
+    }
+
+    'sync' {
+        $check = Join-Path $repoRoot 'vendor\mod-loader\check-loader-sync.ps1'
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $check -RepoDir $repoRoot
+        exit $LASTEXITCODE
+    }
+
+    default {
+        Write-Host "unknown verb '$Verb': use path, status, mods, install, enable, disable, uninstall, adopt, audit or sync"
+        exit 1
+    }
+}

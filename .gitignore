@@ -113,3 +113,9 @@ __pycache__/
 # The per-round BepInEx configs tools/acceptance/run-discs.py writes: run artifacts with
 # this machine's paths in them, reproducible from tools/acceptance/roster/*.csv.
 tools/acceptance/cfg/
+
+# Machine-local records the loader tools read: where this machine's loader repo checkout and
+# this machine's game folder are. Both are answers Steam and the ini can re-derive, and both
+# hold one machine's paths - the same reason game-folder.txt is not committed.
+loader-repo.txt
+.techdisc-game-dir.txt

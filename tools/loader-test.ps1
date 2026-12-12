@@ -1,0 +1,266 @@
+# loader-test.ps1 - TechDiscMod's fixture checks for the shared mod loader.
+#
+#   tools\loader-test.cmd
+#
+# A scratch game folder and a scratch deploy folder stand in for the machine, so the loader's
+# promises can be checked without touching anyone's real game: this mod installs first and brings
+# the loader, Course Studio installs second onto that loader and adds only its own plugin, each mod
+# enables, disables and uninstalls on its own, the loader survives until the last mod is gone, the
+# game folder's ini always carries enabled = true and ignore_disable_switch = true, an ini from
+# another framework is refused, an install made the old way - this repo's own marker, written before
+# the loader repo existed - is adopted, and the other mod's courses and imported maps are never
+# deleted. The pinned loader library must still match the loader repo, and the interop audit must
+# fail a plugin that asks for a member this build does not answer.
+#
+# Prints "== N passed, M failed ==" and exits 1 on any failure. Nobody's real game folder is touched.
+
+[CmdletBinding()]
+param(
+    [string]$Scratch = '',
+    [switch]$Keep
+)
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$script:pass = 0
+$script:fail = 0
+
+function Say([string]$Text) { Write-Host $Text }
+function Check {
+    param([string]$Name, $Ok)
+    $isOk = if ($Ok -is [bool]) { $Ok } elseif ($Ok -eq $null) { $false }
+           elseif ($Ok -is [string]) { $Ok.Length -gt 0 } else { [bool]$Ok }
+    if ($isOk) { $script:pass++; Say "  ok   $Name" } else { $script:fail++; Say "  FAIL $Name" }
+}
+
+function Read-Text([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
+    [System.IO.File]::ReadAllText($Path)
+}
+
+function Write-File([string]$Path, [string]$Text) {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Path) | Out-Null
+    Set-Content -LiteralPath $Path -Value $Text -Encoding ASCII
+}
+
+function New-GameFolder([string]$Dir) {
+    Write-File (Join-Path $Dir 'Disc Golf Masters.exe') 'scratch'
+    Write-File (Join-Path $Dir 'GameAssembly.dll') 'scratch'
+    $Dir
+}
+
+# A deploy folder shaped like tools\build-deploy-il2cpp.ps1's output: BepInEx's IL2CPP core, the
+# bundled coreclr runtime, doorstop's shim, and this mod's plugin.
+function New-DeployFolder([string]$Dir) {
+    Write-File (Join-Path $Dir 'BepInEx\core\BepInEx.Unity.IL2CPP.dll') 'core'
+    Write-File (Join-Path $Dir 'BepInEx\core\0Harmony.dll') 'harmony'
+    Write-File (Join-Path $Dir 'dotnet\coreclr.dll') 'runtime'
+    Write-File (Join-Path $Dir 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll') 'techdisc'
+    [System.IO.File]::WriteAllBytes((Join-Path $Dir 'winhttp.dll'),
+        [System.Text.Encoding]::ASCII.GetBytes('PE stub Doorstop.Entrypoint:Start hands the process to doorstop.dll'))
+    $Dir
+}
+
+function Run-Loader {
+    param([string[]]$Arguments)
+    $cli = Join-Path $PSScriptRoot 'loader.ps1'
+    $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $cli @Arguments 2>&1 |
+        ForEach-Object { "$_" }) -join "`n"
+    [pscustomobject]@{ Text = $out; Code = $LASTEXITCODE }
+}
+
+$scratch = if ($Scratch) { $Scratch } else { Join-Path ([IO.Path]::GetTempPath()) ('DgmLoaderFixtures-' + [guid]::NewGuid().ToString('N')) }
+New-Item -ItemType Directory -Force -Path $scratch | Out-Null
+$module = Join-Path $repoRoot 'vendor\mod-loader\ModLoader.ps1'
+. $module
+
+Say 'TechDiscMod loader fixtures'
+
+Say '- the pinned loader library and this repo''s tools read as PowerShell'
+foreach ($file in @('vendor\mod-loader\ModLoader.ps1', 'vendor\mod-loader\InteropAudit.ps1',
+                    'vendor\mod-loader\check-loader-sync.ps1', 'tools\loader.ps1',
+                    'tools\interop-audit.ps1', 'tools\loader-test.ps1', 'tools\install-mod.ps1',
+                    'tools\uninstall-mod.ps1', 'tools\mod.ps1')) {
+    $path = Join-Path $repoRoot $file
+    $tokens = $null; $errors = $null
+    [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors) | Out-Null
+    Check "and $file parses" (@($errors).Count -eq 0)
+    if (@($errors).Count -gt 0) { Say ("       {0}" -f $errors[0].Message) }
+}
+
+Say '- the pinned loader library is the loader repo''s current file'
+$sync = Run-Loader @('-Verb', 'sync')
+Check 'and the sync check passes' ($sync.Code -eq 0)
+Check 'and it counted its checks' ($sync.Text -match '== \d+ passed, 0 failed ==')
+
+# ---------------------------------------------------------------- TechDiscMod first
+Say '- TechDiscMod installs onto a game with no loader, and brings the loader with it'
+$game = New-GameFolder (Join-Path $scratch 'order\game')
+$deploy = New-DeployFolder (Join-Path $scratch 'order\deploy')
+$ini = Join-Path $game 'doorstop_config.ini'
+$oursDll = Join-Path $deploy 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll'
+
+$run = Run-Loader @('-Verb', 'install', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
+$iniText = Read-Text $ini
+Check 'and the install reported success' ($run.Code -eq 0)
+Check 'and the game folder got a doorstop configuration' (Test-Path -LiteralPath $ini -PathType Leaf)
+Check 'and it carries the loader marker' ($iniText -match [regex]::Escape($LoaderMarker))
+Check 'and it says enabled = true' ($iniText -match '(?m)^enabled\s*=\s*true\s*$')
+Check 'and it says ignore_disable_switch = true' ($iniText -match '(?m)^ignore_disable_switch\s*=\s*true\s*$')
+Check 'and the shim is in the game folder' (Test-Path -LiteralPath (Join-Path $game 'winhttp.dll') -PathType Leaf)
+Check 'and the plugin loads from the deploy folder' ($iniText -match [regex]::Escape((Join-Path $deploy 'BepInEx\core\BepInEx.Unity.IL2CPP.dll')))
+Check 'and the registry records TechDiscMod' (@(Get-DgmRegistryMods (Get-DgmModRegistry $deploy) | ForEach-Object { $_['id'] }) -contains 'techdiscmod')
+
+# ---------------------------------------------------------------- Course Studio second
+Say '- Course Studio installs onto that loader and adds only its own plugin'
+$courseDll = Join-Path $deploy 'BepInEx\plugins\CustomCourseLoader\CustomCourseLoader.dll'
+$coursesDir = Join-Path $deploy 'BepInEx\plugins\CustomCourseLoader\Courses'
+$mapsDir = Join-Path $deploy 'BepInEx\plugins\CustomCourseLoader\Maps'
+Write-File $courseDll 'plugin'
+Write-File (Join-Path $coursesDir 'HoodCornerDGC.json') 'imported course'
+Write-File (Join-Path $mapsDir 'hood.bundle') 'imported map'
+Register-DgmMod -GameDir $game -LoaderRoot $deploy -ModId 'coursestudio' -Name 'Course Studio' -Version '0.5.118' `
+    -PluginPath $courseDll -Files @($courseDll) -Keep @($coursesDir, $mapsDir) -Installer 'Course Studio setup' | Out-Null
+$status = Get-DgmLoaderStatus -GameDir $game -LoaderRoot $deploy
+$ids = @($status.Mods | ForEach-Object { $_.Id })
+Check 'and status shows both mods' (($ids -contains 'techdiscmod') -and ($ids -contains 'coursestudio'))
+Check 'and both are enabled on disk' (@($status.Mods | Where-Object { $_.OnDisk -eq 'present' }).Count -eq 2)
+Check 'and the ini still carries both keys' ((Read-Text $ini) -match '(?m)^enabled\s*=\s*true\s*$' -and (Read-Text $ini) -match 'ignore_disable_switch')
+Check 'and adding the other mod left this mod''s dll alone' (Test-Path -LiteralPath $oursDll -PathType Leaf)
+
+# ---------------------------------------------------------------- enable/disable alone
+Say '- disabling either mod alone leaves the other fully playable, and re-enabling is one command'
+$run = Run-Loader @('-Verb', 'disable', '-Mod', 'coursestudio', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
+Check 'and their dll was renamed aside' (Test-Path -LiteralPath ($courseDll + '.disabled') -PathType Leaf)
+Check 'and our dll was not touched' (Test-Path -LiteralPath $oursDll -PathType Leaf)
+$run = Run-Loader @('-Verb', 'disable', '-Mod', 'techdiscmod', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
+Check 'and ours can be renamed aside too' (Test-Path -LiteralPath ($oursDll + '.disabled') -PathType Leaf)
+Check 'and their dll is still in place beside it' (Test-Path -LiteralPath ($courseDll + '.disabled') -PathType Leaf)
+$null = Run-Loader @('-Verb', 'enable', '-Mod', 'techdiscmod', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
+$null = Run-Loader @('-Verb', 'enable', '-Mod', 'coursestudio', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
+Check 'and both are back under their own names' ((Test-Path -LiteralPath $oursDll -PathType Leaf) -and (Test-Path -LiteralPath $courseDll -PathType Leaf))
+Check 'and nothing is left renamed aside' (-not (Test-Path -LiteralPath ($oursDll + '.disabled')) -and -not (Test-Path -LiteralPath ($courseDll + '.disabled')))
+
+# ---------------------------------------------------------------- uninstall ours alone
+Say '- uninstalling this mod leaves Course Studio installed and loading'
+$run = Run-Loader @('-Verb', 'uninstall', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
+Check 'and it reported success' ($run.Code -eq 0)
+Check 'and our plugin dll is gone' (-not (Test-Path -LiteralPath $oursDll -PathType Leaf))
+Check 'and their plugin dll is still there' (Test-Path -LiteralPath $courseDll -PathType Leaf)
+Check 'and their courses and maps are still there' ((Test-Path -LiteralPath (Join-Path $coursesDir 'HoodCornerDGC.json') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $mapsDir 'hood.bundle') -PathType Leaf))
+Check 'and the loader is still there for them' ((Test-Path -LiteralPath $ini -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $deploy 'BepInEx\core\BepInEx.Unity.IL2CPP.dll') -PathType Leaf))
+Check 'and the registry lists only Course Studio now' (@(Get-DgmRegistryMods (Get-DgmModRegistry $deploy) | ForEach-Object { $_['id'] }) -eq 'coursestudio')
+
+# ---------------------------------------------------------------- uninstall both
+Say '- uninstalling the last mod removes the loader and leaves the game as Steam installed it'
+$run = Run-Loader @('-Verb', 'uninstall', '-Mod', 'coursestudio', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
+Check 'and it reported success' ($run.Code -eq 0)
+Check 'and their plugin dll is gone' (-not (Test-Path -LiteralPath $courseDll -PathType Leaf))
+Check 'and the game folder keeps no ini' (-not (Test-Path -LiteralPath $ini -PathType Leaf))
+Check 'and the game folder keeps no shim' (-not (Test-Path -LiteralPath (Join-Path $game 'winhttp.dll') -PathType Leaf))
+Check 'and the game folder holds only the two files Steam put there' ((@(Get-ChildItem -LiteralPath $game -File | ForEach-Object { $_.Name }) | Sort-Object) -join ',' -eq 'Disc Golf Masters.exe,GameAssembly.dll')
+Check 'and their courses survived all of it' (Test-Path -LiteralPath (Join-Path $coursesDir 'HoodCornerDGC.json') -PathType Leaf)
+
+# ---------------------------------------------------------------- idempotent
+Say '- installing twice changes nothing'
+$gameB = New-GameFolder (Join-Path $scratch 'again\game')
+$deployB = New-DeployFolder (Join-Path $scratch 'again\deploy')
+$null = Run-Loader @('-Verb', 'install', '-GameDir', $gameB, '-DeployDir', $deployB, '-SkipRecord')
+$before = @(Get-ChildItem -LiteralPath $gameB, $deployB -Recurse -File | ForEach-Object { $_.FullName }) | Sort-Object
+$iniBefore = Read-Text (Join-Path $gameB 'doorstop_config.ini')
+$run = Run-Loader @('-Verb', 'install', '-GameDir', $gameB, '-DeployDir', $deployB, '-SkipRecord')
+$after = @(Get-ChildItem -LiteralPath $gameB, $deployB -Recurse -File | ForEach-Object { $_.FullName }) | Sort-Object
+Check 'and the second install reported success' ($run.Code -eq 0)
+Check 'and it changed no file list' (($before -join '|') -eq ($after -join '|'))
+Check 'and it left the ini as it was' ((Read-Text (Join-Path $gameB 'doorstop_config.ini')) -eq $iniBefore)
+
+Say '- a dry run says what it would do and does none of it'
+$gameC = New-GameFolder (Join-Path $scratch 'dryrun\game')
+$deployC = New-DeployFolder (Join-Path $scratch 'dryrun\deploy')
+$run = Run-Loader @('-Verb', 'install', '-GameDir', $gameC, '-DeployDir', $deployC, '-SkipRecord', '-DryRun')
+Check 'and nothing was written to the game folder' (@(Get-ChildItem -LiteralPath $gameC -File).Count -eq 2)
+Check 'and it still reported success' ($run.Code -eq 0)
+
+Say '- a doorstop configuration from another framework is refused, not overwritten'
+$gameD = New-GameFolder (Join-Path $scratch 'foreign\game')
+$deployD = New-DeployFolder (Join-Path $scratch 'foreign\deploy')
+$iniD = Join-Path $gameD 'doorstop_config.ini'
+Write-File $iniD "[General]`r`nenabled = true`r`ntarget_assembly = D:\Other\BepInEx\core\BepInEx.Unity.IL2CPP.dll`r`n"
+$iniBeforeD = Read-Text $iniD
+$run = Run-Loader @('-Verb', 'install', '-GameDir', $gameD, '-DeployDir', $deployD, '-SkipRecord')
+Check 'and the install refused with exit 4' ($run.Code -eq 4)
+Check 'and the ini is exactly as it was' ((Read-Text $iniD) -eq $iniBeforeD)
+
+Say '- an install made the old way, with this repo''s own marker, is adopted without breaking'
+$gameE = New-GameFolder (Join-Path $scratch 'adopt\game')
+$deployE = New-DeployFolder (Join-Path $scratch 'adopt\deploy')
+Write-File (Join-Path $deployE 'BepInEx\plugins\CustomCourseLoader\CustomCourseLoader.dll') 'plugin'
+Write-File (Join-Path $deployE 'BepInEx\plugins\CustomCourseLoader\Courses\HoodCornerDGC.json') 'course'
+[System.IO.File]::WriteAllBytes((Join-Path $gameE 'winhttp.dll'),
+    [System.Text.Encoding]::ASCII.GetBytes('PE stub Doorstop.Entrypoint:Start hands the process to doorstop.dll'))
+Write-File (Join-Path $gameE 'doorstop_config.ini') ("[General]`r`n{0} (generated by tools\install-mod.ps1)`r`nenabled = true`r`ntarget_assembly={1}\BepInEx\core\BepInEx.Unity.IL2CPP.dll`r`n[Il2Cpp]`r`ncoreclr_path={1}\dotnet\coreclr.dll`r`n" -f '# TechDiscInput doorstop config', $deployE)
+$iniE = Join-Path $gameE 'doorstop_config.ini'
+$run = Run-Loader @('-Verb', 'adopt', '-GameDir', $gameE, '-DeployDir', $deployE, '-SkipRecord')
+$iniTextE = Read-Text $iniE
+Check 'and the adoption reported success' ($run.Code -eq 0)
+Check 'and the old marker became the loader marker' ($iniTextE -match [regex]::Escape($LoaderMarker))
+Check 'and the old marker is kept as a note of where it came from' ($iniTextE -match '# TechDiscInput doorstop config')
+Check 'and ignore_disable_switch = true was added' ($iniTextE -match '(?m)^ignore_disable_switch\s*=\s*true\s*$')
+$registryE = Get-DgmModRegistry $deployE
+$idsE = @(Get-DgmRegistryMods $registryE | ForEach-Object { $_['id'] })
+Check 'and both mods found in that folder are registered' (($idsE -contains 'techdiscmod') -and ($idsE -contains 'coursestudio'))
+Check 'and the registry says this loader was adopted' ([bool]$registryE['adopted'])
+Check 'and the other mod''s course file is where it was' (Test-Path -LiteralPath (Join-Path $deployE 'BepInEx\plugins\CustomCourseLoader\Courses\HoodCornerDGC.json') -PathType Leaf)
+
+Say '- the verbs answer with codes a script can branch on'
+Check 'and status on a folder that is not the game exits 3' ((Run-Loader @('-Verb', 'status', '-GameDir', (Join-Path $scratch 'notagame'), '-SkipRecord')).Code -eq 3)
+Check 'and an unknown mod exits 6' ((Run-Loader @('-Verb', 'disable', '-Mod', 'nosuchmod', '-GameDir', $gameB, '-DeployDir', $deployB, '-SkipRecord')).Code -eq 6)
+Check 'and an unknown verb exits 1' ((Run-Loader @('-Verb', 'wobble', '-GameDir', $gameB, '-SkipRecord')).Code -eq 1)
+
+Say '- the interop audit fails a plugin that asks for a member this build does not answer'
+$auditFixture = Join-Path $scratch 'audit'
+foreach ($sub in @('v1', 'interop', 'bad', 'good')) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $auditFixture $sub) | Out-Null
+}
+$pwsh = (Get-Command pwsh.exe -ErrorAction SilentlyContinue).Source
+if ($pwsh) {
+    $gen = Join-Path $scratch 'gen.ps1'
+    Set-Content -LiteralPath $gen -Encoding ASCII -Value @'
+param([string]$Dir)
+$pack = Get-ChildItem 'C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\*\ref\*' -Directory |
+    Sort-Object { try { [version]($_.Parent.Parent.Name) } catch { [version]'0.0' } } -Descending |
+    Select-Object -First 1
+$refs = @(Get-ChildItem $pack.FullName -Filter '*.dll' -File | ForEach-Object { $_.FullName })
+$withVelocity = 'namespace UnityEngine { public class Rigidbody { public float velocity { get; set; } public float linearVelocity { get; set; } } }'
+$without = 'namespace UnityEngine { public class Rigidbody { public float linearVelocity { get; set; } } }'
+Add-Type -OutputAssembly (Join-Path $Dir 'v1\UnityEngine.PhysicsModule.dll') -OutputType Library -ReferencedAssemblies $refs -TypeDefinition $withVelocity
+Add-Type -OutputAssembly (Join-Path $Dir 'interop\UnityEngine.PhysicsModule.dll') -OutputType Library -ReferencedAssemblies $refs -TypeDefinition $without
+Add-Type -OutputAssembly (Join-Path $Dir 'bad\P.dll') -OutputType Library `
+    -ReferencedAssemblies ($refs + (Join-Path $Dir 'v1\UnityEngine.PhysicsModule.dll')) `
+    -TypeDefinition 'using UnityEngine; public class P { public static float V() { var r = new Rigidbody(); return r.velocity; } }'
+Add-Type -OutputAssembly (Join-Path $Dir 'good\P.dll') -OutputType Library `
+    -ReferencedAssemblies ($refs + (Join-Path $Dir 'interop\UnityEngine.PhysicsModule.dll')) `
+    -TypeDefinition 'using UnityEngine; public class P { public static float V() { var r = new Rigidbody(); return r.linearVelocity; } }'
+'@
+    & $pwsh -NoProfile -ExecutionPolicy Bypass -File $gen -Dir $auditFixture 2>&1 | Out-Null
+    $audit = Join-Path $repoRoot 'vendor\mod-loader\InteropAudit.ps1'
+    $badOut = & $pwsh -NoProfile -ExecutionPolicy Bypass -File $audit -PluginDll (Join-Path $auditFixture 'bad\P.dll') `
+        -InteropDir (Join-Path $auditFixture 'interop') -AllAssemblies 2>&1 | Out-String
+    $badCode = $LASTEXITCODE
+    Check 'and it fails a plugin that asks for the member this build renamed away' ($badCode -ne 0)
+    Check 'and it names the member it cannot answer' ($badOut -match 'velocity')
+    $goodOut = & $pwsh -NoProfile -ExecutionPolicy Bypass -File $audit -PluginDll (Join-Path $auditFixture 'good\P.dll') `
+        -InteropDir (Join-Path $auditFixture 'interop') -AllAssemblies 2>&1 | Out-String
+    Check 'and it passes the plugin this build answers' ($LASTEXITCODE -eq 0)
+} else {
+    Say '       (no pwsh on this machine: the interop audit needs PowerShell 7)'
+    $script:fail += 3
+}
+
+if ($Keep) { Say "scratch kept at $scratch" }
+else {
+    try { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction Stop } catch { Say "scratch left behind: $scratch" }
+}
+
+Say "== $script:pass passed, $script:fail failed =="
+if ($script:fail -gt 0) { exit 1 } else { exit 0 }
