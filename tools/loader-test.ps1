@@ -301,6 +301,38 @@ $before = Read-Text $recorded
 Set-DgmModHomeRecord -RepoDir $homeRepo -DeployDir $homeReal | Out-Null
 Check 'and writing it again changes nothing' ((Read-Text $recorded) -eq $before)
 
+# An install onto a loader that already carries this mod's plugin installs the build this checkout made,
+# not the dll that is already in that folder. On this machine the deploy folder is the loader's home, so
+# the file in it is the one already installed, and reading it first meant a fresh build never reached
+# the plugin folder: the install reported success and the game kept loading the older dll.
+$upGame = New-GameFolder (Join-Path $scratch 'up-game')
+$upDeploy = New-DeployFolder (Join-Path $scratch 'up-deploy')
+$upRepo = Join-Path $scratch 'up-repo'
+$installedDll = Join-Path $upDeploy 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll'
+Write-File $installedDll 'the build already installed'
+(Get-Item -LiteralPath $installedDll).LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddDays(-7)
+$builtDll = Join-Path $upRepo 'bin\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.dll'
+Write-File $builtDll 'the build this checkout made'
+$upArgs = @('-GameDir', $upGame, '-RepoDir', $upRepo, '-DeployDir', $upDeploy, '-LoaderRoot', $upDeploy)
+$upOut = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-mod.ps1') `
+    @upArgs 2>&1 | ForEach-Object { "$_" }) -join "`n"
+Check 'an install onto a loader that already holds this plugin takes the newer build' `
+    (((Read-Text $installedDll) -replace "`r`n", "`n").Trim() -eq 'the build this checkout made')
+Check 'and it names the folder that dll came from' ($upOut -like '*from *bin\TechDiscInput.Il2Cpp*')
+$upRegistry = Join-Path $upDeploy 'loader-mods.json'
+$upRecord = if (Test-Path -LiteralPath $upRegistry -PathType Leaf) {
+    @( @(Get-Content -LiteralPath $upRegistry -Raw | ConvertFrom-Json).mods | Where-Object { $_.id -eq 'techdiscmod' } )
+} else { @() }
+Check 'and the record names this mod once, at the dll it loads' `
+    (@($upRecord).Count -eq 1 -and ([IO.Path]::GetFullPath($upRecord[0].pluginPath) -ieq [IO.Path]::GetFullPath($installedDll)))
+$upOut2 = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-mod.ps1') `
+    @upArgs 2>&1 | ForEach-Object { "$_" }) -join "`n"
+Check 'and running that install again copies nothing' `
+    (((Read-Text $installedDll) -replace "`r`n", "`n").Trim() -eq 'the build this checkout made' -and $upOut2 -notlike '*copy *TechDiscInput.Il2Cpp.dll*')
+$upLoaderMod = Join-Path $upDeploy 'loader\ModLoader.ps1'
+Check 'and the loader''s own copy of its tool is the pinned one here' `
+    ((Read-Text $upLoaderMod) -eq (Read-Text $module))
+
 if ($Keep) { Say "scratch kept at $scratch" }
 else {
     try { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction Stop } catch { Say "scratch left behind: $scratch" }

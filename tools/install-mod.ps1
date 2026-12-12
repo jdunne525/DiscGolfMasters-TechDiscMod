@@ -143,17 +143,28 @@ if ($UseLoader) {
     $LoaderPackage = if ($LoaderPackage) { $LoaderPackage }
                      elseif (Test-DgmLoaderRoot $LoaderRoot) { '' }
                      else { $DeployDir }
-    # The plugin this install puts in the loader's plugin folder: the staged build first, and the
-    # repo's own build output behind it, so an install onto a loader that is already here still
-    # installs the dll this checkout built rather than leaving whatever older dll is in that folder.
+    # The plugin this install puts in the loader's plugin folder: the newest dll this checkout has,
+    # whichever folder the build staged it in. The deploy folder is a candidate too, but it is the
+    # loader's own home on this machine, so the file in it is the one already installed - reading it
+    # first would copy the old dll onto itself and leave the build this checkout just made unpacked.
     $pluginCandidates = @(
         (DgmPath $DeployDir ('BepInEx\plugins\' + $DgmPluginDllName)),
+        (Join-Path $RepoDir '_sandbox\deploy-il2cpp\BepInEx\plugins\TechDiscInput.Il2Cpp.dll'),
         (Join-Path $RepoDir 'bin\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.dll'),
         (Join-Path $RepoDir 'src\TechDiscInput.Il2Cpp\bin\Release\net6.0\TechDiscInput.Il2Cpp.dll')
     )
-    $sourceDll = @($pluginCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }) | Select-Object -First 1
-    if (-not $sourceDll) { throw "no $DgmPluginDllName to install: run tools\build-deploy-il2cpp.ps1 first." }
     $targetDll = DgmPath $LoaderRoot ('BepInEx\plugins\' + $DgmPluginDllName)
+    $targetFull = [System.IO.Path]::GetFullPath($targetDll)
+    $available = @($pluginCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+    if (-not $available) { throw "no $DgmPluginDllName to install: run tools\build-deploy-il2cpp.ps1 first." }
+    $sourceDll = @($available | Where-Object { [System.IO.Path]::GetFullPath($_) -ne $targetFull } |
+        Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc } -Descending |
+        Select-Object -First 1)
+    if (-not $sourceDll) {
+        # nothing but the file already in that folder: this install has no newer build to put there,
+        # and the file that loads is the one this checkout's last build staged
+        $sourceDll = $available[0]
+    }
 
     if ($DryRun) {
         Write-Host "would ask the mod loader at $LoaderRoot for the two game-folder files, and delete nothing:"
@@ -182,21 +193,38 @@ if ($UseLoader) {
     }
 
     if ($targetDll -ne $sourceDll) {
-        New-Item -ItemType Directory -Force -Path (DgmPath $LoaderRoot 'BepInEx\plugins') | Out-Null
-        Copy-Item -LiteralPath $sourceDll -Destination $targetDll -Force
-        foreach ($extra in @('tuned-flight.cfg', 'tuned-flight-all-discs.cfg')) {
-            $from = @( (DgmPath $DeployDir ('BepInEx\plugins\' + $extra)), (Join-Path $RepoDir ('analysis\tuned-physics\' + $extra)) ) |
-                    Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-            if ($from) {
-                Copy-Item -LiteralPath $from -Destination (DgmPath $LoaderRoot ('BepInEx\plugins\' + $extra)) -Force
+        # The same bytes already in place is not a change: Copy-Item carries the source's timestamp
+        # across, so the next install reads the file it just wrote as the newest thing here and would
+        # copy it over itself and report a copy that did nothing. A run of an install twice then says
+        # what it is - the plugin there is the build this checkout made.
+        $sameBytes = (Test-Path -LiteralPath $targetDll -PathType Leaf) -and
+                     ((Get-DgmFileHash $sourceDll) -eq (Get-DgmFileHash $targetDll))
+        if (-not $sameBytes) {
+            New-Item -ItemType Directory -Force -Path (DgmPath $LoaderRoot 'BepInEx\plugins') | Out-Null
+            Copy-Item -LiteralPath $sourceDll -Destination $targetDll -Force
+            foreach ($extra in @('tuned-flight.cfg', 'tuned-flight-all-discs.cfg')) {
+                $from = @( (DgmPath $DeployDir ('BepInEx\plugins\' + $extra)), (Join-Path $RepoDir ('analysis\tuned-physics\' + $extra)) ) |
+                        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+                if ($from) {
+                    Copy-Item -LiteralPath $from -Destination (DgmPath $LoaderRoot ('BepInEx\plugins\' + $extra)) -Force
+                }
             }
+            Write-Host ("  {0,-10} {1} (from $sourceDll)" -f 'copy', $targetDll)
         }
-        Write-Host ("  {0,-10} {1} (from $sourceDll)" -f 'copy', $targetDll)
+        else {
+            Write-Host ("  {0,-10} {1} - the plugin there is this build's file already" -f 'same', $targetDll)
+        }
     }
 
     $recordFile = Join-Path $RepoDir '.techdisc-game-dir.txt'
     $modVersion = (Get-Content -LiteralPath (Join-Path $RepoDir 'mod-version.txt') -ErrorAction SilentlyContinue | Select-Object -First 1)
-    if (-not $modVersion) { $modVersion = [string](Get-Item -LiteralPath $targetDll).VersionInfo.FileVersion }
+    if (-not $modVersion) {
+        # the string the plugin logs when it loads, which is what the loader's status and this mod's
+        # panel show: the file version drops the build the plugin was stamped with
+        $versionInfo = (Get-Item -LiteralPath $targetDll).VersionInfo
+        $modVersion = [string]$versionInfo.ProductVersion
+        if (-not $modVersion) { $modVersion = [string]$versionInfo.FileVersion }
+    }
     $recordResult = Register-DgmMod -GameDir $GameDir -LoaderRoot $LoaderRoot -ModId 'techdiscmod' -Name 'TechDiscMod' `
         -Version $modVersion -PluginPath $targetDll -Files @($targetDll) `
         -Keep @((DgmPath $LoaderRoot 'BepInEx\config\com.techdisc.input.cfg'), (DgmPath $LoaderRoot 'BepInEx\LogOutput.log')) `
