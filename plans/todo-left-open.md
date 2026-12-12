@@ -428,3 +428,16 @@ panel is what the installer is for".
     measured against this build's generated interop assemblies, where `get_linearVelocity` exists and
     `get_velocity` does not. Until they rebuild, a throwing session needs their dll out of the plugin
     folder - `_sandbox\cs-auto.sh` with `DISABLE_COURSE_STUDIO=1` renames it aside and puts it back.
+    Updated 2026-12-12 (task `JnJbxc1cvbCV`): fixed in the clone
+    `G:\work\git\DiscGolfMasters_CourseStudio`, and exported for handover as
+    `patches\0001-coexistence-and-shared-loader.patch` and `patches\course-studio-coexistence.diff`
+    from base `d4f7615` - the patches on `DiscBehaviour.FixedUpdate`, `.Throw` and `.GroundAction` are
+    out, the four absent members are gone or resolved at runtime behind a load-time self-check that
+    logs what this build answers, the build compiles against the installed game's `BepInEx\interop`
+    with a release gate that fails a dll asking a member that interop does not answer, and loading is
+    delegated to the mod loader repo. Measured with both plugins enabled on the real install: a swing
+    of the game's own controls lands on a shipped course and on Hood Corner DGC, the hole takes the
+    next lie, and the log holds `0` exceptions. This item stays open for the half that is not ours:
+    nothing is pushed to their remote, so a person installing Course Studio from
+    `josesantosdigital/disc-golf-masters-course-studio` still gets the plugin that breaks the throw
+    until upstream takes the patch.

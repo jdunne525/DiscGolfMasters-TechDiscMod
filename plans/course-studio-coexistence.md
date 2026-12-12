@@ -175,7 +175,14 @@ this mod's plugin and panel go).
 
 ## Left open
 
-* Course Studio's four calls above, and the prefix that lets the exception escape - theirs.
+* Course Studio's four calls above, and the prefix that lets the exception escape - theirs, and
+  fixed in the clone (see "Closed 2026-12-12" below): the patches on `DiscBehaviour.FixedUpdate`,
+  `.Throw` and `.GroundAction` are out of their source, and the four members this build does not
+  answer are gone from the compiled paths. Open only in the sense that nothing was pushed to their
+  remote: the handover is `patches\0001-coexistence-and-shared-loader.patch` and
+  `patches\course-studio-coexistence.diff` in `G:\work\git\DiscGolfMasters_CourseStudio`, and a
+  person who installs from `josesantosdigital/disc-golf-masters-course-studio` still gets the plugin
+  that breaks the throw until upstream takes them.
 * Whether this repo should refuse to uninstall while another mod loads through the loader rather
   than uninstall-and-explain. It explains now, and keeps their files, which is the safer half; a
   refusal would strand a person who wants this mod out.
@@ -183,8 +190,41 @@ this mod's plugin and panel go).
   a Course Studio one answers readable text - so `Debug.AutoRunCardIndex` is how a run reaches a
   named course. Card 6 was Hood Corner, card 0 Canon Park on this machine, and the order is the
   list's own, so it is per-machine.
-* Course Studio's own uninstall leaving files in this mod's folder was not exercised; its setup
-  program was not run here - its plugin and maps were staged into the plugin folder.
+* Course Studio's own uninstall leaving files in this mod's folder was exercised on 2026-12-12,
+  and its setup program was run here (see the same section below): their uninstall took only their
+  dll and left this mod's dll, config and log, and their one-click setup fixture covers an install
+  beside an external TechDiscMod-style BepInEx and preserves the other plugin on update.
 * The window an interactive uninstall shows when another mod shares the loader was not seen by
   anything: every uninstall run here was `/VERYSILENT`, which skips it. Its words are read from
   the same string the log gets, and the compile proves the call binds.
+
+## Closed 2026-12-12 (task `JnJbxc1cvbCV`): the loader is its own repo, both mods load through it, and the throw lands with both enabled
+
+The design above is what shipped. The loader lives in `G:\work\git\DiscGolfMasters_ModLoader` and owns
+the game folder's `doorstop_config.ini` and `winhttp.dll`, BepInEx core, the .NET coreclr runtime, the
+plugin folder, `<loader root>\loader-mods.json`, per-plugin enable/disable by renaming the plugin dll,
+status, and the removal of the loader when the last registered mod and the last plugin dll are gone. It
+carries no Disc Golf Masters code of either mod. Both mods pin `loader\ModLoader.ps1` into
+`vendor\mod-loader\` with `tools\pin-loader.ps1` and a sync check that fails when the pinned copy and
+the loader repo's file differ; Course Studio's pinned copy is `vendor\mod-loader\ModLoader.ps1` there
+too. Neither mod writes the ini of a loader it does not own, every ini the loader writes carries
+`enabled = true` and `ignore_disable_switch = true`, and no part of the design uses a Steam launch
+option or an environment variable.
+
+Their side of it is five commits in `G:\work\git\DiscGolfMasters_CourseStudio` on base `d4f7615`,
+exported as the two files named above: the lifecycle patches out, the build against the installed
+game's `BepInEx\interop` with the release gate that fails a dll referencing a member that interop does
+not answer, the load-time self-check that logs which members this build answers, the loader delegation,
+and the registry version read from `Plugin.cs`.
+
+This repo's side: `tools\install-mod.ps1`, `tools\mod.ps1`, `tools\loader.ps1` and
+`installer\techdisc-mod.iss` delegate the loader to that repo, `tools\interop-audit.ps1` runs the same
+gate against this plugin so this class of bug cannot be shipped here, the panel and the setup read both
+mods from the loader's registry and switch or uninstall either one, and a throw that never completes is
+reported by name - `throw <n> never completed: ...` names the plugin whose patch is throwing and says to
+disable it. `plans/todo-left-open.md` item 21 carries what is still not ours to close.
+
+Measured on the real install with both plugins enabled, in both install orders, with the log lines
+quoted in the last section of [handoff-next-session.md](handoff-next-session.md): a swing of the game's
+own controls lands and moves the player to its own lie, on a shipped course and on Hood Corner DGC, at
+`0` exceptions, where before the same swing logged `launch:` and no `throw landed:` at all.

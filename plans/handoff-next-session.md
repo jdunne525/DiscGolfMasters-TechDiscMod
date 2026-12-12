@@ -2413,3 +2413,103 @@ loader in the game first, with its courses and imported maps beside its dll.
   `_sandbox\cs-menu.sh`, `_sandbox\cs-auto.sh` (`DISABLE_COURSE_STUDIO=1` renames Course Studio's dll
   aside and puts it back), `_sandbox\cs-cfg.py` and the config copies in `_sandbox\cfg`, where
   `keep-CSM.cfg` is the play config as it was found.
+
+## Added 2026-12-12 (task `rpFG1Ir3T7zn`): the loader is its own repo, and both mods load through it
+
+The loader story left this repo and became `DiscGolfMasters_ModLoader` -
+`G:\work\git\DiscGolfMasters_ModLoader`. It owns the game folder's `doorstop_config.ini` and
+`winhttp.dll`, the BepInEx IL2CPP core and the .NET coreclr runtime, and a registry of what is
+installed (`loader-mods.json` beside the core), with per-plugin enable/disable, status, uninstall,
+adoption of an install made before it existed, dry-run and exit codes. It ships no Disc Golf Masters
+mod code: neither mod's plugin is in it. The library is `loader\ModLoader.ps1`; the CLI is
+`tools\loader.ps1` (`status`, `install`, `enable`, `disable`, `uninstall`, `adopt`, `audit`, `sync`).
+Each mod pins a copy (`vendor\mod-loader\ModLoader.ps1`, hash-pinned by `tools\pin-loader.ps1`) and
+wraps it in its own tools, so nothing here has to know the loader's internals.
+
+**What this repo gave up.** `install-mod.ps1` no longer writes the doorstop ini or the shim and no
+longer copies `BepInEx\core` / `dotnet` when a loader is already there: it registers `techdiscmod`
+with the loader and copies only its own plugin and config. `tools\loader.cmd` is the loader CLI seen
+from here, `tools\loader.cmd sync` says whether the pinned copy still matches the loader repo, and
+`mod.cmd status` names every other plugin sharing the loader rather than calling the plugin folder
+this mod's own. The release gate still audits the built dll against the *installed* interop
+(`BepInEx\interop`, hash `bf1cfcbe5b01a3cd5b0387ff404770ed` on this machine). `docs\mod-loader.md`
+is the short version of all that.
+
+**Course Studio's side** is now its own checkout at `G:\work\git\DiscGolfMasters_CourseStudio` (its
+upstream is not pushed to; the work is local commits plus
+`patches\0001-coexistence-and-shared-loader.patch` and `patches\course-studio-coexistence.diff`).
+The three patches that broke the game's throw bookkeeping are gone - the prefix/postfix on
+`DiscBehaviour.FixedUpdate`, the patch on `DiscBehaviour.Throw`, and the `GroundAction` prefix - and
+what replaces them is a runtime `CompatibilityCheck` plus a build-time interop gate that refuses a
+patch sitting on the disc or throw lifecycle. It resolves the loader root from the game folder's ini,
+builds against the installed interop, registers `coursestudio` when it installs into a loader's plugin
+folder (including its own nested `CustomCourseLoader\`), and reads the loader's files from the loader
+repo's staged package when there is no loader yet, because it ships no BepInEx and no coreclr. Its
+courses and imported maps under `Courses\` and `Maps\` are never deleted by uninstall, and TechDisc's
+own box and throw numbers read correctly on a Course Studio course.
+
+**What the loader learned doing this.**
+* `Sync-DgmPluginSwitch`: installing over a switched-off mod keeps the player's switch - one dll
+  stays on disk, under the name the record implies (`Plugin.dll` or `Plugin.dll.disabled`), and it is
+  the newer bytes. Two names for one plugin are settled on the next enable or disable.
+* `Register-DgmMod` refuses a record whose plugin path is not under that loader's plugin folder; a
+  record for a file the loader never loads cannot be switched, read or uninstalled. Adoption repairs a
+  record that points at a missing path by moving it onto the plugin dll of that name that is actually
+  in the folder.
+* A loader root is only a loader root when the runtime is complete:
+  `dotnet\System.Private.CoreLib.dll` is required beside `dotnet\coreclr.dll`, because a half-copied
+  runtime starts the game and the game then exits with nothing in the log.
+* Relative `GameDir` / `LoaderRoot` / `SourceDir` are resolved against PowerShell's current location,
+  not the process's launch location (`Resolve-DgmFullPath`); Windows PowerShell keeps the two apart
+  and `[IO.Path]::GetFullPath('.')` picks the wrong folder.
+* The loader's binaries are staged, not committed: `tools\stage-package.ps1 -From <a folder that
+  carries a loader>` assembles `package\` (gitignored; 37 core files, 187 runtime files and the shim
+  on this machine), flattening a backup's nested `dotnet\dotnet\`. An install that has no loader and
+  nothing to bring one from exits 3 and says so rather than half-installing.
+
+**Measured on the real machine** (`G:\Games\steam_joe\steamapps\common\Disc Golf Masters`, loader root
+`C:\Games\DiscGolfMasters_TechDiscMod`, launched through Steam with no launch options and no
+environment variables):
+* Install order reversed - Course Studio first: it brought the loader, and TechDiscMod installed
+  second detected it and recorded itself beside it. Status said `brought in by  : Course Studio`,
+  `coursestudio   Course Studio          enabled   v0.5.118`,
+  `techdiscmod    TechDiscMod            enabled   v0.1.64`, and
+  `plugins here with no loader record: none`. That launch loaded both plugins
+  (`Loading [TechDiscInput 0.1.64+8c527c36-dirty]`,
+  `Loading [Disc Golf Masters Custom Course Loader 0.5.118]`), TechDisc's coexistence line read the
+  registry for both, a Tech Disc throw landed at 53.6 m and the following putt went in
+  (`throw landed: distance=8.3 m (27.4 ft) basket=True putt=True penalized=False duration=3.4s
+  disc=Pure source=game controls`), and the log held `0` exceptions.
+* An install made the old way was adopted: the game folder's `# TechDiscInput doorstop config
+  (generated by tools\install-mod.ps1)` ini, both plugin dlls in the plugin folder, no registry.
+  `tools\loader.cmd adopt` rewrote the ini under the loader marker keeping `enabled = true` and
+  `ignore_disable_switch = true`, added an `adopted from an install made before the mod loader repo
+  existed` line naming the old marker, and registered both mods with the versions read off the dlls.
+  The next launch loaded both and a throw landed at 59.0 m, `exceptions=0`.
+* Enable/disable is one rename each way (`CustomCourseLoader.dll` and `CustomCourseLoader.dll.disabled`),
+  and each mod alone was launched: Course Studio alone loaded its plugin with 0 exceptions, TechDisc
+  alone likewise. Uninstalling one left the other registered and loading; uninstalling the last mod
+  left no loader, and the game folder was back to no `doorstop_config.ini` and no `winhttp.dll`.
+
+**Tests.** Loader repo `tools\loader-test.ps1` `== 148 passed, 0 failed ==`. This repo:
+`tools\loader.cmd sync` `== 6 passed, 0 failed ==`, `tools\loader-test.cmd` `== 71 passed, 0 failed ==`,
+`tools\uninstall-test.cmd` `== 76 passed, 0 failed ==` (baseline kept), `tools\panel-test.cmd`
+`== 882 passed, 0 failed ==`, `installer\techdisc-mod.iss` compiles (`TechDiscMod-Setup-0.0.0+check.exe`,
+70.4 MB) and `_sandbox\iss-coexist-test.sh` `== 30 passed, 0 failed ==`. Course Studio:
+`Tools\TestLoaderIntegration.ps1` `== 85 passed, 0 failed ==`,
+`Tools\TestBuildInstall.ps1 -ReferenceGameRoot <loader root>` passes both the fresh and the update case,
+`TestCleanModsToggle`, `TestAllModsToggle`, `TestGitIgnore`, `TestCourseConverters`,
+`TestCourseStudioInstaller`, `TestCoursePackageValidation` and `Tools\TestInteropCompatibility.ps1` pass
+on the built dll, and that gate runs inside `build.ps1`. `TestCourseModPackage`, `TestReleasePackage` and
+`TestOneClickSetup` pass under PowerShell 7 - the last against the real BepInEx 6.0.0-be.791 archive and
+`node.exe`, both verified against the hashes their setup pins, with
+`One-click setup fixture passed: fresh install, portable Node, update/other-plugin preservation,
+compatible shared files, external TechDiscMod-style BepInEx, and preflight refusal`. This machine's
+Windows PowerShell 5.1 has no `Expand-Archive`, which is why those three are reported from PowerShell 7
+rather than as failures.
+
+**Handed back.** Both plugin dlls present and enabled (`techdiscmod TechDiscMod enabled v0.1.65`,
+`coursestudio Course Studio enabled v0.5.118`), nothing renamed aside, the game not running, the game
+folder carrying the loader's ini and shim and nothing else of the mod, the play config written by
+`tools\mod.cmd play-normal`, and the 2.2 GB of imported maps and the courses beside them where they were
+found.
