@@ -88,7 +88,10 @@ function Resolve-LoaderRoot([string]$Game, [string]$Requested) {
 }
 
 function Show-Actions($Result) {
-    foreach ($a in @($Result.Actions)) {
+    # 'kept' is said after the actions, with the reason the caller gives it, so printing it here as
+    # well said the same file twice and a person reading an uninstall could not tell how many files
+    # actually stayed.
+    foreach ($a in @(@($Result.Actions) | Where-Object { $_.Action -ne 'kept' })) {
         Write-Host ('  {0,-10} {1}{2}' -f $a.Action, $a.Path, $(if ($a.Reason) { " ($($a.Reason))" } else { '' }))
     }
 }
@@ -159,7 +162,17 @@ switch ($Verb.ToLowerInvariant()) {
             Write-Host "would bring the loader at $root and install $targetDll; the other mod on that loader keeps its own files."
             exit 0
         }
-        $loaderSource = if ($root -ne $DeployDir) { $DeployDir } else { '' }
+        # The loader's files come from the payload this script was pointed at: -DeployDir is either
+        # the loader folder itself or a staged payload beside it. Whichever mod installs first is the
+        # one that brings them; a mod installing onto a loader that is already here copies nothing,
+        # and tools\install-mod.ps1 - and the setup program - is the full install that stages them.
+        $loaderSource = if (Test-DgmLoaderRoot $root) {
+            if ($root -ne $DeployDir -and (Test-DgmLoaderRoot $DeployDir)) { $DeployDir } else { '' }
+        } elseif (Test-DgmLoaderRoot $DeployDir) {
+            $DeployDir
+        } else {
+            ''
+        }
         Install-DgmLoader -GameDir $game -LoaderRoot $root -SourceDir $loaderSource -BroughtInBy $modName `
             -ModulePath $module | Out-Host
         if ($sourceDll -ne $targetDll) {
@@ -222,9 +235,21 @@ switch ($Verb.ToLowerInvariant()) {
             Write-Host "no mod registry at ${root}: tools\uninstall-mod.ps1 still removes this mod's own files"; exit 5
         }
         if (-not (Get-DgmRegistryMod (Get-DgmModRegistry $root) $Mod)) { Write-Host "no mod '$Mod' is registered in $root"; exit 6 }
+        # Read before the removal: a real uninstall unregisters the mod, and the record is gone by
+        # the time the answer is printed - reading it afterwards would either throw or describe the
+        # wrong run.
+        $record = Get-DgmRegistryMod (Get-DgmModRegistry $root) $Mod
+        $keepList = @($(if ($record.Contains('keep')) { @($record['keep']) } else { @() }))
         $result = Remove-DgmModInstall -LoaderRoot $root -ModId $Mod -GameDir $game -DryRun:$DryRun
         Show-Actions $result
         foreach ($k in @($result.Kept)) { Write-Host ('  kept       {0}{1}' -f $k.Path, $(if ($k.Reason) { " ($($k.Reason))" } else { '' })) }
+        # The record's own keep list, said as what it is: paths this mod's uninstall was told to
+        # leave. A path that is gone already is not named, because saying it stayed would be a story
+        # about a file that is not there.
+        $stayed = @(@($keepList) | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+        if (@($stayed).Count -gt 0) {
+            Write-Host ('  its record says these are not this mod''s files: ' + ($stayed -join '; '))
+        }
         # What the loader itself would be afterwards, told the same way whether this is a dry run
         # or the real thing: the loader's own answer is the list of mods still registered on it and
         # the plugin dlls still in its folder, so a dry run cannot promise a loader the real run

@@ -135,6 +135,10 @@ Source: "{#PayloadDir}\mod\dotnet\*"; DestDir: "{app}\dotnet"; Flags: ignorevers
 Source: "{#PayloadDir}\mod\winhttp.dll"; DestDir: "{code:GameFolder}"; Flags: ignoreversion; Check: GameFolderIsNotModFolder
 ; The switches, always: mod.cmd and the token script need no runtime.
 Source: "{#PayloadDir}\tools\*"; DestDir: "{app}\TechDiscMod\tools"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The pinned mod loader library, beside the tools rather than inside them: the installed tools look
+; for vendor\mod-loader at the parent of their own folder, the same place the repo's tools do, and
+; it is what lets loader.cmd run from an install made by this setup.
+Source: "{#PayloadDir}\vendor\*"; DestDir: "{app}\TechDiscMod\vendor"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\README-installed.txt"; DestDir: "{app}\TechDiscMod"; Flags: ignoreversion
 ; The control panel: the thing this install is for, so it is always installed.
 Source: "{#PayloadDir}\panel\*"; DestDir: "{app}\TechDiscMod"; Flags: ignoreversion recursesubdirs createallsubdirs

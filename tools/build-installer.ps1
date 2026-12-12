@@ -251,18 +251,20 @@ foreach ($f in @('mod.cmd', 'mod.ps1', 'dgm-paths.ps1', 'techdisc-token.cmd', 't
     if (Test-Path $src) { Copy-Item $src (DgmPath $PayloadDir "tools\$f") -Force }
 }
 
-# The loader library travels with the installed tools: the installed loader.ps1 speaks to the
-# loader repo through this pinned copy, so a person who installed with the setup program can still
-# switch either mod off, read the loader's status and adopt an old install - the same verbs the
-# repo's tools answer with, and the same pinned file the repo's sync check guards.
+# The loader library travels with the installed tools, where the installed tools look for it: a
+# payload mirrors the repo, so vendor\mod-loader sits beside tools\ rather than inside it, and the
+# installed loader.ps1, install-mod.ps1 and mod.ps1 find it at the parent of their own tools folder
+# exactly as the repo's do. A person who installed with the setup program can still switch either
+# mod off, read the loader's status and adopt an old install - the same verbs the repo's tools answer
+# with, and the same pinned file the repo's sync check guards.
 $VendorSrc = DgmPath $RepoDir 'vendor\mod-loader'
 if (Test-Path -LiteralPath $VendorSrc -PathType Container) {
-    $VendorOut = DgmPath $PayloadDir 'tools\vendor\mod-loader'
+    $VendorOut = DgmPath $PayloadDir 'vendor\mod-loader'
     New-Item -ItemType Directory -Force -Path $VendorOut | Out-Null
     foreach ($f in @(Get-ChildItem -LiteralPath $VendorSrc -File -Force)) {
         Copy-Item -LiteralPath $f.FullName -Destination (DgmPath $VendorOut $f.Name) -Force
     }
-    Write-Host "the pinned loader library the installed tools carry: $(Split-Path -Leaf $VendorOut)"
+    Write-Host "the pinned loader library the installed tools carry: $(Split-Path -Parent $VendorOut)"
 }
 
 Copy-Item (DgmPath $RepoDir 'installer\README-installed.txt') (DgmPath $PayloadDir 'README-installed.txt') -Force
