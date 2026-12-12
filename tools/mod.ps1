@@ -538,6 +538,24 @@ switch ($Action) {
             Write-Host "  loading. Their files stay in $(DgmPath $DeployDir 'BepInEx\plugins') and that mod's own"
             Write-Host '  setup gives it a loader of its own.'
         }
+        # The loader's registry, read through the pinned loader library rather than by parsing the
+        # json here: one source of truth says which mods are installed on this loader, and this repo
+        # is one of them. It answers what the foreign-plugin scan above cannot - the other mod's
+        # version, whether it is switched off, and which files its own uninstall would remove.
+        if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'loader.ps1') -PathType Leaf) {
+            $modsOut = (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'loader.ps1') `
+                -Verb mods -GameDir $GameDir -RepoDir $RepoDir 2>&1 | ForEach-Object { "$_" }) -join "`n"
+            if ($LASTEXITCODE -eq 5 -or -not $modsOut.Trim()) {
+                Write-Host 'loader registry: none yet - this install predates the loader repo.'
+                Write-Host '  tools\loader.cmd adopt brings it under the loader and registers both mods.'
+            }
+            else {
+                Write-Host 'mods on the loader registry (tools\loader.cmd status shows what each verb removes):'
+                foreach ($line in ($modsOut -split "`r?`n" | Where-Object { $_.Trim() })) { Write-Host "  $line" }
+                Write-Host '  one command switches either of them off and back: tools\loader.cmd disable -Mod <id>, '
+                Write-Host '  tools\loader.cmd enable -Mod <id> - a plugin dll is renamed aside, its data is not touched.'
+            }
+        }
         if (Is-Installed) {
             $e = Enabled-State
             Write-Host "installed: yes  -> $(if ($e -eq 'true') { 'the mod loads at the next launch, and the Tech Disc throws' } elseif ($e -eq 'false') { 'doorstop_config.ini says enabled = false, a leftover from an older build: tools\mod.cmd install writes it back to true' } else { 'the ini has no enabled line: tools\mod.cmd install writes it' })"
