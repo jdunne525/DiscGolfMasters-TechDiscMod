@@ -53,6 +53,21 @@ read it for status; both write only their own record. The control panel shows ev
 loader, and reaches the other mod only through the loader's verb, so this mod's Uninstall never
 touches Course Studio's files and theirs never touches this mod's.
 
+## The mod manager, and its shortcut
+
+The setup installs the loader's window - `ModLoaderGui.exe` - into the loader's own `loader\` folder
+and puts a "Disc Golf Masters Mod Loader" shortcut in the Start Menu and on the Desktop. Nothing is
+installed separately: whichever mod's setup brings the loader also brings that window, and a setup
+that finds a loader already there adds the window to it if it is missing. The launcher is only a
+launcher, so it travels with the three files it runs - `ModLoaderGui.dll`, `ModLoaderGui.deps.json`,
+`ModLoaderGui.runtimeconfig.json` - and a payload with the launcher and no dll beside it is refused
+rather than shipped, because that shortcut opens an error instead of a window.
+
+The window lists every mod the loader's registry holds, not a list written into this repo, so a mod
+neither repo knows about appears and behaves the same way: its own enable and disable, its own
+uninstall, and `Remove all mods` to leave the game loading with no mods at all. Its verbs are the
+loader's verbs, so `tools\loader.cmd` and the window cannot disagree.
+
 ## An install made the old way
 
 Before the loader repo existed, TechDiscMod wrote the game folder's ini itself, marked

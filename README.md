@@ -67,8 +67,11 @@ repo of its own, not to this mod. Any mod installed first brings it; a mod insta
 and adds only its own plugin, so both mods load through one loader and each has its own install,
 uninstall and on/off switch. The panel's **Mods on this loader** box lists every mod that loads here
 and switches the other one with the loader's own verb; `tools\loader.cmd status` says the same on the
-command line. Uninstalling one mod leaves the other loading, and the loader goes only when the last
-mod is gone - which puts the game folder back to what Steam installed.
+command line. The setup also installs the loader's own window, and a "Disc Golf Masters Mod Loader"
+shortcut for it in the Start Menu and on the Desktop, so either mod can be switched off, switched
+back on or taken out from there rather than from this mod's panel. Uninstalling one mod leaves the
+other loading, and the loader goes only when the last mod is gone - which puts the game folder back
+to what Steam installed.
 
 ## Put your Tech Disc key in
 
