@@ -291,6 +291,46 @@ function Get-DgmIniOwnership([string]$Text) {
     return 'foreign'
 }
 
+# An ini path written relative to the folder holding the ini - the game folder - not to whatever
+# folder the tool happens to be standing in. The ini the BepInEx bootstrap unpacks says
+# 'BepInEx\core\BepInEx.Unity.IL2CPP.dll', and reading that from another folder answers 'no loader
+# here' for a game that has one.
+function Resolve-DgmIniPath([string]$Value, [string]$GameDir) {
+    if (-not $Value) { return '' }
+    if ([IO.Path]::IsPathRooted($Value)) { return [IO.Path]::GetFullPath($Value) }
+    if (-not $GameDir) { return [IO.Path]::GetFullPath($Value) }
+    return [IO.Path]::GetFullPath((Join-Path $GameDir $Value))
+}
+
+# A plain Doorstop ini: no marker of any install in it, and the entry point it starts is the one
+# this loader writes. That is the file the BepInEx bootstrap leaves beside its own shim, and it is
+# the loader's to take over - backed up before the rewrite - rather than something to refuse. An
+# ini that starts somebody else's assembly, or carries a marker this loader does not know, stays
+# another framework's and is refused.
+function Get-DgmPlainIniIsThisLoader([string]$Text, [string]$GameDir, [string]$LoaderRoot) {
+    if ([string]::IsNullOrEmpty($Text)) { return $false }
+    if (Get-DgmIniMarker $Text) { return $false }
+    $target = ''
+    $section = ''
+    foreach ($line in ($Text -split "`r?`n")) {
+        if ($line -match '^\s*\[([^\]]+)\]\s*$') { $section = $Matches[1]; continue }
+        if (($section -ieq 'General') -and ($line -match '^\s*target_assembly\s*=\s*(.*?)\s*$')) {
+            $target = $Matches[1]
+            break
+        }
+    }
+    if (-not $target) { return $false }
+    $full = Resolve-DgmIniPath $target $GameDir
+    if (-not $full) { return $false }
+    # With no loader named, the folder holding the ini is the loader's own - the in-game layout, and
+    # what a bootstrap ini starts. It cannot be settled by reading the file list, because the loader
+    # is not copied in yet at the moment the status and the install plan are worked out.
+    if (-not $LoaderRoot) { $LoaderRoot = $GameDir }
+    if (-not $LoaderRoot) { return $false }
+    $want = DgmPath $LoaderRoot $CoreDllTail
+    return ($full.ToLowerInvariant() -eq $want.ToLowerInvariant())
+}
+
 function Get-DgmShimClaim {
     param([bool]$IniPresent, [bool]$IniIsOurs, [string]$ShimContent, [bool]$ModFilesSeen)
     if ($IniPresent) {
@@ -308,19 +348,21 @@ function Get-DgmShimClaim {
 # dotnet\coreclr.dll, and both sit under the loader root. An ini naming a loader that is gone is
 # not answered - pointing every command at a folder that does not exist is worse than answering
 # nothing.
-function Get-DgmLoaderRootFromIniText([string]$Text) {
+function Get-DgmLoaderRootFromIniText([string]$Text, [string]$GameDir = '') {
     if ([string]::IsNullOrEmpty($Text)) { return $null }
     if ($Text -match '(?m)^\s*target_assembly\s*=\s*(.+?)\s*$') {
-        if (Test-Path -LiteralPath $Matches[1] -PathType Leaf) {
-            $core = Split-Path -Parent $Matches[1]
+        $target = Resolve-DgmIniPath $Matches[1] $GameDir
+        if (Test-Path -LiteralPath $target -PathType Leaf) {
+            $core = Split-Path -Parent $target
             $bep = if ($core) { Split-Path -Parent $core } else { $null }
             $root = if ($bep) { Split-Path -Parent $bep } else { $null }
             if ($root) { return $root }
         }
     }
     if ($Text -match '(?m)^\s*coreclr_path\s*=\s*(.+?)\s*$') {
-        if (Test-Path -LiteralPath $Matches[1] -PathType Leaf) {
-            $dotnet = Split-Path -Parent $Matches[1]
+        $coreclr = Resolve-DgmIniPath $Matches[1] $GameDir
+        if (Test-Path -LiteralPath $coreclr -PathType Leaf) {
+            $dotnet = Split-Path -Parent $coreclr
             $root = if ($dotnet) { Split-Path -Parent $dotnet } else { $null }
             if ($root) { return $root }
         }
@@ -329,7 +371,7 @@ function Get-DgmLoaderRootFromIniText([string]$Text) {
 }
 
 function Get-DgmGameFolderState {
-    param([string]$GameDir, [string[]]$RecordFiles = @())
+    param([string]$GameDir, [string[]]$RecordFiles = @(), [string]$LoaderRoot = '')
 
     $ini = DgmPath $GameDir $IniName
     $shim = DgmPath $GameDir $ShimName
@@ -337,12 +379,17 @@ function Get-DgmGameFolderState {
     $iniText = $null
     if ($iniPresent) { $iniText = Get-Content -LiteralPath $ini -Raw -ErrorAction SilentlyContinue }
     $ownership = Get-DgmIniOwnership $iniText
+    if (($ownership -eq 'foreign') -and (Get-DgmPlainIniIsThisLoader $iniText $GameDir $LoaderRoot)) {
+        # the ini a BepInEx bootstrap unpacked in this folder, starting the entry point this loader
+        # writes: it reads as an install to adopt, not as another framework's claim
+        $ownership = 'adopted'
+    }
     $iniIsOurs = ($ownership -eq 'loader') -or ($ownership -eq 'adopted')
     $shimPresent = -not [string]::IsNullOrEmpty($shim) -and (Test-Path -LiteralPath $shim)
     $content = if ($shimPresent) { Get-DgmShimContent $shim } else { 'absent' }
     $modFiles = @(Get-DgmPluginDlls -LoaderRoot $GameDir).Count -gt 0
     if (-not $modFiles) {
-        $root = Get-DgmLoaderRootFromIniText $iniText
+        $root = Get-DgmLoaderRootFromIniText $iniText $GameDir
         if ($root) { $modFiles = @(Get-DgmPluginDlls -LoaderRoot $root).Count -gt 0 }
     }
     $claim = Get-DgmShimClaim -IniPresent $iniPresent -IniIsOurs $iniIsOurs `
@@ -363,7 +410,7 @@ function Get-DgmGameFolderState {
         LoaderIsOurs   = (Get-DgmLoaderIsOurs $content)
         Installed      = ($iniIsOurs -and (Get-DgmLoaderIsOurs $content))
         ShimLeftBehind = ($shimPresent -and ($claim -eq 'ours-leftover'))
-        LoaderRoot     = Get-DgmLoaderRootFromIniText $iniText
+        LoaderRoot     = Get-DgmLoaderRootFromIniText $iniText $GameDir
     }
 }
 
@@ -427,7 +474,7 @@ function Resolve-DgmLoaderRoot {
     if ($GameDir) {
         $ini = DgmPath $GameDir $IniName
         if (Test-Path -LiteralPath $ini) {
-            $root = Get-DgmLoaderRootFromIniText (Get-Content -LiteralPath $ini -Raw -ErrorAction SilentlyContinue)
+            $root = Get-DgmLoaderRootFromIniText (Get-Content -LiteralPath $ini -Raw -ErrorAction SilentlyContinue) $GameDir
             if ($root) { return $root }
         }
         if (Test-Path -LiteralPath (DgmPath $GameDir $CoreDllTail)) { return $GameDir }
@@ -496,7 +543,15 @@ function Write-DgmLoaderSwitch {
         $pathsUnchanged = ($existingPaths -eq $newPaths)
     }
     if (($ownership -eq 'foreign') -and (-not $Force)) {
-        throw "$iniPath carries no marker the loader knows, so it belongs to another mod framework. Nothing here overwrites it; remove it by hand, or say what it is."
+        if (Get-DgmPlainIniIsThisLoader $existing $GameDir $LoaderRoot) {
+            # The ini the BepInEx bootstrap unpacked beside its own shim: no marker of any install,
+            # and the assembly it starts is the one this loader writes here. That is this loader's
+            # own start, so it is taken over - with a backup of the file before it is rewritten -
+            # rather than refused as another framework's.
+            $ownership = 'adopted'
+        } else {
+            throw "$iniPath carries no marker the loader knows, so it belongs to another mod framework. Nothing here overwrites it; remove it by hand, or say what it is."
+        }
     }
     if (($ownership -eq 'loader') -and $pathsUnchanged) {
         # The same ini the loader already wrote: a second install changes nothing, not even the
@@ -1258,7 +1313,7 @@ function Remove-DgmLoader {
     # in-game loader has its BepInEx and dotnet inside the game folder, and its ini and shim
     # beside them: leaving those behind would leave the game starting a loader that is gone.
     if ($GameDir) {
-        $state = Get-DgmGameFolderState -GameDir $GameDir
+        $state = Get-DgmGameFolderState -GameDir $GameDir -LoaderRoot $LoaderRoot
         if ($state.IniPresent -and $state.IniIsOurs) {
             $actions += Remove-DgmTrackedFile -Path $state.IniPath -DryRun:$DryRun
             # The copy of the ini this loader replaced when it took the game folder's file
@@ -1539,7 +1594,7 @@ function Remove-DgmLoaderGui {
 function Get-DgmAdoptionPlan {
     param([string]$GameDir, [string]$LoaderRoot = '')
 
-    $state = Get-DgmGameFolderState -GameDir $GameDir
+    $state = Get-DgmGameFolderState -GameDir $GameDir -LoaderRoot $LoaderRoot
     $root = if ($LoaderRoot) { $LoaderRoot } elseif ($state.LoaderRoot) { $state.LoaderRoot }
            elseif (Test-Path -LiteralPath (DgmPath $GameDir $CoreDllTail)) { $GameDir } else { $null }
     $dlls = @(Get-DgmPluginDlls -LoaderRoot $root)
@@ -1747,7 +1802,7 @@ function Initialize-DgmLoaderAdoption {
 function Get-DgmLoaderStatus {
     param([string]$GameDir, [string]$LoaderRoot = '')
 
-    $state = Get-DgmGameFolderState -GameDir $GameDir
+    $state = Get-DgmGameFolderState -GameDir $GameDir -LoaderRoot $LoaderRoot
     $root = Resolve-DgmLoaderRoot -GameDir $GameDir -Requested $LoaderRoot
     $registry = if ($root) { Get-DgmModRegistry $root } else { $null }
     $mods = @(foreach ($m in (Get-DgmRegistryMods $registry)) {

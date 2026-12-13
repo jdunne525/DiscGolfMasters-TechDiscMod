@@ -208,13 +208,16 @@ switch ($Verb.ToLowerInvariant()) {
         if (Test-DgmGameRunning) { Write-Line 'Disc Golf Masters is running; close it first.'; exit 2 }
         if (-not $Mod) { Write-Line 'install needs -Mod <id>'; exit 1 }
 
-        $state = Get-DgmGameFolderState -GameDir $dir
+        $root = Resolve-DgmLoaderRoot -GameDir $dir -Requested $LoaderRoot -DefaultRoot $DefaultLoaderRoot
+        if (-not $root) { Write-Line 'no loader root: pass -LoaderRoot, or -DefaultLoaderRoot for where a new loader goes'; exit 1 }
+        # The ini is read against the loader this install is about to use: a plain Doorstop ini that
+        # starts the assembly this loader writes here is this loader's own start, and one that starts
+        # another folder's is another framework's claim.
+        $state = Get-DgmGameFolderState -GameDir $dir -LoaderRoot $root
         if ($state.IniOwnership -eq 'foreign') {
             Write-Line "$($state.IniPath) belongs to another mod framework (no marker the loader knows); refusing. Remove it, or say -Force if it is this loader's."
             exit 4
         }
-        $root = Resolve-DgmLoaderRoot -GameDir $dir -Requested $LoaderRoot -DefaultRoot $DefaultLoaderRoot
-        if (-not $root) { Write-Line 'no loader root: pass -LoaderRoot, or -DefaultLoaderRoot for where a new loader goes'; exit 1 }
         if (Test-DgmReparsePath $root) { Write-Line "$root is a link or junction; refusing to write into it."; exit 4 }
         # The manager comes from wherever the loader's own files come from: the package being brought,
         # the payload a setup program staged, or this repo's staged package. Nothing was handed over
