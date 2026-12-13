@@ -28,6 +28,20 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Every folder below is handed to MSBuild as a property, and MSBuild resolves a relative path against
+# the project folder rather than the folder the script was run from: a caller who named a staging
+# folder with `-DeployDir _sandbox\scratch` got references that point at nothing and a build of 393
+# "type or namespace not found" errors. Each folder is made absolute once, here.
+function FullPath([string]$Path) {
+    if (-not $Path) { return '' }
+    [System.IO.Path]::GetFullPath($Path.TrimEnd('\', '/'))
+}
+$RepoDir = FullPath $RepoDir
+$DeployDir = FullPath $DeployDir
+$ProxyDir = FullPath $ProxyDir
+$GameDir = FullPath $GameDir
+$BepInExZip = FullPath $BepInExZip
+
 $tar = "${env:SystemRoot}\System32\tar.exe"
 
 # ---- 1. proxy assemblies ---------------------------------------------------------
@@ -55,7 +69,11 @@ if (-not (Test-Path $core)) {
         $url = "https://nightly.link/BepInEx/BepInEx/actions/runs/$($picked.run.id)/$($picked.art.name).zip"
         Write-Host "  $url"
         Invoke-WebRequest $url -OutFile $BepInExZip
-        Set-Content -Path (Join-Path $DeployDir 'BepInEx\.bepinex_build') -Value "$($picked.art.name)`n$url" -Encoding ASCII
+        # Which run this runtime came from is recorded after it is unpacked, below. Written here it
+        # needed a BepInEx folder that a new deploy folder does not have yet - a fresh checkout, or
+        # the scratch folder tools\build-installer.ps1 names - and the build failed on the marker
+        # before the runtime was laid down.
+        $pinnedRun = "$($picked.art.name)`n$url"
     }
 
     # the CI bundle carries one zip per runtime/platform; take the win-x64 IL2CPP one
@@ -68,6 +86,11 @@ if (-not (Test-Path $core)) {
     & $tar -xf $inner.FullName -C $DeployDir
     if ($LASTEXITCODE -ne 0) { throw "tar failed ($LASTEXITCODE) extracting $($inner.FullName)" }
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+
+    # The run the runtime came from, recorded now that BepInEx exists beside it.
+    if ($pinnedRun) {
+        Set-Content -Path (Join-Path $DeployDir 'BepInEx\.bepinex_build') -Value $pinnedRun -Encoding ASCII
+    }
 
     # doorstop's own config belongs in the game folder, not in the deploy folder
     Remove-Item (Join-Path $DeployDir 'doorstop_config.ini') -Force -ErrorAction SilentlyContinue
