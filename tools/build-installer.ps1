@@ -277,7 +277,15 @@ if (Test-Path -LiteralPath $VendorSrc -PathType Container) {
     foreach ($f in @(Get-ChildItem -LiteralPath $VendorSrc -File -Force)) {
         Copy-Item -LiteralPath $f.FullName -Destination (DgmPath $VendorOut $f.Name) -Force
     }
-    Write-Host "the pinned loader library the installed tools carry: $(Split-Path -Parent $VendorOut)"
+    # The loader's manager and its command line ship with this mod: the setup installs them onto the
+    # loader, so the player who installed the mod gets the window that lists both mods without ever
+    # seeing the loader repo. A payload without them cannot be built into a setup.
+    foreach ($need in @('ModLoader.ps1', 'loader-cli.ps1', 'ModLoaderGui.exe')) {
+        if (-not (Test-Path -LiteralPath (DgmPath $VendorSrc $need) -PathType Leaf)) {
+            throw "the pinned loader under vendor\mod-loader is missing $need. Pin it with tools\pin-loader.ps1 (the manager is built in the loader repo by tools\build-gui.ps1): this setup installs the mod loader's manager with the mod, so it cannot ship without it."
+        }
+    }
+    Write-Host "the pinned loader the installed tools carry: $(Split-Path -Parent $VendorOut) - library, command line, manager"
 }
 
 Copy-Item (DgmPath $RepoDir 'installer\README-installed.txt') (DgmPath $PayloadDir 'README-installed.txt') -Force

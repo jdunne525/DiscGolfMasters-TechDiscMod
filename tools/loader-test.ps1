@@ -71,6 +71,21 @@ function Run-Loader {
 }
 
 $scratch = if ($Scratch) { $Scratch } else { Join-Path ([IO.Path]::GetTempPath()) ('DgmLoaderFixtures-' + [guid]::NewGuid().ToString('N')) }
+# Where the mod loader's manager shortcut goes in these fixtures. A real Start Menu and a real
+# Desktop are never written to: the loader records what it wrote here, and its removal finds it.
+$shellDir = Join-Path $scratch 'shell'
+$shellDryDir = Join-Path $scratch 'shell-dry'
+$guiShortcutName = 'Disc Golf Masters Mod Loader.lnk'
+
+function Get-BinaryHash([string]$Path) {
+    # Get-FileHash is not present on every Windows PowerShell, and a built exe is bytes rather than
+    # text, so the digest is taken from the bytes.
+    $digest = [System.Security.Cryptography.SHA256]::Create().ComputeHash(
+        [System.IO.File]::ReadAllBytes($Path))
+    $hex = New-Object System.Text.StringBuilder
+    foreach ($b in $digest) { [void]$hex.Append($b.ToString('x2')) }
+    return $hex.ToString()
+}
 New-Item -ItemType Directory -Force -Path $scratch | Out-Null
 $module = Join-Path $repoRoot 'vendor\mod-loader\ModLoader.ps1'
 . $module
@@ -101,7 +116,7 @@ $deploy = New-DeployFolder (Join-Path $scratch 'order\deploy')
 $ini = Join-Path $game 'doorstop_config.ini'
 $oursDll = Join-Path $deploy 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll'
 
-$run = Run-Loader @('-Verb', 'install', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
+$run = Run-Loader @('-Verb', 'install', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord', '-ShortcutDir', $shellDir)
 $iniText = Read-Text $ini
 Check 'and the install reported success' ($run.Code -eq 0)
 Check 'and the game folder got a doorstop configuration' (Test-Path -LiteralPath $ini -PathType Leaf)
@@ -111,6 +126,41 @@ Check 'and it says ignore_disable_switch = true' ($iniText -match '(?m)^ignore_d
 Check 'and the shim is in the game folder' (Test-Path -LiteralPath (Join-Path $game 'winhttp.dll') -PathType Leaf)
 Check 'and the plugin loads from the deploy folder' ($iniText -match [regex]::Escape((Join-Path $deploy 'BepInEx\core\BepInEx.Unity.IL2CPP.dll')))
 Check 'and the registry records TechDiscMod' (@(Get-DgmRegistryMods (Get-DgmModRegistry $deploy) | ForEach-Object { $_['id'] }) -contains 'techdiscmod')
+
+# ---------------------------------------------------------------- the loader's manager
+Say '- the install brings the mod loader''s manager and gives it a shortcut of its own'
+Check 'and the manager is installed at the loader' (Test-Path -LiteralPath (Get-DgmGuiExePath $deploy) -PathType Leaf)
+Check 'and the loader''s own command line is installed beside it' (Test-Path -LiteralPath (Get-DgmCliPath $deploy) -PathType Leaf)
+Check 'and the manager is the copy this repo pinned' `
+    ((Get-BinaryHash (Join-Path $repoRoot 'vendor\mod-loader\ModLoaderGui.exe')) -eq
+     (Get-BinaryHash (Get-DgmGuiExePath $deploy)))
+$lnk = Join-Path $shellDir $guiShortcutName
+Check 'and it has a Windows shortcut' (Test-Path -LiteralPath $lnk -PathType Leaf)
+$lnkTarget = if (Test-Path -LiteralPath $lnk -PathType Leaf) {
+    (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
+} else { '' }
+Check 'and that shortcut opens the manager at the loader' ($lnkTarget -eq (Get-DgmGuiExePath $deploy))
+Check 'and the registry records the manager with the loader, not with this mod' `
+    ((Get-DgmModRegistry $deploy)['guiPath'] -eq (Get-DgmGuiExePath $deploy))
+Check 'and it records the shortcut, so a removal finds it' `
+    ((Get-DgmModRegistry $deploy)['guiShortcuts'] -contains $lnk)
+$statusText = (Run-Loader @('-Verb', 'status', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')).Text
+Check 'and status names the manager a player can open' ($statusText -match 'mod manager')
+Check 'and status names its shortcut' ($statusText -match 'its shortcut')
+# Nothing handed over to install: the library settles what is already there rather than writing a
+# second copy, and says which it did. An empty -Gui through the command line is not testable here -
+# cmd.exe drops an empty argument - so this is asked of the loader's own function.
+$guiAgain = Install-DgmLoaderGui -LoaderRoot $deploy -ShortcutDirs @($shellDir)
+Check 'and the manager is reported as already there' `
+    (@(@($guiAgain.Actions) | Where-Object { $_.Action -eq 'loader-gui-present' }).Count -eq 1)
+Check 'and nothing was written twice' `
+    ((@(@($guiAgain.Actions) | Where-Object { $_.Action -eq 'wrote-shortcut' }).Count -eq 0) -and
+     (Test-Path -LiteralPath $lnk -PathType Leaf))
+$run = Run-Loader @('-Verb', 'gui', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord', '-ShortcutDir', $shellDir)
+Check 'and the manager verb refreshes the manager it was handed' `
+    (($run.Code -eq 0) -and ($run.Text -match 'copy-loader-gui'))
+Check 'and a refresh leaves one shortcut, not a second one' `
+    (@(Get-ChildItem -LiteralPath $shellDir -File).Count -eq 1)
 
 # ---------------------------------------------------------------- Course Studio second
 Say '- Course Studio installs onto that loader and adds only its own plugin'
@@ -172,6 +222,8 @@ Check 'and their plugin dll is still there' (Test-Path -LiteralPath $courseDll -
 Check 'and their courses and maps are still there' ((Test-Path -LiteralPath (Join-Path $coursesDir 'HoodCornerDGC.json') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $mapsDir 'hood.bundle') -PathType Leaf))
 Check 'and the loader is still there for them' ((Test-Path -LiteralPath $ini -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $deploy 'BepInEx\core\BepInEx.Unity.IL2CPP.dll') -PathType Leaf))
 Check 'and the registry lists only Course Studio now' (@(Get-DgmRegistryMods (Get-DgmModRegistry $deploy) | ForEach-Object { $_['id'] }) -eq 'coursestudio')
+Check 'and the manager stays for the mod that is left' ((Test-Path -LiteralPath (Get-DgmGuiExePath $deploy) -PathType Leaf) -and
+    (Test-Path -LiteralPath $lnk -PathType Leaf))
 
 # ---------------------------------------------------------------- uninstall both
 Say '- uninstalling the last mod removes the loader and leaves the game as Steam installed it'
@@ -182,15 +234,17 @@ Check 'and the game folder keeps no ini' (-not (Test-Path -LiteralPath $ini -Pat
 Check 'and the game folder keeps no shim' (-not (Test-Path -LiteralPath (Join-Path $game 'winhttp.dll') -PathType Leaf))
 Check 'and the game folder holds only the two files Steam put there' ((@(Get-ChildItem -LiteralPath $game -File | ForEach-Object { $_.Name }) | Sort-Object) -join ',' -eq 'Disc Golf Masters.exe,GameAssembly.dll')
 Check 'and their courses survived all of it' (Test-Path -LiteralPath (Join-Path $coursesDir 'HoodCornerDGC.json') -PathType Leaf)
+Check 'and the manager went with the loader' (-not (Test-Path -LiteralPath (Get-DgmGuiExePath $deploy) -PathType Leaf))
+Check 'and its shortcut went with it' (-not (Test-Path -LiteralPath $lnk -PathType Leaf))
 
 # ---------------------------------------------------------------- idempotent
 Say '- installing twice changes nothing'
 $gameB = New-GameFolder (Join-Path $scratch 'again\game')
 $deployB = New-DeployFolder (Join-Path $scratch 'again\deploy')
-$null = Run-Loader @('-Verb', 'install', '-GameDir', $gameB, '-DeployDir', $deployB, '-SkipRecord')
+$null = Run-Loader @('-Verb', 'install', '-GameDir', $gameB, '-DeployDir', $deployB, '-SkipRecord', '-ShortcutDir', $shellDir)
 $before = @(Get-ChildItem -LiteralPath $gameB, $deployB -Recurse -File | ForEach-Object { $_.FullName }) | Sort-Object
 $iniBefore = Read-Text (Join-Path $gameB 'doorstop_config.ini')
-$run = Run-Loader @('-Verb', 'install', '-GameDir', $gameB, '-DeployDir', $deployB, '-SkipRecord')
+$run = Run-Loader @('-Verb', 'install', '-GameDir', $gameB, '-DeployDir', $deployB, '-SkipRecord', '-ShortcutDir', $shellDir)
 $after = @(Get-ChildItem -LiteralPath $gameB, $deployB -Recurse -File | ForEach-Object { $_.FullName }) | Sort-Object
 Check 'and the second install reported success' ($run.Code -eq 0)
 Check 'and it changed no file list' (($before -join '|') -eq ($after -join '|'))
@@ -199,8 +253,11 @@ Check 'and it left the ini as it was' ((Read-Text (Join-Path $gameB 'doorstop_co
 Say '- a dry run says what it would do and does none of it'
 $gameC = New-GameFolder (Join-Path $scratch 'dryrun\game')
 $deployC = New-DeployFolder (Join-Path $scratch 'dryrun\deploy')
-$run = Run-Loader @('-Verb', 'install', '-GameDir', $gameC, '-DeployDir', $deployC, '-SkipRecord', '-DryRun')
+$run = Run-Loader @('-Verb', 'install', '-GameDir', $gameC, '-DeployDir', $deployC, '-SkipRecord', '-DryRun', '-ShortcutDir', $shellDryDir)
 Check 'and nothing was written to the game folder' (@(Get-ChildItem -LiteralPath $gameC -File).Count -eq 2)
+Check 'and no manager and no shortcut were written' `
+    ((-not (Test-Path -LiteralPath (Get-DgmGuiExePath $deployC) -PathType Leaf)) -and
+     (-not (Test-Path -LiteralPath $shellDryDir -PathType Container)))
 Check 'and it still reported success' ($run.Code -eq 0)
 
 Say '- a doorstop configuration from another framework is refused, not overwritten'
@@ -209,7 +266,7 @@ $deployD = New-DeployFolder (Join-Path $scratch 'foreign\deploy')
 $iniD = Join-Path $gameD 'doorstop_config.ini'
 Write-File $iniD "[General]`r`nenabled = true`r`ntarget_assembly = D:\Other\BepInEx\core\BepInEx.Unity.IL2CPP.dll`r`n"
 $iniBeforeD = Read-Text $iniD
-$run = Run-Loader @('-Verb', 'install', '-GameDir', $gameD, '-DeployDir', $deployD, '-SkipRecord')
+$run = Run-Loader @('-Verb', 'install', '-GameDir', $gameD, '-DeployDir', $deployD, '-SkipRecord', '-ShortcutDir', $shellDir)
 Check 'and the install refused with exit 4' ($run.Code -eq 4)
 Check 'and the ini is exactly as it was' ((Read-Text $iniD) -eq $iniBeforeD)
 

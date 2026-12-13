@@ -48,6 +48,14 @@ param(
     # the loader has to be brought and the deploy folder is not itself a package - which is the case
     # after a full uninstall emptied this mod's home, where the build was staged elsewhere.
     [string]$LoaderPackage = '',
+    # The mod loader's manager and its command line, both pinned under vendor\mod-loader beside the
+    # library. An install puts them at the loader root and gives the manager its Windows shortcut, so
+    # the player who installs this mod gets the window that lists every mod on the loader - the
+    # loader is never installed as a thing of its own. Pass -LoaderGui '' to install without it.
+    [string]$LoaderGui = '',
+    [string]$LoaderCli = '',
+    [string[]]$ShortcutDir = @(),
+    [switch]$NoDesktopShortcut,
     [switch]$DryRun,
     [switch]$Force
 )
@@ -60,6 +68,17 @@ $ErrorActionPreference = 'Stop'
 if (-not $RepoDir) { $RepoDir = Split-Path -Parent $PSScriptRoot }
 
 $DgmPluginDllName = 'TechDiscInput.Il2Cpp.dll'
+
+# What this repo carries of the loader besides the library. A -LoaderGui '' says install without the
+# window; a pinned file that is not there says the same, and the install still installs.
+if (-not $PSBoundParameters.ContainsKey('LoaderGui')) {
+    $pinnedGui = Join-Path (Split-Path -Parent $PSScriptRoot) 'vendor\mod-loader\ModLoaderGui.exe'
+    $LoaderGui = if (Test-Path -LiteralPath $pinnedGui -PathType Leaf) { $pinnedGui } else { '' }
+}
+if (-not $PSBoundParameters.ContainsKey('LoaderCli')) {
+    $pinnedCli = Join-Path (Split-Path -Parent $PSScriptRoot) 'vendor\mod-loader\loader-cli.ps1'
+    $LoaderCli = if (Test-Path -LiteralPath $pinnedCli -PathType Leaf) { $pinnedCli } else { '' }
+}
 
 $GameDir = Find-DgmInstallDir -Chosen $GameDir
 if (-not $GameDir) {
@@ -183,6 +202,11 @@ if ($UseLoader) {
             Write-Host ("  a mod already registered here: {0} ({1})" -f $m['id'], $m['pluginPath'])
         }
         if ($targetDll -ne $sourceDll) { Write-Host "  $targetDll, copied from $sourceDll" }
+        if ($LoaderGui) {
+            Write-Host ("  the mod loader's manager at {0}, with its shortcut {1}" -f `
+                (Get-DgmGuiExePath $LoaderRoot),
+                $(if (@($ShortcutDir).Count) { (@($ShortcutDir) -join ', ') } else { 'in the Windows Start Menu and on the Desktop' }))
+        }
         Write-Host "BepInEx, the plugin, its config and its log stay in $LoaderRoot."
         return
     }
@@ -190,7 +214,8 @@ if ($UseLoader) {
     # The loader's own answer, said as lines rather than as the object it returns: an install log
     # read by a person wants the file and the verb, not a rendered hashtable.
     $loaderResult = Install-DgmLoader -GameDir $GameDir -LoaderRoot $LoaderRoot -SourceDir $LoaderPackage `
-        -BroughtInBy 'TechDiscMod' -ModulePath $LoaderModule -Force:$Force
+        -BroughtInBy 'TechDiscMod' -ModulePath $LoaderModule -CliPath $LoaderCli -GuiPath $LoaderGui `
+        -ShortcutDirs $ShortcutDir -NoDesktop:$NoDesktopShortcut -Force:$Force
     foreach ($a in @($loaderResult.Actions)) {
         Write-Host ('  {0,-10} {1}{2}' -f $a.Action, $a.Path, $(if ($a.Reason) { " ($($a.Reason))" } else { '' }))
     }
@@ -234,6 +259,12 @@ if ($UseLoader) {
         -Installer 'tools\install-mod.ps1' -RecordFile $recordFile
     Write-Host ('  {0,-10} {1} v{2}' -f 'registered', $recordResult.Mod['id'], $recordResult.Mod['version'])
     Write-Host ('  {0,-10} {1}' -f $recordResult.Write['Action'], $recordResult.Write['Path'])
+    # The manager is recorded with the loader rather than with this mod, so a mod's uninstall leaves
+    # it for the other mod and the loader's removal - the last mod's uninstall - takes it out.
+    if ($recordResult.Registry) {
+        Set-DgmLoaderGuiRecord -LoaderRoot $LoaderRoot -Registry $recordResult.Registry `
+            -Exe $loaderResult.Gui.Exe -Shortcuts @($loaderResult.Gui.Shortcuts) | Out-Null
+    }
     # The switch is the player's and it survives an update: this install's dll takes the name the
     # record says - renamed aside when the mod is switched off - and one file is left, not a dll
     # beside its own renamed copy. The loader's library decides it, so both mods agree.

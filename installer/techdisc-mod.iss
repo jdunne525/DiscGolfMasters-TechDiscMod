@@ -191,6 +191,11 @@ const
   LoaderMarker = '# Disc Golf Masters mod loader doorstop config';
   LoaderRegistryName = 'loader-mods.json';
   GameRecordName = 'game-folder.txt';
+  // The mod loader's own manager shortcut. The loader writes it - its name, its folder, its target -
+  // and records it in loader-mods.json, so loader.cmd uninstall removes it. This uninstall meets the
+  // same file when a person goes through Add/Remove Programs instead: it is named here so a removed
+  // loader does not leave a shortcut pointing at a file that is gone.
+  LoaderShortcutName = 'Disc Golf Masters Mod Loader.lnk';
   PluginDllName = 'TechDiscInput.Il2Cpp.dll';
 
 var
@@ -799,7 +804,7 @@ end;
 
 function LoaderRecordArgs(Param: string): string;
 var
-  Game: string;
+  Game, GuiExe, LoaderCli, Group, Desktop: string;
 begin
   // This setup knows which game it wired, so it says so: tools\loader.ps1 can find an install
   // through Steam's records when nothing names one, and a setup program installing into a scratch
@@ -809,6 +814,30 @@ begin
   Game := GameDirValue;
   Result := 'install -GameDir "' + RemoveBackslashUnlessRoot(Game) + '" -DeployDir "' +
             RemoveBackslashUnlessRoot(ExpandConstant('{app}')) + '"';
+  // The loader's manager and its command line, from the payload this setup carried. The loader
+  // copies both into its own folder and writes the shortcut to the copy, so deleting this mod's
+  // folder later cannot take the window away from the mod that stays. Whoever installs first brings
+  // the loader, so whoever installs first also gives the player the manager: no separate loader
+  // install, and no second setup to run.
+  GuiExe := ExpandConstant('{app}\TechDiscMod\vendor\mod-loader\ModLoaderGui.exe');
+  LoaderCli := ExpandConstant('{app}\TechDiscMod\vendor\mod-loader\loader-cli.ps1');
+  if FileExists(GuiExe) then
+    Result := Result + ' -Gui "' + GuiExe + '"';
+  if FileExists(LoaderCli) then
+    Result := Result + ' -Cli "' + LoaderCli + '"';
+  // Where the shortcut goes: this setup's Start Menu group, and the Desktop when the person left
+  // that box ticked. Two folders, joined for one parameter - loader.cmd hands the list through
+  // cmd.exe as one string, and tools\loader.ps1 splits it back.
+  Group := RemoveBackslashUnlessRoot(ExpandConstant('{group}'));
+  Desktop := '';
+  if WizardIsTaskSelected('desktopicon') then
+    Desktop := RemoveBackslashUnlessRoot(ExpandConstant('{autodesktop}'));
+  if (Group <> '') and DirExists(Group) then begin
+    if Desktop <> '' then
+      Result := Result + ' -ShortcutDir "' + Group + ';' + Desktop + '"'
+    else
+      Result := Result + ' -ShortcutDir "' + Group + '"';
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -927,6 +956,22 @@ begin
        DirExists(AddBackslash(ModHome) + 'dotnet') then
       Log('Could not remove ' + AddBackslash(ModHome) + 'dotnet. Delete it yourself once'
         + ' nothing holds it.');
+    // The loader's own folder: its library, its command line and its manager, written by the loader
+    // rather than by this setup, so none of it is in the install log. Nothing loads through this
+    // loader now, so it is a leftover; the folder is the loader's, and a folder of the loader's own
+    // holds nothing of a player's.
+    if (not DelTree(AddBackslash(ModHome) + 'loader', True, True, True)) and
+       DirExists(AddBackslash(ModHome) + 'loader') then
+      Log('Could not remove ' + AddBackslash(ModHome) + 'loader - the mod loader''s own library, '
+        + 'command line and manager. Delete it yourself once nothing holds it.');
+    // The manager's shortcut, where the loader wrote it. The registry names the same file, and
+    // loader.cmd uninstall takes it out on its own; this is the Add/Remove Programs path, where the
+    // loader's removal is not what ran.
+    if not DeleteFile(AddBackslash(ExpandConstant('{group}')) + LoaderShortcutName) then
+      Log('Could not remove the mod loader''s shortcut in ' + ExpandConstant('{group}') +
+        '. It opens a manager that is gone; delete it yourself.');
+    if not DeleteFile(AddBackslash(ExpandConstant('{autodesktop}')) + LoaderShortcutName) then
+      Log('Could not remove the mod loader''s shortcut on the Desktop.');
     // The mod's own folder whole, when it is a folder of its own. A game folder is never deleted
     // by folder: its two files go by the install log, file by file.
     if UninstallModHomeIsOwn and (not DelTree(ModHome, True, True, True)) and

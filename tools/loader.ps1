@@ -4,6 +4,7 @@
 #   tools\loader.cmd install   [-DeployDir <loader folder>]
 #   tools\loader.cmd enable|disable        (this mod by default; -Mod <id> for the other one)
 #   tools\loader.cmd uninstall [-DryRun]
+#   tools\loader.cmd gui       install or refresh the mod loader's manager and its shortcut
 #   tools\loader.cmd adopt
 #   tools\loader.cmd audit     [-Dll <built dll>]
 #   tools\loader.cmd sync
@@ -25,6 +26,14 @@ param(
     [string]$RepoDir = '',
     [string]$Mod = 'techdiscmod',
     [string]$Dll = '',
+    # The mod loader's manager and its command line. Both are pinned beside the library this script
+    # runs from, so an install puts them at the loader root and gives the manager its Windows
+    # shortcut: the player who installs this mod gets the window that lists both mods, without
+    # installing the loader as a thing of its own. Pass -Gui '' to install without it.
+    [string]$Gui = '',
+    [string]$Cli = '',
+    [string[]]$ShortcutDir = @(),
+    [switch]$NoDesktopShortcut,
     [switch]$SkipRecord,
     [switch]$DryRun,
     [switch]$Json
@@ -45,6 +54,24 @@ if (-not (Test-Path -LiteralPath $module -PathType Leaf)) {
 # loader library defines the same names: the library is sourced last so the loader's answers are the
 # ones this script uses.
 . $module
+
+# What this repo carries of the loader: the library above, its command line, and its manager. A
+# -Gui '' says install without the window; a pinned file that is not there says the same, and the
+# install still installs.
+$pinnedGui = Join-Path $repoRoot 'vendor\mod-loader\ModLoaderGui.exe'
+$pinnedCli = Join-Path $repoRoot 'vendor\mod-loader\loader-cli.ps1'
+if (-not $PSBoundParameters.ContainsKey('Gui')) {
+    $Gui = if (Test-Path -LiteralPath $pinnedGui -PathType Leaf) { $pinnedGui } else { '' }
+}
+if (-not $PSBoundParameters.ContainsKey('Cli')) {
+    $Cli = if (Test-Path -LiteralPath $pinnedCli -PathType Leaf) { $pinnedCli } else { '' }
+}
+
+# -ShortcutDir arrives as one joined string when loader.cmd hands it through cmd.exe: the folders the
+# mod loader's manager shortcut goes into. Nothing named here means the loader's own Windows folders.
+$ShortcutDir = @($ShortcutDir | ForEach-Object {
+    if ($_) { $_ -split '[;,]' | ForEach-Object { $_.Trim() } }
+} | Where-Object { $_ })
 
 $modId = 'techdiscmod'
 $modName = 'TechDiscMod'
@@ -116,6 +143,13 @@ function Show-Status([string]$Game, [string]$Root) {
                     $(if ($m.Enabled) { 'enabled' } else { 'disabled' }), $m.Version, $m.Plugin)
         if ($m.OnDisk -ne 'present') { Write-Host ("                   (on disk: {0})" -f $m.OnDisk) }
     }
+    $gui = Get-DgmLoaderGui -LoaderRoot $Root
+    Write-Host ("mod manager    : {0}  {1}" -f $gui.OnDisk, $gui.Exe)
+    if (@($gui.Shortcuts).Count -gt 0) {
+        Write-Host ('  its shortcut : ' + (@($gui.Shortcuts) -join ', '))
+    } else {
+        Write-Host '  its shortcut : none - tools\loader.cmd gui writes one'
+    }
     $others = @($status.Unrecorded | ForEach-Object { $_.Name })
     Write-Host ('plugins here with no loader record: {0}' -f $(if (@($others).Count) { $others -join ', ' } else { 'none' }))
     Write-Host "the game is running: $($status.GameRunning)"
@@ -160,6 +194,10 @@ switch ($Verb.ToLowerInvariant()) {
         }
         if ($DryRun) {
             Write-Host "would bring the loader at $root and install $targetDll; the other mod on that loader keeps its own files."
+            if ($Gui) {
+                Write-Host ("would install the mod loader's manager at {0}, with its shortcut {1}" -f `
+                    (Get-DgmGuiExePath $root), $(if (@($ShortcutDir).Count) { (@($ShortcutDir) -join ', ') } else { 'in the Windows Start Menu and on the Desktop' }))
+            }
             exit 0
         }
         # The loader's files come from the payload this script was pointed at: -DeployDir is either
@@ -173,8 +211,10 @@ switch ($Verb.ToLowerInvariant()) {
         } else {
             ''
         }
-        Show-Actions (Install-DgmLoader -GameDir $game -LoaderRoot $root -SourceDir $loaderSource -BroughtInBy $modName `
-            -ModulePath $module)
+        $loaderResult = Install-DgmLoader -GameDir $game -LoaderRoot $root -SourceDir $loaderSource `
+            -BroughtInBy $modName -ModulePath $module -CliPath $Cli -GuiPath $Gui `
+            -ShortcutDirs $ShortcutDir -NoDesktop:$NoDesktopShortcut
+        Show-Actions $loaderResult
         if ($sourceDll -ne $targetDll) {
             New-Item -ItemType Directory -Force -Path $pluginDir | Out-Null
             Copy-Item -LiteralPath $sourceDll -Destination $targetDll -Force
@@ -188,6 +228,13 @@ switch ($Verb.ToLowerInvariant()) {
             -Installer 'TechDiscMod install-mod.ps1' -RecordFile (Join-Path $RepoDir '.techdisc-game-dir.txt')
         Write-Host ('  {0,-10} {1} v{2}' -f 'registered', $recordResult.Mod['id'], $recordResult.Mod['version'])
         Write-Host ('  {0,-10} {1}' -f $recordResult.Write['Action'], $recordResult.Write['Path'])
+        # The manager is the loader's file, so it is recorded with the loader, not with this mod: a
+        # mod's uninstall leaves it for the other mod, and the loader's removal - the last mod's
+        # uninstall - takes it and its shortcut out.
+        if ($recordResult.Registry) {
+            Set-DgmLoaderGuiRecord -LoaderRoot $root -Registry $recordResult.Registry `
+                -Exe $loaderResult.Gui.Exe -Shortcuts @($loaderResult.Gui.Shortcuts) | Out-Null
+        }
         if (-not $SkipRecord) {
             Set-Content -LiteralPath (Join-Path $RepoDir '.techdisc-game-dir.txt') -Value $game -Encoding ASCII
         }
@@ -292,6 +339,28 @@ switch ($Verb.ToLowerInvariant()) {
         exit 0
     }
 
+    'gui' {
+        $game = Resolve-GameDir $GameDir
+        if (Test-DgmGameRunning) { Write-Host 'Disc Golf Masters is running; close it before you install the mod loader manager.'; exit 2 }
+        $root = Resolve-LoaderRoot $game $DeployDir
+        if (-not (Test-DgmLoaderRoot $root)) {
+            Write-Host "no mod loader at ${root}: install this mod first - it brings the loader, and the manager comes with it."
+            exit 3
+        }
+        $guiResult = Install-DgmLoaderGui -LoaderRoot $root -GuiPath $Gui -ShortcutDirs $ShortcutDir `
+            -NoDesktop:$NoDesktopShortcut -DryRun:$DryRun
+        foreach ($a in @($guiResult.Actions)) {
+            Write-Host ('  {0,-16} {1}' -f $(if ($DryRun) { 'would ' + $a.Action } else { $a.Action }), $a.Path)
+        }
+        $registry = Get-DgmModRegistry $root
+        if ($registry) {
+            Set-DgmLoaderGuiRecord -LoaderRoot $root -Registry $registry -Exe $guiResult.Exe `
+                -Shortcuts @($guiResult.Shortcuts) -DryRun:$DryRun | Out-Null
+        }
+        Show-Status $game $root
+        exit 0
+    }
+
     'adopt' {
         $game = Resolve-GameDir $GameDir
         if (Test-DgmGameRunning) { Write-Host 'Disc Golf Masters is running; the loader cannot be rewritten under it.'; exit 2 }
@@ -319,7 +388,7 @@ switch ($Verb.ToLowerInvariant()) {
     }
 
     default {
-        Write-Host "unknown verb '$Verb': use path, status, mods, install, enable, disable, uninstall, adopt, audit or sync"
+        Write-Host "unknown verb '$Verb': use path, status, mods, install, gui, enable, disable, uninstall, adopt, audit or sync"
         exit 1
     }
 }
