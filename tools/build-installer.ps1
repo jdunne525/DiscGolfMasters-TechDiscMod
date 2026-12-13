@@ -279,8 +279,10 @@ if (Test-Path -LiteralPath $VendorSrc -PathType Container) {
     }
     # The loader's manager and its command line ship with this mod: the setup installs them onto the
     # loader, so the player who installed the mod gets the window that lists both mods without ever
-    # seeing the loader repo. A payload without them cannot be built into a setup.
-    foreach ($need in @('ModLoader.ps1', 'loader-cli.ps1', 'ModLoaderGui.exe')) {
+    # seeing the loader repo. A payload without them cannot be built into a setup. The manager's own dll
+    # is named beside its launcher because the launcher is only a launcher: it runs that dll, and a
+    # payload carrying the launcher alone would give a player a shortcut that opens an error.
+    foreach ($need in @('ModLoader.ps1', 'loader-cli.ps1', 'ModLoaderGui.exe', 'ModLoaderGui.dll')) {
         if (-not (Test-Path -LiteralPath (DgmPath $VendorSrc $need) -PathType Leaf)) {
             throw "the pinned loader under vendor\mod-loader is missing $need. Pin it with tools\pin-loader.ps1 (the manager is built in the loader repo by tools\build-gui.ps1): this setup installs the mod loader's manager with the mod, so it cannot ship without it."
         }
