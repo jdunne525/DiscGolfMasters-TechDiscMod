@@ -1,7 +1,8 @@
 # loader.ps1 - TechDiscMod's side of the shared Disc Golf Masters mod loader.
 #
 #   tools\loader.cmd status
-#   tools\loader.cmd install   [-DeployDir <loader folder>]
+#   tools\loader.cmd install   [-DeployDir <loader folder>] [-Dll <the plugin dll to put on it>]
+#                              [-Config <this mod's config to place beside that loader>]
 #   tools\loader.cmd enable|disable        (this mod by default; -Mod <id> for the other one)
 #   tools\loader.cmd uninstall [-DryRun]
 #   tools\loader.cmd gui       install or refresh the mod loader's manager and its shortcut
@@ -26,6 +27,12 @@ param(
     [string]$RepoDir = '',
     [string]$Mod = 'techdiscmod',
     [string]$Dll = '',
+    # This mod's config file, placed beside a loader that has none of ours yet. A setup program that
+    # installs onto another mod's loader carries its config in its own folder and cannot copy it into
+    # the loader's own folder with the setup's own file list: what a setup program copies is in its
+    # uninstall log, and that uninstall would take the player's play token out with it. Here the file
+    # is written by the loader's install, and recorded as a file this mod's uninstall keeps.
+    [string]$Config = '',
     # The mod loader's manager and its command line. Both are pinned beside the library this script
     # runs from, so an install puts them at the loader root and gives the manager its Windows
     # shortcut: the player who installs this mod gets the window that lists both mods, without
@@ -185,11 +192,16 @@ switch ($Verb.ToLowerInvariant()) {
         $root = Resolve-LoaderRoot $game $DeployDir
         $pluginDir = DgmPath $root 'BepInEx\plugins'
         $targetDll = DgmPath $pluginDir $pluginDllName
+        $configPath = DgmPath $root 'BepInEx\config\com.techdisc.input.cfg'
         $builtDll = Join-Path $RepoDir "bin\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.dll"
-        $sourceDll = if (Test-Path -LiteralPath $targetDll -PathType Leaf) { $targetDll }
+        # -Dll is the dll to put on this loader, named rather than guessed: a setup program that
+        # installs onto a loader another mod brought carries its plugin in its own folder, where it
+        # is not yet in the loader's plugin folder, and nothing else says which dll this install is.
+        $sourceDll = if ($Dll -and (Test-Path -LiteralPath $Dll -PathType Leaf)) { (Resolve-Path -LiteralPath $Dll).Path }
+                     elseif (Test-Path -LiteralPath $targetDll -PathType Leaf) { $targetDll }
                      elseif (Test-Path -LiteralPath $builtDll -PathType Leaf) { $builtDll } else { '' }
         if (-not $sourceDll) {
-            Write-Host "nothing to install: build with tools\build-deploy-il2cpp.ps1, or pass -DeployDir <folder holding $pluginDllName>."
+            Write-Host "nothing to install: build with tools\build-deploy-il2cpp.ps1, pass -Dll <the plugin dll>, or pass -DeployDir <folder holding $pluginDllName>."
             exit 1
         }
         if ($DryRun) {
@@ -197,6 +209,9 @@ switch ($Verb.ToLowerInvariant()) {
             if ($Gui) {
                 Write-Host ("would install the mod loader's manager at {0}, with its shortcut {1}" -f `
                     (Get-DgmGuiExePath $root), $(if (@($ShortcutDir).Count) { (@($ShortcutDir) -join ', ') } else { 'in the Windows Start Menu and on the Desktop' }))
+            }
+            if ($Config) {
+                Write-Host ("would place this mod's config at {0} unless that loader already has one" -f $configPath)
             }
             exit 0
         }
@@ -220,6 +235,22 @@ switch ($Verb.ToLowerInvariant()) {
             Copy-Item -LiteralPath $sourceDll -Destination $targetDll -Force
         }
         $configPath = DgmPath $root 'BepInEx\config\com.techdisc.input.cfg'
+        # The player's own switch file, laid down only where the loader has none of ours: a config that
+        # is already there holds a play token somebody pasted, and a second mod arriving does not
+        # rewrite it. The record below names this path in `keep`, so this mod's uninstall leaves it for
+        # the next install to come back to.
+        if ($Config) {
+            if (-not (Test-Path -LiteralPath $Config -PathType Leaf)) {
+                Write-Host "no config to place at $Config"; exit 1
+            }
+            if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+                Write-Host ('  {0,-10} {1}' -f 'kept', $configPath)
+            } else {
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $configPath) | Out-Null
+                Copy-Item -LiteralPath $Config -Destination $configPath -Force
+                Write-Host ('  {0,-10} {1}' -f 'config', $configPath)
+            }
+        }
         $modVersion = Read-FirstLine (Join-Path $RepoDir 'mod-version.txt')
         if (-not $modVersion) { $modVersion = [string](Get-Item -LiteralPath $targetDll).VersionInfo.FileVersion }
         $recordResult = Register-DgmMod -GameDir $game -LoaderRoot $root -ModId $modId -Name $modName `

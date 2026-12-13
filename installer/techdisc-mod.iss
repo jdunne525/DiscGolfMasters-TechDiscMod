@@ -127,12 +127,19 @@ Name: "desktopicon"; Description: "Create a shortcut on the Desktop for the Tech
 ; BepInEx 6 Unity.IL2CPP, and the .NET 6 coreclr it starts the game's IL2CPP domain with.
 ; doorstop_config.ini is written after these land, because its paths are only known once both
 ; folders are chosen.
-Source: "{#PayloadDir}\mod\winhttp.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#PayloadDir}\mod\BepInEx\*"; DestDir: "{app}\BepInEx"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#PayloadDir}\mod\dotnet\*"; DestDir: "{app}\dotnet"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PayloadDir}\mod\winhttp.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: ThisSetupBringsTheLoader
+Source: "{#PayloadDir}\mod\BepInEx\*"; DestDir: "{app}\BepInEx"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: ThisSetupBringsTheLoader
+Source: "{#PayloadDir}\mod\dotnet\*"; DestDir: "{app}\dotnet"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: ThisSetupBringsTheLoader
+; The plugin and its config again, beside the panel: when the game already answers with a loader
+; another mod brought, the folder above is not installed at all and this mod's plugin is carried to
+; that loader instead. Nothing here is a second copy of a loader; it is this mod's own two files,
+; kept where the install can reach them whatever the game already has.
+Source: "{#PayloadDir}\mod\BepInEx\plugins\TechDiscInput.Il2Cpp.dll"; DestDir: "{app}\TechDiscMod\payload"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#PayloadDir}\mod\BepInEx\config\com.techdisc.input.cfg"; DestDir: "{app}\TechDiscMod\payload"; Flags: ignoreversion skipifsourcedoesntexist
 ; The shim the game process actually loads: the game's own folder, which is not the folder
-; above. Skipped when both are the same folder - an install standing inside the game.
-Source: "{#PayloadDir}\mod\winhttp.dll"; DestDir: "{code:GameFolder}"; Flags: ignoreversion; Check: GameFolderIsNotModFolder
+; above. Skipped when both are the same folder - an install standing inside the game - and skipped
+; when the game already answers with another mod's loader, whose shim is already lying there.
+Source: "{#PayloadDir}\mod\winhttp.dll"; DestDir: "{code:GameFolder}"; Flags: ignoreversion; Check: GameFolderGetsNoLoader
 ; The switches, always: mod.cmd and the token script need no runtime.
 Source: "{#PayloadDir}\tools\*"; DestDir: "{app}\TechDiscMod\tools"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; The pinned mod loader library, beside the tools rather than inside them: the installed tools look
@@ -191,6 +198,11 @@ const
   LoaderMarker = '# Disc Golf Masters mod loader doorstop config';
   LoaderRegistryName = 'loader-mods.json';
   GameRecordName = 'game-folder.txt';
+  // Which loader this install loaded its plugin onto, when that is not this mod's own folder: the
+  // game answered with a loader another mod had brought. Named here because the uninstall cannot
+  // ask the wizard - it is gone by then - and the plugin dll it put on that loader is not in this
+  // setup's install log, so only the loader itself knows how to take it back out.
+  LoaderHomeRecordName = 'loader-home.txt';
   // The mod loader's own manager shortcut. The loader writes it - its name, its folder, its target -
   // and records it in loader-mods.json, so loader.cmd uninstall removes it. This uninstall meets the
   // same file when a person goes through Add/Remove Programs instead: it is named here so a removed
@@ -201,6 +213,10 @@ const
   // already there. A shortcut in one mod's Start Menu group would read as that mod's file.
   LoaderShortcutFolder = 'Disc Golf Masters';
   PluginDllName = 'TechDiscInput.Il2Cpp.dll';
+  // This mod's own settings file, named because the install onto another mod's loader hands it to the
+  // loader to place: the loader writes it only where that loader has none of ours, and this mod's
+  // uninstall keeps it - the play token somebody pasted is theirs to keep through a reinstall.
+  ConfigFileName = 'com.techdisc.input.cfg';
 
 var
   DetectedDir: string;
@@ -214,6 +230,59 @@ var
   // version and the files that belong to it. The dlls are the witness when nothing is recorded;
   // the registry is the witness when it is, and it is what the setup shows a person.
   SharedLoaderMods: string;
+  // The loader the game already answers with when this setup runs, if it is not the folder this
+  // setup installs into. Read before any file is copied, because it decides what is copied at all:
+  // a mod onto somebody else's loader brings its plugin and its own files, not a second loader.
+  SharedLoaderRoot: string;
+
+// One directory up. ExtractFilePath answers with a trailing separator only when the path had one,
+// so the separator is removed first and the last name is dropped as the file it is.
+function ParentDir(const Path: string): string;
+begin
+  Result := RemoveBackslashUnlessRoot(ExtractFilePath(Path));
+end;
+
+// A key from a doorstop ini, on either spelling ('key = value' or 'key=value'). A comment line that
+// happens to name the key is not a setting: its name carries the '#' that opens it.
+function IniValue(const Ini: string; const Key: string): string;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+  Line: string;
+  P: Integer;
+begin
+  Result := '';
+  if not LoadStringsFromFile(Ini, Lines) then Exit;
+  for I := 0 to GetArrayLength(Lines) - 1 do begin
+    Line := Trim(Lines[I]);
+    P := Pos('=', Line);
+    if P = 0 then Continue;
+    if CompareText(Trim(Copy(Line, 1, P - 1)), Key) <> 0 then Continue;
+    Result := Trim(Copy(Line, P + 1, Length(Line)));
+    Break;
+  end;
+end;
+
+// The folder the game's doorstop ini starts, when that folder really is a loader: the assembly the
+// ini names exists, and a plugin folder sits beside it. '' when the game has no ini, no loader,
+// or an ini that starts something this setup knows nothing about.
+function GameLoaderRoot(const Game: string): string;
+var
+  Core, Root: string;
+  Rooted: Boolean;
+begin
+  Result := '';
+  Core := IniValue(AddBackslash(Game) + 'doorstop_config.ini', 'target_assembly');
+  if Core = '' then Exit;
+  // A path written beside the ini is relative to the game folder, not to wherever the setup is
+  // standing. 'X:\...' and '\...' are absolute; anything else is the game folder's own.
+  Rooted := (Length(Core) >= 2) and ((Core[2] = ':') or (Core[1] = ''));
+  if not Rooted then Core := Game + '' + Core;
+  if not FileExists(Core) then Exit;
+  Root := ParentDir(ParentDir(ParentDir(Core)));
+  if (Root = '') or (not DirExists(AddBackslash(Root) + 'BepInEx\plugins')) then Exit;
+  Result := Root;
+end;
 
 function ValueAfterKey(const Line: string; const Key: string): string;
 var
@@ -364,11 +433,77 @@ begin
   Result := CompareText(GameDirValue, RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) <> 0;
 end;
 
+// Whether this install is the one that brings the loader. It is not when the game already answers
+// with a loader that another mod brought - Course Studio's, say - and that loader is not the folder
+// this setup installs into. Then the loader's files are that loader's, and copying a second BepInEx
+// beside it would leave a loader nobody starts.
+function ThisSetupBringsTheLoader: Boolean;
+begin
+  Result := SharedLoaderRoot = '';
+end;
+
+// The game's own folder gets this setup's shim only when the game has no loader to keep: an install
+// standing inside the game writes nothing beside itself, and an install onto another mod's loader
+// leaves that loader's shim where it is.
+function GameFolderGetsNoLoader: Boolean;
+begin
+  Result := GameFolderIsNotModFolder and ThisSetupBringsTheLoader;
+end;
+
+// What the game answers with, asked before anything is written. '' when the game has no loader, and
+// when its loader is this setup's own folder.
+function SharedLoaderForInstall: string;
+var
+  Root: string;
+begin
+  Result := '';
+  if GameDirValue = '' then Exit;
+  Root := GameLoaderRoot(RemoveBackslashUnlessRoot(GameDirValue));
+  if Root = '' then Exit;
+  if CompareText(Root, RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) = 0 then Exit;
+  Result := Root;
+end;
+
+procedure WriteGameRecord;
+var
+  ModHome: string;
+begin
+  // Which game this install wired, so the panel and mod.cmd can answer it without Steam's records.
+  ModHome := AddBackslash(ExpandConstant('{app}'));
+  if not SaveStringToFile(ModHome + 'TechDiscMod\' + GameRecordName,
+      GameDirValue + #13#10, False) then
+    Log('Could not write the record of the game folder in ' + ModHome + 'TechDiscMod');
+end;
+
 // Named in nothing: the folder this setup created is swept in code, at usPostUninstall, where
 // whether another mod loads through this loader is known. What is left there is left on purpose.
 function UninstallModHome: string;
 begin
   Result := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
+end;
+
+// The folder the plugin loads from, at uninstall time: this setup's own folder when it brought the
+// loader, and the loader it installed onto when it did not. Named in the record this setup leaves,
+// because the wizard is gone by then and the plugin dll sitting in that other folder is not in this
+// setup's install log - only the loader's own uninstall can take it out.
+function UninstallLoaderHome: string;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+  Line: string;
+begin
+  Result := '';
+  if LoadStringsFromFile(AddBackslash(ExpandConstant('{app}')) + 'TechDiscMod\' + LoaderHomeRecordName,
+      Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do begin
+      Line := Trim(Lines[I]);
+      if Line <> '' then begin
+        Result := RemoveBackslashUnlessRoot(Line);
+        Break;
+      end;
+    end;
+  if (Result = '') or (not FileExists(AddBackslash(Result) + LoaderRegistryName)) then
+    Result := UninstallModHome();
 end;
 
 // The plugin dlls in one folder, appended to Names: this mod's own dll is skipped, and a dll
@@ -824,8 +959,18 @@ begin
   // the one this install was pointed at. The mod folder is named too, because the ini this setup
   // just wrote is what the loader would otherwise read, and naming the folder says it plainly.
   Game := GameDirValue;
-  Result := 'install -GameDir "' + RemoveBackslashUnlessRoot(Game) + '" -DeployDir "' +
-            RemoveBackslashUnlessRoot(ExpandConstant('{app}')) + '"';
+  Result := 'install -GameDir "' + RemoveBackslashUnlessRoot(Game) + '"';
+  if SharedLoaderRoot <> '' then begin
+    // Onto the loader the game already answers with. The plugin is named because it is not in that
+    // loader's plugin folder yet - it is in this folder's payload, beside the panel - and nothing
+    // else says which dll this install is. The loader's files are not handed over: that loader is
+    // already a loader, so the loader's install copies this mod's plugin and nothing else.
+    Result := Result + ' -DeployDir "' + SharedLoaderRoot + '"' +
+              ' -Dll "' + AddBackslash(ExpandConstant('{app}')) + 'TechDiscMod\payload\' + PluginDllName + '"' +
+              ' -Config "' + AddBackslash(ExpandConstant('{app}')) + 'TechDiscMod\payload\' + ConfigFileName + '"';
+  end else begin
+    Result := Result + ' -DeployDir "' + RemoveBackslashUnlessRoot(ExpandConstant('{app}')) + '"';
+  end;
   // The loader's manager and its command line, from the payload this setup carried. The loader
   // copies both into its own folder and writes the shortcut to the copy, so deleting this mod's
   // folder later cannot take the window away from the mod that stays. Whoever installs first brings
@@ -854,19 +999,55 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Mods: string;
+  Mods, ConfigTo, LineEnding: string;
 begin
+  // Asked before a file is copied: the answer decides whether this setup lays a loader down at all.
+  // A game that already answers with another mod's loader keeps that loader, and this mod goes onto
+  // it as a plugin - the second mod's install is not a second loader.
+  if CurStep = ssInstall then begin
+    SharedLoaderRoot := SharedLoaderForInstall;
+    if SharedLoaderRoot <> '' then begin
+      Log('This game already loads a mod loader from ' + SharedLoaderRoot + ', which this setup did not write.');
+      Log('The loader''s own files - BepInEx, the .NET coreclr, the shim in the game folder - are left to that loader;' +
+        ' this setup installs the Tech Disc mod''s plugin onto it and writes no doorstop config of its own.');
+    end;
+    Exit;
+  end;
+
   // Installed means loaded: the loader's switch is written true and nothing else.
   if CurStep = ssPostInstall then begin
-    WriteDoorstopIni;
-    // What the loader already records, named. Course Studio installs into this loader when this
-    // mod brought it in first, and a person who installs the second mod should see both names -
-    // the same two names the panel shows and the same two the loader's status prints.
-    Mods := LoaderRegistryMods(ExpandConstant('{app}'));
-    if Mods <> '' then begin
-      Log('The mod loader at ' + ExpandConstant('{app}') + ' already records: ' + Mods + '.');
-      Log('This setup installs only the Tech Disc mod''s own plugin; that mod keeps its own files, and ' +
-        'its own setup is what uninstalls it.');
+    LineEnding := #13#10;
+    if SharedLoaderRoot <> '' then begin
+      // Which loader this install put its plugin on, so the uninstall can ask that loader to take
+      // it back off. The game's ini is not touched: it is that loader's own file, and it already
+      // starts the loader this plugin loads through.
+      if not SaveStringToFile(AddBackslash(ExpandConstant('{app}')) + 'TechDiscMod\' +
+          LoaderHomeRecordName, SharedLoaderRoot + LineEnding, False) then
+        Log('Could not record the loader this install installed onto: ' + SharedLoaderRoot);
+      WriteGameRecord;
+      // The config went beside that loader from the loader's own install, not from this setup's file
+      // list: what a setup program copies is written into its uninstall log, and this mod's config is
+      // one of the files its uninstall keeps - the play token in it belongs to the person who pasted it,
+      // and a reinstall should come back to it. What is said here is only where that left it.
+      ConfigTo := AddBackslash(SharedLoaderRoot) + 'BepInEx\config\' + ConfigFileName;
+      if FileExists(ConfigTo) then
+        Log('This mod''s config sits beside the loader it installed onto: ' + ConfigTo + '.')
+      else
+        Log('No config was placed at ' + ConfigTo + '; the plugin writes its own defaults at the next launch.');
+      Mods := LoaderRegistryMods(SharedLoaderRoot);
+      if Mods <> '' then
+        Log('That loader records: ' + Mods + '. Each mod keeps its own files, and its own setup is what uninstalls it.');
+    end else begin
+      WriteDoorstopIni;
+      // What the loader already records, named. Course Studio installs into this loader when this
+      // mod brought it in first, and a person who installs the second mod should see both names -
+      // the same two names the panel shows and the same two the loader's status prints.
+      Mods := LoaderRegistryMods(ExpandConstant('{app}'));
+      if Mods <> '' then begin
+        Log('The mod loader at ' + ExpandConstant('{app}') + ' already records: ' + Mods + '.');
+        Log('This setup installs only the Tech Disc mod''s own plugin; that mod keeps its own files, and ' +
+          'its own setup is what uninstalls it.');
+      end;
     end;
   end;
 end;
@@ -898,23 +1079,89 @@ begin
       + ' is not a folder to delete: take that mod out with its own Uninstall.';
 end;
 
+// Ask the loader this mod was installed onto to take it back off. The plugin dll it copied there is
+// not in this setup's install log, and the record naming it is the loader's, so this is the only way
+// the dll and the record go together - and the loader itself decides to stay, because the mod that
+// brought it is still on it.
+procedure TakePluginOffLoader(const LoaderHome: string);
+var
+  Params, Game, LogFile, LoaderScript, Line: string;
+  Lines: TArrayOfString;
+  I: Integer;
+  ResultCode: Integer;
+begin
+  Game := UninstallGameFolder();
+  if Game = '' then begin
+    Log('This uninstall cannot say which game the mod was wired to, so it does not ask the loader at ' +
+      LoaderHome + ' to take it off: the plugin dll and its record there are left for that mod''s own tools.');
+    Exit;
+  end;
+  LoaderScript := AddBackslash(ExpandConstant('{app}')) + 'TechDiscMod\tools\loader.ps1';
+  if not FileExists(LoaderScript) then begin
+    Log('There is no ' + LoaderScript + ' to ask the loader at ' + LoaderHome + ' to take this mod off it.'
+      + ' Its record and its copy of the plugin dll stay there; remove them with that mod''s loader tools.');
+    Exit;
+  end;
+  if (Pos('''', Game) > 0) or (Pos('''', LoaderHome) > 0) or (Pos('''', LoaderScript) > 0) then begin
+    // An apostrophe cannot be quoted into a PowerShell command line. Uninstalling anyway would leave the
+    // plugin and the record behind in silence, so the words say what to run instead.
+    Log('A recorded path holds an apostrophe, which cannot be passed to the loader here. Run ' +
+      LoaderScript + ' -Verb uninstall -Mod techdiscmod -GameDir "' + Game + '" -DeployDir "' +
+      LoaderHome + '" yourself.');
+    Exit;
+  end;
+  // PowerShell runs the loader's own script and writes what it said to a file this uninstall reads back
+  // into its log. cmd.exe cannot be asked for the same in one line: a quoted path inside a /C string
+  // loses its closing quote to cmd's own quote-stripping rule, and cmd answers 'syntax is incorrect'
+  // without running anything - which is how a plugin dll came to be left on the other mod's loader.
+  // `*>&1` is every stream, not just the error one: the loader says what it did with the plain words of
+  // a script, and those words are the record of an uninstall that left something behind.
+  LogFile := AddBackslash(GetTempDir) + 'techdisc-loader-uninstall.log';
+  Params := '-NoProfile -ExecutionPolicy Bypass -Command "& ''' + LoaderScript +
+            ''' -Verb uninstall -Mod techdiscmod -GameDir ''' + Game + ''' -DeployDir ''' +
+            LoaderHome + ''' *>&1 | Out-File -Encoding ascii ''' + LogFile + '''; exit $LASTEXITCODE"';
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params, '',
+      SW_HIDE, ewWaitUntilTerminated, ResultCode) then begin
+    Log('Could not ask the mod loader at ' + LoaderHome + ' to take this mod off it. Its record and its'
+      + ' copy of the plugin dll stay there; remove them with that mod''s loader tools.');
+    Exit;
+  end;
+  if LoadStringsFromFile(LogFile, Lines) then begin
+    for I := 0 to GetArrayLength(Lines) - 1 do begin
+      Line := Trim(Lines[I]);
+      if Line <> '' then
+        Log('  the loader said: ' + Line);
+    end;
+    DeleteFile(LogFile);
+  end;
+  if ResultCode <> 0 then
+    Log('The mod loader did not finish taking this mod off ' + LoaderHome + ' (exit code ' +
+      IntToStr(ResultCode) + '). Its plugin dll and its record may still be there; ' +
+      LoaderScript + ' -Verb uninstall says what is left.')
+  else
+    Log('The mod loader took this mod off ' + LoaderHome + ': its plugin dll and its record are gone,'
+      + ' its config is left beside that loader, and that loader stays for the mod that brought it.');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Lines: TArrayOfString;
   I: Integer;
-  Game, Ini, Shim, ModHome: string;
+  Game, Ini, Shim, ModHome, LoaderHome: string;
+  LoaderIsOther: Boolean;
   IsOurs: Boolean;
   OtherWords: string;
 begin
   // Asked before anything is deleted: once the loader's folders are gone the question cannot be
   // asked at all, and its answer is what decides which folders may be swept.
   if CurUninstallStep = usUninstall then begin
-    SharedLoaderDlls := OtherPluginDllNames(AddBackslash(UninstallModHome()) + 'BepInEx\plugins');
+    LoaderHome := UninstallLoaderHome();
+    SharedLoaderDlls := OtherPluginDllNames(AddBackslash(LoaderHome) + 'BepInEx\plugins');
     // The loader's registry is read beside the dlls, because the two answers are not the same
     // question: a mod switched off has its dll renamed as 'X.dll.disabled', which the dll scan
     // does not see, and its courses and imported maps are still sitting in that folder with a
     // claim on them. Either answer alone is enough to leave the loader's folders standing.
-    SharedLoaderMods := OtherLoaderMods(UninstallModHome());
+    SharedLoaderMods := OtherLoaderMods(LoaderHome);
     if SharedLoaderDlls <> '' then
       Log('Another mod''s plugin loads through this loader: ' + SharedLoaderDlls + '. Those files'
         + ' were not written by this setup, so the loader''s folders are left where they are at the'
@@ -922,6 +1169,10 @@ begin
     if SharedLoaderMods <> '' then
       Log('The mod loader records another mod on this loader: ' + SharedLoaderMods + '. Its own setup '
         + 'installs and uninstalls it; this uninstall leaves its files, its plugin and its data alone.');
+    // This mod went onto somebody else's loader: ask that loader to take it back off, before this
+    // uninstall forgets where it put it.
+    if CompareText(LoaderHome, UninstallModHome()) <> 0 then
+      TakePluginOffLoader(LoaderHome);
     Exit;
   end;
 
@@ -936,7 +1187,20 @@ begin
   // swept: that folder is that mod's home as much as this one's - its plugin, its courses and its
   // imported maps are in it - and this uninstall has no claim on any of it.
   ModHome := UninstallModHome();
-  if (SharedLoaderDlls <> '') or (SharedLoaderMods <> '') then begin
+  LoaderHome := UninstallLoaderHome();
+  LoaderIsOther := CompareText(LoaderHome, ModHome) <> 0;
+
+  if LoaderIsOther then begin
+    // The loader this mod loaded through is another mod's, and it stays: its BepInEx, its coreclr,
+    // its manager and that manager's shortcut belong to the mod that brought it. This mod's own
+    // folder is its own to take away, and its plugin and record went by the loader's own uninstall.
+    Log('Left in place: ' + LoaderHome + ' - the loader this mod loaded through. Another mod brought'
+      + ' it, that mod''s setup installs and uninstalls it, and its files, its manager and its shortcut'
+      + ' are not this uninstall''s to touch.');
+    if UninstallModHomeIsOwn and (not DelTree(ModHome, True, True, True)) and
+       DirExists(ModHome) then
+      Log('Could not remove ' + ModHome + '. Delete it yourself once nothing holds it.');
+  end else if (SharedLoaderDlls <> '') or (SharedLoaderMods <> '') then begin
     Log('Left in place: ' + AddBackslash(ModHome) + 'BepInEx, because ' +
       SharedLoaderDlls + SharedLoaderMods + ' loads through this loader. What this setup installed there - the loader''s core and the'
       + ' plugin dll - is gone, so nothing starts that plugin until its own setup gives it a'
@@ -995,6 +1259,14 @@ begin
   if Game = '' then Exit;
   Ini := AddBackslash(Game) + 'doorstop_config.ini';
   Shim := AddBackslash(Game) + 'winhttp.dll';
+
+  if LoaderIsOther then begin
+    // Those two files are how the game finds the loader, and that loader stays for the mod that
+    // brought it: taking them out would switch the other mod off at the game's own door.
+    Log('The game folder keeps ' + Ini + ' and ' + Shim + ': they belong to the loader at ' +
+      LoaderHome + ', which another mod still loads through.');
+    Exit;
+  end;
 
   IsOurs := False;
   if LoadStringsFromFile(Ini, Lines) then

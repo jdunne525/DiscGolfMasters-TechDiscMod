@@ -9,8 +9,11 @@
 # game folder's ini always carries enabled = true and ignore_disable_switch = true, an ini from
 # another framework is refused, an install made the old way - this repo's own marker, written before
 # the loader repo existed - is adopted, and the other mod's courses and imported maps are never
-# deleted. The pinned loader library must still match the loader repo, and the interop audit must
-# fail a plugin that asks for a member this build does not answer.
+# deleted. The verbs installer\techdisc-mod.iss runs are checked here too, including the case where
+# the game already answers with a loader the other mod brought: this mod's dll goes onto that loader
+# and the game's ini is left as that loader wrote it. The pinned loader library must still match the
+# loader repo, and the interop audit must fail a plugin that asks for a member this build does not
+# answer.
 #
 # Prints "== N passed, M failed ==" and exits 1 on any failure. Nobody's real game folder is touched.
 
@@ -389,6 +392,89 @@ Check 'and running that install again copies nothing' `
 $upLoaderMod = Join-Path $upDeploy 'loader\ModLoader.ps1'
 Check 'and the loader''s own copy of its tool is the pinned one here' `
     ((Read-Text $upLoaderMod) -eq (Read-Text $module))
+
+# ---- the verbs a setup program runs when the other mod brought the loader ---------------------
+#
+# installer\techdisc-mod.iss asks the game folder's doorstop ini what starts a loader before it copies
+# anything. When the game already answers with a loader Course Studio brought, this setup lays down no
+# BepInEx and no coreclr of its own - a second loader beside the one the game starts is a loader nobody
+# loads - and hands that loader this mod's plugin: the dll it carried in its own payload folder, which
+# is not in that loader's plugin folder yet. -Dll names that dll, because nothing else on the command
+# line says which dll this install is. These are the verbs that setup runs, so the promise it makes to
+# a player is checked at the loader rather than only inside a compiled installer.
+$ontoGame = New-GameFolder (Join-Path $scratch 'onto\game')
+$ontoLoader = New-DeployFolder (Join-Path $scratch 'onto\loader')
+$ontoHome = Join-Path $scratch 'onto\mod'
+$stagedDll = Join-Path $ontoHome 'TechDiscMod\payload\TechDiscInput.Il2Cpp.dll'
+Write-File $stagedDll 'the dll this setup carried'
+$stagedCfg = Join-Path $ontoHome 'TechDiscMod\payload\com.techdisc.input.cfg'
+Write-File $stagedCfg 'engine = SimulatedFlight'
+$ontoCourseDll = Join-Path $ontoLoader 'BepInEx\plugins\CustomCourseLoader\CustomCourseLoader.dll'
+$ontoCourses = Join-Path $ontoLoader 'BepInEx\plugins\CustomCourseLoader\Courses'
+Write-File $ontoCourseDll 'their plugin'
+Write-File (Join-Path $ontoCourses 'HoodCornerDGC.json') 'their course'
+Write-File (Join-Path $ontoLoader 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll') 'an older build is already on it'
+# Course Studio brought that loader: the game's two files point at it, and its registry names them.
+Write-DgmLoaderSwitch -GameDir $ontoGame -LoaderRoot $ontoLoader `
+    -SourceShim (Join-Path $ontoLoader 'winhttp.dll') -BroughtInBy 'Course Studio' | Out-Null
+Register-DgmMod -GameDir $ontoGame -LoaderRoot $ontoLoader -ModId 'coursestudio' -Name 'Course Studio' `
+    -Version '0.5.118' -PluginPath $ontoCourseDll -Files @($ontoCourseDll) -Keep @($ontoCourses) | Out-Null
+$ontoIni = Join-Path $ontoGame 'doorstop_config.ini'
+$ontoIniBefore = Read-Text $ontoIni
+$ontoOut = Run-Loader @('-Verb', 'install', '-GameDir', $ontoGame, '-DeployDir', $ontoLoader,
+                        '-Dll', $stagedDll, '-Config', $stagedCfg, '-SkipRecord', '-ShortcutDir', $shellDir)
+$ontoTarget = Join-Path $ontoLoader 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll'
+$ontoCfg = Join-Path $ontoLoader 'BepInEx\config\com.techdisc.input.cfg'
+Check 'installing onto the other mod''s loader puts this mod''s dll on that loader' `
+    (($ontoOut.Code -eq 0) -and (Test-Path -LiteralPath $ontoTarget -PathType Leaf))
+Check 'and it is the dll -Dll named, not the one that was sitting in the plugin folder' `
+    (((Read-Text $ontoTarget) -replace "`r`n", "`n").Trim() -eq 'the dll this setup carried')
+Check 'and the game folder''s ini is left exactly as that loader wrote it' `
+    ((Read-Text $ontoIni) -eq $ontoIniBefore)
+Check 'and that ini still starts one loader, switched on and immune to DOORSTOP_DISABLE' `
+    (($ontoIniBefore -match '(?m)^enabled\s*=\s*true\s*$') -and
+     ($ontoIniBefore -match '(?m)^ignore_disable_switch\s*=\s*true\s*$') -and
+     ($ontoIniBefore -match [regex]::Escape((Join-Path $ontoLoader 'BepInEx\core\BepInEx.Unity.IL2CPP.dll'))))
+$ontoMods = @(Get-DgmRegistryMods (Get-DgmModRegistry $ontoLoader) | ForEach-Object { $_['id'] })
+Check 'and the loader records both mods' (($ontoMods -contains 'coursestudio') -and ($ontoMods -contains 'techdiscmod'))
+Check 'and status says which mod brought that loader in' `
+    ((Run-Loader @('-Verb', 'status', '-GameDir', $ontoGame, '-DeployDir', $ontoLoader, '-SkipRecord')).Text -match 'brought in by  : Course Studio')
+Check 'and the other mod''s plugin and its player content are untouched' `
+    (((Read-Text $ontoCourseDll) -replace "`r`n", "`n").Trim() -eq 'their plugin' -and
+     (Test-Path -LiteralPath (Join-Path $ontoCourses 'HoodCornerDGC.json') -PathType Leaf))
+# The config goes beside the loader it is going onto, because that is where the plugin reads it. A
+# setup program cannot copy it there with its own file list: what a setup copies is written into its
+# uninstall log, and this mod's uninstall keeps its config - the play token in it is the player's, and
+# a reinstall should come back to it. So the loader writes it, and only where none of ours is there.
+Check 'and its config went beside that loader, where the plugin reads it' `
+    ((Test-Path -LiteralPath $ontoCfg -PathType Leaf) -and
+     ((Read-Text $ontoCfg) -replace "`r`n", "`n").Trim() -eq 'engine = SimulatedFlight')
+Write-File $ontoCfg 'token = pasted-by-the-player'
+$ontoAgain = Run-Loader @('-Verb', 'install', '-GameDir', $ontoGame, '-DeployDir', $ontoLoader,
+                          '-Dll', $stagedDll, '-Config', $stagedCfg, '-SkipRecord', '-ShortcutDir', $shellDir)
+Check 'and installing again left the config the player edited alone' `
+    (($ontoAgain.Code -eq 0) -and
+     ((Read-Text $ontoCfg) -replace "`r`n", "`n").Trim() -eq 'token = pasted-by-the-player')
+Check 'and it said it kept that file' ($ontoAgain.Text -match 'kept .*com\.techdisc\.input\.cfg')
+
+# Taking this mod off that loader is the loader's own verb - the setup's Uninstall asks for it, because
+# the dll it put on somebody else's loader is not in its own install log. The other mod keeps its
+# plugin, its courses and the loader, and the game folder keeps the two files that start it.
+$ontoOff = Run-Loader @('-Verb', 'uninstall', '-Mod', 'techdiscmod', '-GameDir', $ontoGame,
+                        '-DeployDir', $ontoLoader, '-SkipRecord')
+$ontoModsAfter = @(Get-DgmRegistryMods (Get-DgmModRegistry $ontoLoader) | ForEach-Object { $_['id'] })
+Check 'and uninstalling this mod takes its dll and its record off that loader' `
+    (($ontoOff.Code -eq 0) -and (-not (Test-Path -LiteralPath $ontoTarget -PathType Leaf)) -and
+     ($ontoModsAfter -contains 'coursestudio') -and (-not ($ontoModsAfter -contains 'techdiscmod')))
+Check 'and the loader stays for the mod that brought it' `
+    ((Test-Path -LiteralPath (Join-Path $ontoLoader 'BepInEx\core\BepInEx.Unity.IL2CPP.dll') -PathType Leaf) -and
+     (Test-Path -LiteralPath $ontoCourseDll -PathType Leaf))
+Check 'and the game still answers with that loader' `
+    ((Test-Path -LiteralPath $ontoIni -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $ontoGame 'winhttp.dll') -PathType Leaf))
+Check 'and the uninstall says the loader stays' ($ontoOff.Text -match 'loader after this: still there')
+Check 'and this mod''s config is left beside that loader, as the play token in it is the player''s to keep' `
+    ((Test-Path -LiteralPath $ontoCfg -PathType Leaf) -and
+     ((Read-Text $ontoCfg) -replace "`r`n", "`n").Trim() -eq 'token = pasted-by-the-player')
 
 if ($Keep) { Say "scratch kept at $scratch" }
 else {
