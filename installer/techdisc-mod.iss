@@ -196,6 +196,10 @@ const
   // same file when a person goes through Add/Remove Programs instead: it is named here so a removed
   // loader does not leave a shortcut pointing at a file that is gone.
   LoaderShortcutName = 'Disc Golf Masters Mod Loader.lnk';
+  // The folder that shortcut sits in is the loader's own, named for the game rather than for either
+  // mod: whichever mod is installed first writes it, and the mod installed second finds the manager
+  // already there. A shortcut in one mod's Start Menu group would read as that mod's file.
+  LoaderShortcutFolder = 'Disc Golf Masters';
   PluginDllName = 'TechDiscInput.Il2Cpp.dll';
 
 var
@@ -345,6 +349,14 @@ end;
 function GameFolder(Param: string): string;
 begin
   Result := GameDirValue;
+end;
+
+// Where the mod loader's manager shortcut lives: the loader's own folder under the Start Menu's
+// Programs, which is where the loader puts it when nothing names a folder. Both mods write the same
+// file into the same folder, so the second install finds the one shortcut rather than adding another.
+function LoaderShortcutDir: string;
+begin
+  Result := AddBackslash(ExpandConstant('{userprograms}')) + LoaderShortcutFolder;
 end;
 
 function GameFolderIsNotModFolder: Boolean;
@@ -828,11 +840,11 @@ begin
   // Where the shortcut goes: this setup's Start Menu group, and the Desktop when the person left
   // that box ticked. Two folders, joined for one parameter - loader.cmd hands the list through
   // cmd.exe as one string, and tools\loader.ps1 splits it back.
-  Group := RemoveBackslashUnlessRoot(ExpandConstant('{group}'));
+  Group := LoaderShortcutDir;
   Desktop := '';
   if WizardIsTaskSelected('desktopicon') then
     Desktop := RemoveBackslashUnlessRoot(ExpandConstant('{autodesktop}'));
-  if (Group <> '') and DirExists(Group) then begin
+  if Group <> '' then begin
     if Desktop <> '' then
       Result := Result + ' -ShortcutDir "' + Group + ';' + Desktop + '"'
     else
@@ -967,8 +979,8 @@ begin
     // The manager's shortcut, where the loader wrote it. The registry names the same file, and
     // loader.cmd uninstall takes it out on its own; this is the Add/Remove Programs path, where the
     // loader's removal is not what ran.
-    if not DeleteFile(AddBackslash(ExpandConstant('{group}')) + LoaderShortcutName) then
-      Log('Could not remove the mod loader''s shortcut in ' + ExpandConstant('{group}') +
+    if not DeleteFile(AddBackslash(LoaderShortcutDir) + LoaderShortcutName) then
+      Log('Could not remove the mod loader''s shortcut in ' + LoaderShortcutDir +
         '. It opens a manager that is gone; delete it yourself.');
     if not DeleteFile(AddBackslash(ExpandConstant('{autodesktop}')) + LoaderShortcutName) then
       Log('Could not remove the mod loader''s shortcut on the Desktop.');
