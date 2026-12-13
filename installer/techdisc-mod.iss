@@ -905,12 +905,103 @@ begin
   end;
 end;
 
+// A path as this setup would write it, for comparison: one separator style, no trailing separator,
+// and a relative path read as the game folder's own. Windows paths are not case-sensitive, so the
+// comparison is made in one spelling.
+function ComparablePath(const Path: string): string;
+var
+  Text: string;
+begin
+  // Inno's StringChange edits the string it is handed rather than returning one, and it takes that
+  // string as a variable, so the constant parameter is copied first.
+  Text := Path;
+  StringChange(Text, '/', '\');
+  Text := RemoveBackslashUnlessRoot(Text);
+  Result := Uppercase(Text);
+end;
+
+// Whether an ini opens with a marker this repo knows. A comment that merely mentions it later in a
+// line is not the marker: the marker is what opens the file's first line.
+function IniHasMarker(const Ini: string; const Marker: string): Boolean;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+begin
+  Result := False;
+  if not LoadStringsFromFile(Ini, Lines) then Exit;
+  for I := 0 to GetArrayLength(Lines) - 1 do
+    if Pos(Marker, Trim(Lines[I])) = 1 then begin
+      Result := True;
+      Exit;
+    end;
+end;
+
+// Whether the game's startup file is already the mod loader's own, pointing at this folder. The loader
+// owns that file: whoever brought the loader in wrote its header, and a second mod that rewrote it
+// would claim it brought the loader in when another mod did, while the loader's registry says
+// otherwise. An ini that carries the loader's marker, both switches the loader needs, and this
+// folder's two paths is left exactly as it stands; the loader itself rewrites it when a path moves.
+function GameIniAlreadyTheLoaderOwns(const ModHome: string): Boolean;
+var
+  Ini, Core, CoreClr: string;
+begin
+  Result := False;
+  Ini := AddBackslash(GameDirValue) + 'doorstop_config.ini';
+  if not FileExists(Ini) then Exit;
+  if not IniHasMarker(Ini, LoaderMarker) then Exit;
+  if IniValue(Ini, 'enabled') <> 'true' then Exit;
+  if IniValue(Ini, 'ignore_disable_switch') <> 'true' then Exit;
+  Core := IniValue(Ini, 'target_assembly');
+  CoreClr := IniValue(Ini, 'coreclr_path');
+  if (Core = '') or (CoreClr = '') then Exit;
+  // A path written beside the ini is the game folder's own unless it is rooted; this setup always
+  // writes rooted paths, so both spellings are compared after the game folder is folded in.
+  if (Length(Core) < 2) or ((Core[2] <> ':') and (Core[1] <> '\')) then
+    Core := GameDirValue + '\' + Core;
+  if (Length(CoreClr) < 2) or ((CoreClr[2] <> ':') and (CoreClr[1] <> '\')) then
+    CoreClr := GameDirValue + '\' + CoreClr;
+  if ComparablePath(Core) <> ComparablePath(AddBackslash(ModHome) + 'BepInEx\core\BepInEx.Unity.IL2CPP.dll') then Exit;
+  if ComparablePath(CoreClr) <> ComparablePath(AddBackslash(ModHome) + 'dotnet\coreclr.dll') then Exit;
+  Result := True;
+end;
+
 procedure WriteDoorstopIni;
 var
-  ModHome, Game, LineEnding, Text: string;
+  ModHome, Game, LineEnding, Text, Note: string;
+  Lines: TArrayOfString;
 begin
   ModHome := AddBackslash(ExpandConstant('{app}'));
   Game := AddBackslash(GameDirValue);
+
+  // The loader's own startup file, already pointing here: left alone. The loader writes it, and a mod
+  // that rewrote it would put its own header on a loader another mod brought in.
+  if GameIniAlreadyTheLoaderOwns(ModHome) then begin
+    Game := AddBackslash(GameDirValue) + 'doorstop_config.ini';
+    if not IniHasMarker(Game, DoorstopMarker) then begin
+      // This mod's marker is added as a comment, and nothing else is touched: this mod's own Uninstall,
+      // its panel and tools read that line to know the install is theirs, and a file the loader wrote
+      // carries only the loader's marker. The settings lines are left exactly as the loader wrote them.
+      if LoadStringsFromFile(Game, Lines) then begin
+        SetArrayLength(Lines, GetArrayLength(Lines) + 1);
+        Lines[GetArrayLength(Lines) - 1] := '# this mod''s own marker, kept so its own tools read this' +
+          ' install as theirs: ' + DoorstopMarker + ' (written by TechDiscMod-Setup {#AppVersion})';
+        if not SaveStringsToFile(Game, Lines, False) then
+          Log('Could not add this mod''s marker line to ' + Game +
+              '; its own Uninstall will ask the mod loader instead.');
+      end;
+    end;
+    if IniHasMarker(Game, DoorstopMarker) then
+      Note := 'this mod''s marker is already in it.'
+    else
+      Note := 'this mod''s marker is added to it as a comment, which is what its own Uninstall reads.';
+    Log('The game folder''s doorstop config is already the mod loader''s own file, pointing at ' +
+        RemoveBackslashUnlessRoot(ModHome) + ': it carries the loader''s marker, enabled = true and ' +
+        'ignore_disable_switch = true. Its settings are left as the loader wrote them; this setup writes' +
+        ' no startup file, and ' + Note);
+    if not SaveStringToFile(ModHome + 'TechDiscMod\' + GameRecordName, GameDirValue + #13#10, False) then
+      Log('Could not write the record of the game folder in ' + ModHome + 'TechDiscMod');
+    Exit;
+  end;
   LineEnding := #13#10;
   // The loader is picked up from the game folder; these two paths are how it finds the rest of
   // the mod, which lives in the mod's own folder. Resolve-DgmDeployDir in tools\dgm-paths.ps1
