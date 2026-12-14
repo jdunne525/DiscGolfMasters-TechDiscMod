@@ -239,9 +239,14 @@ if ($UseLoader) {
             foreach ($extra in @('tuned-flight.cfg', 'tuned-flight-all-discs.cfg')) {
                 $from = @( (DgmPath $DeployDir ('BepInEx\plugins\' + $extra)), (Join-Path $RepoDir ('analysis\tuned-physics\' + $extra)) ) |
                         Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-                if ($from) {
-                    Copy-Item -LiteralPath $from -Destination (DgmPath $LoaderRoot ('BepInEx\plugins\' + $extra)) -Force
-                }
+                if (-not $from) { continue }
+                $to = DgmPath $LoaderRoot ('BepInEx\plugins\' + $extra)
+                # On this machine the deploy folder is the loader's own home, so the file staged for
+                # the install and the file the install writes are one file: PowerShell refuses to copy
+                # an item onto itself and the install dies halfway. A file already where it belongs is
+                # not a copy.
+                if ((Resolve-DgmAbsPath $to) -ieq (Resolve-DgmAbsPath $from)) { continue }
+                Copy-Item -LiteralPath $from -Destination $to -Force
             }
             Write-Host ("  {0,-10} {1} (from $sourceDll)" -f 'copy', $targetDll)
         }

@@ -445,6 +445,28 @@ Check 'and it wrote no shortcut into this machine''s Start Menu or Desktop' `
          if ($target.ToLowerInvariant().StartsWith($scratch.ToLowerInvariant())) { $lnk }
      }).Count -eq 0)
 
+# The deploy folder on this machine is the loader's own home, so what an install stages beside itself
+# is already where the install writes it. PowerShell refuses to copy an item onto itself, which used
+# to kill the install halfway - past the plugin, over its tuned-flight files.
+$oneHome = New-DeployFolder (Join-Path $scratch 'one-home\loader')
+Write-File (Join-Path $oneHome 'BepInEx\plugins\tuned-flight.cfg') 'the tuned flight already here'
+$oneGame = New-GameFolder (Join-Path $scratch 'one-home\game')
+$oneRepo = Join-Path $scratch 'one-home\repo'
+New-Item -ItemType Directory -Force -Path $oneRepo | Out-Null
+Write-File (Join-Path $oneRepo 'mod-version.txt') '0.1.0-fixture'
+$oneText = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-mod.ps1') `
+    @('-GameDir', $oneGame, '-RepoDir', $oneRepo,
+      '-DeployDir', $oneHome, '-LoaderRoot', $oneHome, '-ShortcutDir', $shellDir) 2>&1 |
+    ForEach-Object { "$_" }) -join "`n"
+$oneCode = $LASTEXITCODE
+Check 'an install whose deploy folder is the loader itself completes' `
+    (($oneCode -eq 0) -and ($oneText -notmatch 'Cannot overwrite'))
+Check 'and it left the tuned-flight file that was already in place' `
+    ((Read-Text (Join-Path $oneHome 'BepInEx\plugins\tuned-flight.cfg')).Trim() -eq 'the tuned flight already here')
+Check 'and it registered this mod on that loader' `
+    (@( @(Get-Content -LiteralPath (Join-Path $oneHome 'loader-mods.json') -Raw | ConvertFrom-Json).mods |
+        Where-Object { $_.id -eq 'techdiscmod' } ).Count -eq 1)
+
 # ---- the verbs a setup program runs when the other mod brought the loader ---------------------
 #
 # installer\techdisc-mod.iss asks the game folder's doorstop ini what starts a loader before it copies
