@@ -401,7 +401,8 @@ Write-File $installedDll 'the build already installed'
 (Get-Item -LiteralPath $installedDll).LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddDays(-7)
 $builtDll = Join-Path $upRepo 'bin\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.dll'
 Write-File $builtDll 'the build this checkout made'
-$upArgs = @('-GameDir', $upGame, '-RepoDir', $upRepo, '-DeployDir', $upDeploy, '-LoaderRoot', $upDeploy)
+$upArgs = @('-GameDir', $upGame, '-RepoDir', $upRepo, '-DeployDir', $upDeploy, '-LoaderRoot', $upDeploy,
+            '-ShortcutDir', $shellDir)
 $upOut = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-mod.ps1') `
     @upArgs 2>&1 | ForEach-Object { "$_" }) -join "`n"
 Check 'an install onto a loader that already holds this plugin takes the newer build' `
@@ -420,6 +421,29 @@ Check 'and running that install again copies nothing' `
 $upLoaderMod = Join-Path $upDeploy 'loader\ModLoader.ps1'
 Check 'and the loader''s own copy of its tool is the pinned one here' `
     ((Read-Text $upLoaderMod) -eq (Read-Text $module))
+
+# The manager this install brings, and where its shortcut went. An install that names no shortcut
+# folder used to write one into the machine's real Start Menu, pointing at a scratch folder that the
+# run then deleted - a window in a player's menu opening nothing, with nothing saying why. A loader
+# home under the temp folder is now a fixture to the loader, so it takes only the folders named.
+$upLnk = Join-Path $shellDir $guiShortcutName
+Check 'and the manager this install brought has its shortcut in the scratch shell folder' `
+    ((Test-Path -LiteralPath (Join-Path $upDeploy 'loader\DiscGolfMastersModManager.exe') -PathType Leaf) -and
+     (Test-Path -LiteralPath $upLnk -PathType Leaf))
+$noShellGame = New-GameFolder (Join-Path $scratch 'no-shell\game')
+$noShellDeploy = New-DeployFolder (Join-Path $scratch 'no-shell\loader')
+$noShellOut = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-mod.ps1') `
+    @('-GameDir', $noShellGame, '-RepoDir', (Join-Path $scratch 'no-shell\repo'),
+      '-DeployDir', $noShellDeploy, '-LoaderRoot', $noShellDeploy) 2>&1 |
+    ForEach-Object { "$_" }) -join "`n"
+Check 'an install that names no shortcut folder still installs the manager' `
+    (Test-Path -LiteralPath (Join-Path $noShellDeploy 'loader\DiscGolfMastersModManager.exe') -PathType Leaf)
+Check 'and it says where the shortcut would have gone' ($noShellOut -match 'fixture')
+Check 'and it wrote no shortcut into this machine''s Start Menu or Desktop' `
+    (@(foreach ($lnk in @(Get-DgmStrayShortcutPaths (Get-DgmDefaultShortcutDirs -Desktop:$true))) {
+         $target = Resolve-DgmFullPath (Get-DgmShortcutTarget $lnk)
+         if ($target.ToLowerInvariant().StartsWith($scratch.ToLowerInvariant())) { $lnk }
+     }).Count -eq 0)
 
 # ---- the verbs a setup program runs when the other mod brought the loader ---------------------
 #
