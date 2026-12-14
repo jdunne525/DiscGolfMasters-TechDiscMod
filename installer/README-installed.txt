@@ -16,10 +16,13 @@ Tech Disc Play token, and starts the game.
 
 The mods on this loader - one window
 ------------------------------------
-"Disc Golf Masters Mod Loader" - a shortcut in the Start menu, and on the Desktop unless that box
-was unticked - opens the mod loader's manager. It lists every mod installed on this loader, this one
-and any other, and each one is switched off, back on, and uninstalled from there on its own. Taking
-the last mod out takes the loader and this window with it, which puts the game folder back to what
+"Disc Golf Masters Mod Manager" - a shortcut in the Start menu, and on the Desktop unless that box
+was unticked - opens the mod manager. It lists every mod installed on this loader, this one
+and any other, and from there each one is installed, switched off, switched back on, and uninstalled
+on its own; "Take every mod out" leaves the game loading with no mods at all. A mod's own control
+panel opens from that window too, by running that mod's own program - this panel is that program for
+the tech disc mod, and the manager never reads its settings. Taking the last mod out takes the loader
+and this window with it, which puts the game folder back to what
 Steam installed.
 
 It is installed with whichever mod you installed first: there is no loader to install on its own and
@@ -79,8 +82,11 @@ The command line, if you want it
                                          of each one removes
   TechDiscMod\tools\loader.cmd disable -Mod coursestudio   switch the other mod off, one command;
                                          enable -Mod coursestudio puts it back
-  TechDiscMod\tools\loader.cmd gui       put the mod loader's manager back, with its shortcut, on a
-                                         loader that is already here
+  TechDiscMod\tools\loader.cmd gui       put the Disc Golf Masters Mod Manager back, with its
+                                         shortcut, on a loader that is already here
+  TechDiscMod\tools\loader.cmd install-offered -Mod techdiscmod
+                                         put this mod back from the copy it left in the loader, with
+                                         no setup program and no repo on the machine
   TechDiscMod\tools\mod.cmd install      put the game folder's two files back in (e.g. after a
                                          game update)
   TechDiscMod\tools\mod.cmd uninstall    take them out: the game starts exactly as shipped

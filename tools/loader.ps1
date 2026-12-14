@@ -3,9 +3,11 @@
 #   tools\loader.cmd status
 #   tools\loader.cmd install   [-DeployDir <loader folder>] [-Dll <the plugin dll to put on it>]
 #                              [-Config <this mod's config to place beside that loader>]
+#                              [-ControlPanel <this mod's panel exe> -Setup <its setup program>]
+#   tools\loader.cmd install-offered   put this mod back from the copy it left in the loader
 #   tools\loader.cmd enable|disable        (this mod by default; -Mod <id> for the other one)
 #   tools\loader.cmd uninstall [-DryRun]
-#   tools\loader.cmd gui       install or refresh the mod loader's manager and its shortcut
+#   tools\loader.cmd gui       install or refresh the Disc Golf Masters Mod Manager and its shortcut
 #   tools\loader.cmd adopt
 #   tools\loader.cmd audit     [-Dll <built dll>]
 #   tools\loader.cmd sync
@@ -39,6 +41,12 @@ param(
     # installing the loader as a thing of its own. Pass -Gui '' to install without it.
     [string]$Gui = '',
     [string]$Cli = '',
+    # This mod's own control panel, and the setup program a person ran. Both are recorded on the
+    # loader so its manager can reach them: the panel by running the file named here, the setup by
+    # naming it when this mod's copy under the loader is gone. Neither is read or written by the
+    # manager - it only runs the panel, which is this mod's own program with its own settings in it.
+    [string]$ControlPanel = '',
+    [string]$Setup = '',
     [string[]]$ShortcutDir = @(),
     [switch]$NoDesktopShortcut,
     [switch]$SkipRecord,
@@ -65,7 +73,7 @@ if (-not (Test-Path -LiteralPath $module -PathType Leaf)) {
 # What this repo carries of the loader: the library above, its command line, and its manager. A
 # -Gui '' says install without the window; a pinned file that is not there says the same, and the
 # install still installs.
-$pinnedGui = Join-Path $repoRoot 'vendor\mod-loader\ModLoaderGui.exe'
+$pinnedGui = Join-Path $repoRoot 'vendor\mod-loader\DiscGolfMastersModManager.exe'
 $pinnedCli = Join-Path $repoRoot 'vendor\mod-loader\loader-cli.ps1'
 if (-not $PSBoundParameters.ContainsKey('Gui')) {
     $Gui = if (Test-Path -LiteralPath $pinnedGui -PathType Leaf) { $pinnedGui } else { '' }
@@ -256,14 +264,33 @@ switch ($Verb.ToLowerInvariant()) {
         $recordResult = Register-DgmMod -GameDir $game -LoaderRoot $root -ModId $modId -Name $modName `
             -Version $modVersion -PluginPath $targetDll `
             -Files @($targetDll) -Keep @($configPath, (DgmPath $root 'BepInEx\LogOutput.log')) `
-            -Installer 'TechDiscMod install-mod.ps1' -RecordFile (Join-Path $RepoDir '.techdisc-game-dir.txt')
+            -Installer 'TechDiscMod install-mod.ps1' -RecordFile (Join-Path $RepoDir '.techdisc-game-dir.txt') `
+            -ControlPanel $ControlPanel
         Write-Host ('  {0,-10} {1} v{2}' -f 'registered', $recordResult.Mod['id'], $recordResult.Mod['version'])
         Write-Host ('  {0,-10} {1}' -f $recordResult.Write['Action'], $recordResult.Write['Path'])
+        # What this mod leaves in the loader: a copy of its own dll, where it goes, and the names of
+        # this mod's panel and setup program. The manager installs from that copy later - a mod that
+        # was uninstalled has no folder of its own to install from, and the manager is the loader's,
+        # which stays. It is recorded here rather than copied by the setup, because only this install
+        # knows which dll it put down and where.
+        $offer = Set-DgmModOffer -LoaderRoot $root -ModId $modId -Name $modName -Version $modVersion `
+            -Payload @($sourceDll) -PayloadDest @((DgmPath 'BepInEx\plugins' $pluginDllName)) `
+            -PluginDest (DgmPath 'BepInEx\plugins' $pluginDllName) `
+            -Keep @($configPath, (DgmPath $root 'BepInEx\LogOutput.log')) `
+            -ControlPanel $ControlPanel -Setup $Setup `
+            -RecordFile (Join-Path $RepoDir '.techdisc-game-dir.txt')
+        foreach ($offerAction in @($offer.Actions)) {
+            Write-Host ('  {0,-10} {1}' -f $offerAction.Action, $offerAction.Path)
+        }
         # The manager is the loader's file, so it is recorded with the loader, not with this mod: a
         # mod's uninstall leaves it for the other mod, and the loader's removal - the last mod's
-        # uninstall - takes it and its shortcut out.
-        if ($recordResult.Registry) {
-            Set-DgmLoaderGuiRecord -LoaderRoot $root -Registry $recordResult.Registry `
+        # uninstall - takes it and its shortcut out. The registry is read back from the file rather
+        # than taken from the record above: the offer written there lives in the file, and writing an
+        # older copy over it would drop the copy the manager installs this mod from.
+        $nowRegistry = Get-DgmModRegistry $root
+        if (-not $nowRegistry) { $nowRegistry = $recordResult.Registry }
+        if ($nowRegistry) {
+            Set-DgmLoaderGuiRecord -LoaderRoot $root -Registry $nowRegistry `
                 -Exe $loaderResult.Gui.Exe -Shortcuts @($loaderResult.Gui.Shortcuts) | Out-Null
         }
         if (-not $SkipRecord) {
@@ -286,6 +313,31 @@ switch ($Verb.ToLowerInvariant()) {
                 exit 7
             }
         }
+        Show-Status $game $root
+        exit 0
+    }
+
+    'install-offered' {
+        # Put this mod back from the copy it left in the loader - the manager's Install button, from
+        # the command line. No build, no repo and no setup program: a mod that was uninstalled has no
+        # folder of its own to install from, and what it left is the loader's.
+        $game = Resolve-GameDir $GameDir
+        if (Test-DgmGameRunning) { Write-Host 'Disc Golf Masters is running; close it before you install.'; exit 2 }
+        $root = Resolve-LoaderRoot $game $DeployDir
+        try {
+            $result = Install-DgmOfferedMod -LoaderRoot $root -ModId $Mod -GameDir $game -DryRun:$DryRun
+        } catch {
+            Write-Host $_.Exception.Message
+            exit 1
+        }
+        foreach ($a in @($result.Actions)) {
+            Write-Host ('  {0,-16} {1}' -f $(if ($DryRun) { 'would ' + $a.Action } else { $a.Action }), $a.Path)
+        }
+        if (@($result.Failed).Count -gt 0) {
+            Write-Host ('  {0,-10} {1}' -f 'failed', (@($result.Failed) -join ', '))
+            exit 1
+        }
+        Write-Host ('  {0,-10} {1} v{2}' -f 'installed', $result.ModId, $(if ($result.Name) { $result.Name } else { '' }))
         Show-Status $game $root
         exit 0
     }

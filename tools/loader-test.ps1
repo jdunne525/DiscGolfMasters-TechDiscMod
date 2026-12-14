@@ -78,7 +78,7 @@ $scratch = if ($Scratch) { $Scratch } else { Join-Path ([IO.Path]::GetTempPath()
 # Desktop are never written to: the loader records what it wrote here, and its removal finds it.
 $shellDir = Join-Path $scratch 'shell'
 $shellDryDir = Join-Path $scratch 'shell-dry'
-$guiShortcutName = 'Disc Golf Masters Mod Loader.lnk'
+$guiShortcutName = 'Disc Golf Masters Mod Manager.lnk'
 
 function Get-BinaryHash([string]$Path) {
     # Get-FileHash is not present on every Windows PowerShell, and a built exe is bytes rather than
@@ -118,8 +118,15 @@ $game = New-GameFolder (Join-Path $scratch 'order\game')
 $deploy = New-DeployFolder (Join-Path $scratch 'order\deploy')
 $ini = Join-Path $game 'doorstop_config.ini'
 $oursDll = Join-Path $deploy 'BepInEx\plugins\TechDiscInput.Il2Cpp.dll'
+# This mod's own panel and setup program, as a player's machine has them: the panel the setup put
+# beside itself, and the setup file they downloaded. This repo's tools record both so the loader's
+# manager can run the panel and name the setup; neither file is read by the manager.
+$panelExe = Join-Path $scratch 'installed\TechDiscModGui.exe'
+$setupExe = Join-Path $scratch 'TechDiscMod-Setup.exe'
+Write-File $panelExe 'panel'
+Write-File $setupExe 'setup'
 
-$run = Run-Loader @('-Verb', 'install', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord', '-ShortcutDir', $shellDir)
+$run = Run-Loader @('-Verb', 'install', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord', '-ShortcutDir', $shellDir, '-ControlPanel', $panelExe, '-Setup', $setupExe)
 $iniText = Read-Text $ini
 Check 'and the install reported success' ($run.Code -eq 0)
 Check 'and the game folder got a doorstop configuration' (Test-Path -LiteralPath $ini -PathType Leaf)
@@ -129,13 +136,23 @@ Check 'and it says ignore_disable_switch = true' ($iniText -match '(?m)^ignore_d
 Check 'and the shim is in the game folder' (Test-Path -LiteralPath (Join-Path $game 'winhttp.dll') -PathType Leaf)
 Check 'and the plugin loads from the deploy folder' ($iniText -match [regex]::Escape((Join-Path $deploy 'BepInEx\core\BepInEx.Unity.IL2CPP.dll')))
 Check 'and the registry records TechDiscMod' (@(Get-DgmRegistryMods (Get-DgmModRegistry $deploy) | ForEach-Object { $_['id'] }) -contains 'techdiscmod')
+$offer = Get-DgmModOffer (Get-DgmModRegistry $deploy) 'techdiscmod'
+Check 'and this mod left a copy of itself in the loader, which the manager installs from' `
+    (Test-Path -LiteralPath (DgmPath $deploy 'mods\techdiscmod\TechDiscInput.Il2Cpp.dll') -PathType Leaf)
+Check 'and the offer says where that copy goes' `
+    ($offer['pluginDest'] -eq (DgmPath 'BepInEx\plugins' 'TechDiscInput.Il2Cpp.dll'))
+Check 'and it names this mod''s own control panel, which the manager only runs' `
+    ($offer['controlPanel'] -eq $panelExe)
+Check 'and it names the setup program this install came from' ($offer['setup'] -eq $setupExe)
+Check 'and the mod''s own record carries the panel too, for the manager''s button' `
+    ((Get-DgmRegistryMod (Get-DgmModRegistry $deploy) 'techdiscmod')['controlPanel'] -eq $panelExe)
 
 # ---------------------------------------------------------------- the loader's manager
 Say '- the install brings the mod loader''s manager and gives it a shortcut of its own'
 Check 'and the manager is installed at the loader' (Test-Path -LiteralPath (Get-DgmGuiExePath $deploy) -PathType Leaf)
 Check 'and the loader''s own command line is installed beside it' (Test-Path -LiteralPath (Get-DgmCliPath $deploy) -PathType Leaf)
 Check 'and the manager is the copy this repo pinned' `
-    ((Get-BinaryHash (Join-Path $repoRoot 'vendor\mod-loader\ModLoaderGui.exe')) -eq
+    ((Get-BinaryHash (Join-Path $repoRoot 'vendor\mod-loader\DiscGolfMastersModManager.exe')) -eq
      (Get-BinaryHash (Get-DgmGuiExePath $deploy)))
 $lnk = Join-Path $shellDir $guiShortcutName
 Check 'and it has a Windows shortcut' (Test-Path -LiteralPath $lnk -PathType Leaf)
@@ -227,6 +244,17 @@ Check 'and the loader is still there for them' ((Test-Path -LiteralPath $ini -Pa
 Check 'and the registry lists only Course Studio now' (@(Get-DgmRegistryMods (Get-DgmModRegistry $deploy) | ForEach-Object { $_['id'] }) -eq 'coursestudio')
 Check 'and the manager stays for the mod that is left' ((Test-Path -LiteralPath (Get-DgmGuiExePath $deploy) -PathType Leaf) -and
     (Test-Path -LiteralPath $lnk -PathType Leaf))
+Check 'and this mod''s copy in the loader survives its own uninstall, so the manager can put it back' `
+    (Test-Path -LiteralPath (DgmPath $deploy 'mods\techdiscmod\TechDiscInput.Il2Cpp.dll') -PathType Leaf)
+$offerAfter = Get-DgmModOffer (Get-DgmModRegistry $deploy) 'techdiscmod'
+Check 'and the offer outlives the record, which is what makes it installable again' `
+    ($offerAfter -and ($offerAfter['controlPanel'] -eq $panelExe))
+$putBack = Run-Loader @('-Verb', 'install-offered', '-Mod', 'techdiscmod', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
+Check 'and the manager can put this mod back with no setup program and no repo here' `
+    (($putBack.Code -eq 0) -and (Test-Path -LiteralPath $oursDll -PathType Leaf))
+Check 'and putting it back records the panel again' `
+    ((Get-DgmRegistryMod (Get-DgmModRegistry $deploy) 'techdiscmod')['controlPanel'] -eq $panelExe)
+$null = Run-Loader @('-Verb', 'uninstall', '-Mod', 'techdiscmod', '-GameDir', $game, '-DeployDir', $deploy, '-SkipRecord')
 
 # ---------------------------------------------------------------- uninstall both
 Say '- uninstalling the last mod removes the loader and leaves the game as Steam installed it'

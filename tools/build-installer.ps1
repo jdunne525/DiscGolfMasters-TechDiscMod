@@ -282,7 +282,7 @@ if (Test-Path -LiteralPath $VendorSrc -PathType Container) {
     # seeing the loader repo. A payload without them cannot be built into a setup. The manager's own dll
     # is named beside its launcher because the launcher is only a launcher: it runs that dll, and a
     # payload carrying the launcher alone would give a player a shortcut that opens an error.
-    foreach ($need in @('ModLoader.ps1', 'loader-cli.ps1', 'ModLoaderGui.exe', 'ModLoaderGui.dll')) {
+    foreach ($need in @('ModLoader.ps1', 'loader-cli.ps1', 'DiscGolfMastersModManager.exe', 'DiscGolfMastersModManager.dll')) {
         if (-not (Test-Path -LiteralPath (DgmPath $VendorSrc $need) -PathType Leaf)) {
             throw "the pinned loader under vendor\mod-loader is missing $need. Pin it with tools\pin-loader.ps1 (the manager is built in the loader repo by tools\build-gui.ps1): this setup installs the mod loader's manager with the mod, so it cannot ship without it."
         }
@@ -341,7 +341,9 @@ Write-Host "installer: $Setup  ($Mb MB)"
 $From = if ($V) { "$($V.Tag), $($V.CommitsSinceBase) commit(s) since it, built at commit $($V.Hash)" } else { 'the -Version argument' }
 Write-Host "  version v$Version, from $From"
 Write-Host 'Hand that file to whoever plays: it finds the game through Steam, puts the mod in'
-Write-Host 'C:\Games\DiscGolfMasters_TechDiscMod by default (or wherever is chosen), gives the'
-Write-Host 'game folder the two files that load it - installed means it loads - leaves a'
-Write-Host 'shortcut to the control panel, opens that panel when it finishes, and its'
-Write-Host 'Uninstall removes exactly what it added.'
+Write-Host 'C:\Games\DiscGolfMasters_TechDiscMod by default (or wherever is chosen), brings the'
+Write-Host 'shared mod loader onto a game that has none - or installs onto the loader the other'
+Write-Host 'mod brought, adding only this mod''s plugin - and gives that loader its window, the'
+Write-Host 'Disc Golf Masters Mod Manager, with a shortcut of its own. It leaves a shortcut to'
+Write-Host 'this mod''s control panel, opens that panel when it finishes, and its Uninstall'
+Write-Host 'removes exactly what it added - the loader last, when no other mod loads through it.'

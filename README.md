@@ -65,11 +65,14 @@ The loading files - `doorstop_config.ini` and `winhttp.dll` in the game folder, 
 .NET runtime beside the game - belong to the [Disc Golf Masters mod loader](docs/mod-loader.md), a
 repo of its own, not to this mod. Any mod installed first brings it; a mod installed second finds it
 and adds only its own plugin, so both mods load through one loader and each has its own install,
-uninstall and on/off switch. The panel's **Mods on this loader** box lists every mod that loads here
-and switches the other one with the loader's own verb; `tools\loader.cmd status` says the same on the
-command line. The setup also installs the loader's own window, and a "Disc Golf Masters Mod Loader"
-shortcut for it in the Start Menu and on the Desktop, so either mod can be switched off, switched
-back on or taken out from there rather than from this mod's panel. Uninstalling one mod leaves the
+uninstall and on/off switch. `tools\loader.cmd mods` lists what loads here and `tools\loader.cmd
+disable -Mod coursestudio` switches the other one with the loader's own verb; `tools\loader.cmd
+status` says the same on the command line. This mod's own panel stays this mod's - its throws, its
+tuning, its token - and lists no other mod. The setup installs the loader's window,
+**Disc Golf Masters Mod Manager**, and a "Disc Golf Masters Mod Manager" shortcut for it in the Start
+Menu and on the Desktop, so either mod can be installed, switched off, switched back on or taken out
+from there rather than from this mod's panel, and each mod's own control panel opens from there as
+that mod's own executable. Uninstalling one mod leaves the
 other loading, and the loader goes only when the last mod is gone - which puts the game folder back
 to what Steam installed.
 

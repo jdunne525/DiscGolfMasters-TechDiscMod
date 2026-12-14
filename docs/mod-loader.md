@@ -49,24 +49,30 @@ person's courses and imported maps, and a folder rename fails while the game run
 `pluginPath`, `enabled`, the `files` that belong to it, the `keep` list of things an uninstall must
 leave (config, log, a person's courses and maps), which installer put it there, and - when the
 loader took over an install it did not write - `adopted` and who brought the loader in. Both mods
-read it for status; both write only their own record. The control panel shows every mod on the
-loader, and reaches the other mod only through the loader's verb, so this mod's Uninstall never
-touches Course Studio's files and theirs never touches this mod's.
+read it for status; both write only their own record. This mod's control panel is this mod's own -
+its throws, its tuning, its token - and it never lists or switches another mod: the window that does
+that is the mod manager below, which reaches another mod only through the loader's verbs, so this
+mod's Uninstall never touches Course Studio's files and theirs never touches this mod's.
 
 ## The mod manager, and its shortcut
 
-The setup installs the loader's window - `ModLoaderGui.exe` - into the loader's own `loader\` folder
-and puts a "Disc Golf Masters Mod Loader" shortcut in the Start Menu and on the Desktop. Nothing is
-installed separately: whichever mod's setup brings the loader also brings that window, and a setup
-that finds a loader already there adds the window to it if it is missing. The launcher is only a
-launcher, so it travels with the three files it runs - `ModLoaderGui.dll`, `ModLoaderGui.deps.json`,
-`ModLoaderGui.runtimeconfig.json` - and a payload with the launcher and no dll beside it is refused
-rather than shipped, because that shortcut opens an error instead of a window.
+The setup installs the loader's window - `DiscGolfMastersModManager.exe`, the **Disc Golf Masters Mod
+Manager** - into the loader's own `loader\` folder and puts a "Disc Golf Masters Mod Manager"
+shortcut in the Start Menu and on the Desktop. Nothing is installed separately: whichever mod's setup
+brings the loader also brings that window, and a setup that finds a loader already there adds the
+window to it if it is missing. The launcher is only a launcher, so it travels with the three files it
+runs - `DiscGolfMastersModManager.dll`, `DiscGolfMastersModManager.deps.json`,
+`DiscGolfMastersModManager.runtimeconfig.json` - and a payload with the launcher and no dll beside it
+is refused rather than shipped, because that shortcut opens an error instead of a window. It is named
+for the game, not for either mod, and both mods install the same file: a machine with both mods has
+one manager, not one per mod.
 
 The window lists every mod the loader's registry holds, not a list written into this repo, so a mod
 neither repo knows about appears and behaves the same way: its own enable and disable, its own
-uninstall, and `Remove all mods` to leave the game loading with no mods at all. Its verbs are the
-loader's verbs, so `tools\loader.cmd` and the window cannot disagree.
+install, its own uninstall, a button that runs that mod's own control panel executable when that mod
+recorded one, and `Take every mod out` to leave the game loading with no mods at all. Its verbs are
+the loader's verbs, so `tools\loader.cmd` and the window cannot disagree, and it reads no mod's
+settings: a mod's panel is that mod's program.
 
 ## An install made the old way
 

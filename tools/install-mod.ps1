@@ -54,6 +54,12 @@ param(
     # loader is never installed as a thing of its own. Pass -LoaderGui '' to install without it.
     [string]$LoaderGui = '',
     [string]$LoaderCli = '',
+    # This mod's own control panel, and the setup program a person ran. Recorded on the loader so its
+    # manager can reach them: the panel by running the file named here, the setup by naming it when
+    # this mod's copy under the loader is gone. The manager runs the panel and never reads it - the
+    # panel is this mod's program, with this mod's settings in it.
+    [string]$ControlPanel = '',
+    [string]$Setup = '',
     [string[]]$ShortcutDir = @(),
     [switch]$NoDesktopShortcut,
     [switch]$DryRun,
@@ -72,7 +78,7 @@ $DgmPluginDllName = 'TechDiscInput.Il2Cpp.dll'
 # What this repo carries of the loader besides the library. A -LoaderGui '' says install without the
 # window; a pinned file that is not there says the same, and the install still installs.
 if (-not $PSBoundParameters.ContainsKey('LoaderGui')) {
-    $pinnedGui = Join-Path (Split-Path -Parent $PSScriptRoot) 'vendor\mod-loader\ModLoaderGui.exe'
+    $pinnedGui = Join-Path (Split-Path -Parent $PSScriptRoot) 'vendor\mod-loader\DiscGolfMastersModManager.exe'
     $LoaderGui = if (Test-Path -LiteralPath $pinnedGui -PathType Leaf) { $pinnedGui } else { '' }
 }
 if (-not $PSBoundParameters.ContainsKey('LoaderCli')) {
@@ -245,6 +251,13 @@ if ($UseLoader) {
     }
 
     $recordFile = Join-Path $RepoDir '.techdisc-game-dir.txt'
+    # The panel this install can point the manager at: named by the caller when a setup program put
+    # one down beside itself, otherwise this checkout's own built panel, which is the panel a person
+    # running an install from the repo actually has.
+    if (-not $ControlPanel) {
+        $builtPanel = Join-Path $RepoDir 'src\TechDiscModGui\bin\Release\net8.0-windows\TechDiscModGui.exe'
+        if (Test-Path -LiteralPath $builtPanel -PathType Leaf) { $ControlPanel = $builtPanel }
+    }
     $modVersion = (Get-Content -LiteralPath (Join-Path $RepoDir 'mod-version.txt') -ErrorAction SilentlyContinue | Select-Object -First 1)
     if (-not $modVersion) {
         # the string the plugin logs when it loads, which is what the loader's status and this mod's
@@ -256,7 +269,7 @@ if ($UseLoader) {
     $recordResult = Register-DgmMod -GameDir $GameDir -LoaderRoot $LoaderRoot -ModId 'techdiscmod' -Name 'TechDiscMod' `
         -Version $modVersion -PluginPath $targetDll -Files @($targetDll) `
         -Keep @((DgmPath $LoaderRoot 'BepInEx\config\com.techdisc.input.cfg'), (DgmPath $LoaderRoot 'BepInEx\LogOutput.log')) `
-        -Installer 'tools\install-mod.ps1' -RecordFile $recordFile
+        -Installer 'tools\install-mod.ps1' -RecordFile $recordFile -ControlPanel $ControlPanel
     Write-Host ('  {0,-10} {1} v{2}' -f 'registered', $recordResult.Mod['id'], $recordResult.Mod['version'])
     Write-Host ('  {0,-10} {1}' -f $recordResult.Write['Action'], $recordResult.Write['Path'])
     # The manager is recorded with the loader rather than with this mod, so a mod's uninstall leaves
@@ -264,6 +277,17 @@ if ($UseLoader) {
     if ($recordResult.Registry) {
         Set-DgmLoaderGuiRecord -LoaderRoot $LoaderRoot -Registry $recordResult.Registry `
             -Exe $loaderResult.Gui.Exe -Shortcuts @($loaderResult.Gui.Shortcuts) | Out-Null
+    }
+    # What this mod leaves in the loader, so the manager can put it back after it is uninstalled - by
+    # then this mod's own folder may be gone, and the manager is the loader's file, which stays.
+    $offer = Set-DgmModOffer -LoaderRoot $LoaderRoot -ModId 'techdiscmod' -Name 'TechDiscMod' `
+        -Version $modVersion -Payload @($sourceDll) `
+        -PayloadDest @((DgmPath 'BepInEx\plugins' $DgmPluginDllName)) `
+        -PluginDest (DgmPath 'BepInEx\plugins' $DgmPluginDllName) `
+        -Keep @((DgmPath $LoaderRoot 'BepInEx\config\com.techdisc.input.cfg'), (DgmPath $LoaderRoot 'BepInEx\LogOutput.log')) `
+        -ControlPanel $ControlPanel -Setup $Setup -RecordFile $recordFile
+    foreach ($offerAction in @($offer.Actions)) {
+        Write-Host ('  {0,-10} {1}' -f $offerAction.Action, $offerAction.Path)
     }
     # The switch is the player's and it survives an update: this install's dll takes the name the
     # record says - renamed aside when the mod is switched off - and one file is left, not a dll

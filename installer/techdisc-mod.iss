@@ -207,7 +207,11 @@ const
   // and records it in loader-mods.json, so loader.cmd uninstall removes it. This uninstall meets the
   // same file when a person goes through Add/Remove Programs instead: it is named here so a removed
   // loader does not leave a shortcut pointing at a file that is gone.
-  LoaderShortcutName = 'Disc Golf Masters Mod Loader.lnk';
+  LoaderShortcutName = 'Disc Golf Masters Mod Manager.lnk';
+  // The name this window was installed under before it was named for the game. An install made then
+  // leaves the file behind, and a Start Menu holding it opens nothing: it is retired beside the new
+  // one rather than left beside it.
+  LegacyLoaderShortcutName = 'Disc Golf Masters Mod Loader.lnk';
   // The folder that shortcut sits in is the loader's own, named for the game rather than for either
   // mod: whichever mod is installed first writes it, and the mod installed second finds the manager
   // already there. A shortcut in one mod's Start Menu group would read as that mod's file.
@@ -1067,12 +1071,18 @@ begin
   // folder later cannot take the window away from the mod that stays. Whoever installs first brings
   // the loader, so whoever installs first also gives the player the manager: no separate loader
   // install, and no second setup to run.
-  GuiExe := ExpandConstant('{app}\TechDiscMod\vendor\mod-loader\ModLoaderGui.exe');
+  GuiExe := ExpandConstant('{app}\TechDiscMod\vendor\mod-loader\DiscGolfMastersModManager.exe');
   LoaderCli := ExpandConstant('{app}\TechDiscMod\vendor\mod-loader\loader-cli.ps1');
   if FileExists(GuiExe) then
     Result := Result + ' -Gui "' + GuiExe + '"';
   if FileExists(LoaderCli) then
     Result := Result + ' -Cli "' + LoaderCli + '"';
+  // This mod's own panel and this setup's own file, recorded on the loader. The manager opens the
+  // panel by running it - it holds nothing of this mod, which is why the panel stays this mod's
+  // program with its own settings in it - and it names this setup when this mod's copy under the
+  // loader is gone, because a mod uninstalled from a manager has no folder left to install from.
+  Result := Result + ' -ControlPanel "' + ExpandConstant('{app}\TechDiscMod\TechDiscModGui.exe') + '"';
+  Result := Result + ' -Setup "' + ExpandConstant('{srcexe}') + '"';
   // Where the shortcut goes: this setup's Start Menu group, and the Desktop when the person left
   // that box ticked. Two folders, joined for one parameter - loader.cmd hands the list through
   // cmd.exe as one string, and tools\loader.ps1 splits it back.
@@ -1339,6 +1349,12 @@ begin
         '. It opens a manager that is gone; delete it yourself.');
     if not DeleteFile(AddBackslash(ExpandConstant('{autodesktop}')) + LoaderShortcutName) then
       Log('Could not remove the mod loader''s shortcut on the Desktop.');
+    // The shortcut under the manager's earlier name, in the same two places. It opens a file that no
+    // install writes any more, so it goes whether or not this setup ever wrote it.
+    if not DeleteFile(AddBackslash(LoaderShortcutDir) + LegacyLoaderShortcutName) then
+      Log('Could not remove the mod loader''s older shortcut in ' + LoaderShortcutDir + '.');
+    if not DeleteFile(AddBackslash(ExpandConstant('{autodesktop}')) + LegacyLoaderShortcutName) then
+      Log('Could not remove the mod loader''s older shortcut on the Desktop.');
     // The mod's own folder whole, when it is a folder of its own. A game folder is never deleted
     // by folder: its two files go by the install log, file by file.
     if UninstallModHomeIsOwn and (not DelTree(ModHome, True, True, True)) and
