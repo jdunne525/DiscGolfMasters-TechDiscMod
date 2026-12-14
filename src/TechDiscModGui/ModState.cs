@@ -16,7 +16,6 @@
 //   is there a play token, how big it is, when it dies - never what it says.
 
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using TechDiscInput;
@@ -54,19 +53,6 @@ namespace TechDiscModGui
         public bool ShimPresent;
         public bool IniPresent;
         public bool IniIsOurs;
-        /// The game folder's ini carries the shared mod loader's marker: the loader repo owns
-        /// doorstop_config.ini and winhttp.dll, whether this mod brought it in or the other mod did.
-        public bool IniIsLoaderOwned;
-        /// Where the loader rooted at the deploy folder records its mods, and what it records.
-        public string LoaderRegistryPath;
-        public bool LoaderRegistryPresent;
-        public string LoaderOwner = "";
-        public string LoaderRoot = "";
-        public string LoaderPluginDir = "";
-        public bool LoaderSaysAdopted;
-        public List<LoaderMod> LoaderMods = new List<LoaderMod>();
-        /// Which of these mods is this panel's own mod, read by its id rather than by its name.
-        public const string OwnModId = "techdiscmod";
         public bool Installed;
         /// What the loader shim's bytes say: "doorstop", "not-doorstop", "unreadable" (a handle
         /// nobody else will share - the file an uninstall cannot delete) or "absent".
@@ -348,7 +334,6 @@ namespace TechDiscModGui
                     try { iniText = File.ReadAllText(s.IniPath); } catch (Exception) { iniText = null; }
                 }
                 s.IniIsOurs = iniText != null && iniText.Contains(ModPaths.DoorstopMarker);
-                s.IniIsLoaderOwned = ModPaths.IniIsLoaderOwned(iniText);
                 s.DoorstopEnabled = iniText == null ? null : IniFile.Read(iniText, "General", "enabled");
 
                 // The ini's answer only when that folder is really there: an ini an uninstall
@@ -379,20 +364,6 @@ namespace TechDiscModGui
                 var il2cppDll = Path.Combine(s.DeployDir, "BepInEx", "plugins", "TechDiscInput.Il2Cpp.dll");
                 s.PluginDllPath = File.Exists(il2cppDll) ? il2cppDll : null;
                 s.PluginPresent = s.PluginDllPath != null;
-                // The loader's own record of what loads through it, read from the folder the ini
-                // points at. Its absence says nothing bad: a loader installed before the loader
-                // repo existed has no registry yet, and the panel then says so and offers Adopt.
-                s.LoaderRegistryPath = LoaderRegistry.PathFor(s.DeployDir);
-                s.LoaderRegistryPresent = !string.IsNullOrEmpty(s.LoaderRegistryPath) &&
-                                         File.Exists(s.LoaderRegistryPath);
-                if (s.LoaderRegistryPresent)
-                {
-                    s.LoaderMods = LoaderRegistry.Read(s.LoaderRegistryPath);
-                    s.LoaderOwner = LoaderRegistry.OwnerOf(s.LoaderRegistryPath);
-                    s.LoaderRoot = LoaderRegistry.RootOf(s.LoaderRegistryPath);
-                    s.LoaderPluginDir = LoaderRegistry.PluginDirOf(s.LoaderRegistryPath);
-                    s.LoaderSaysAdopted = LoaderRegistry.SaysAdopted(s.LoaderRegistryPath);
-                }
                 if (s.PluginPresent)
                 {
                     try { s.PluginBuiltUtc = File.GetLastWriteTimeUtc(s.PluginDllPath); }
@@ -418,12 +389,8 @@ namespace TechDiscModGui
                 s.ModFilesSeen = ModPaths.HasModFilesForGame(s.GameDir, s.DeployDir);
                 s.ShimClaim = ModPaths.ShimClaim(s.IniPresent, s.IniIsOurs, s.ShimContent, s.ModFilesSeen);
                 // Installed means a loader this mod put there, not any file with that name: a Steam
-                // verify puts the game's own winhttp.dll back, and that pair loads nothing. A loader
-                // the other mod brought in counts too, but only when this mod's plugin sits in its
-                // plugin folder: that is the A9 state - the loader is not ours, the plugin is, and
-                // the next launch loads it.
-                s.Installed = (s.IniIsOurs || (s.IniIsLoaderOwned && s.PluginPresent)) &&
-                              ModPaths.LoaderIsOurs(s.ShimContent);
+                // verify puts the game's own winhttp.dll back, and that pair loads nothing.
+                s.Installed = s.IniIsOurs && ModPaths.LoaderIsOurs(s.ShimContent);
             }
             else
             {
@@ -794,49 +761,6 @@ namespace TechDiscModGui
         /// line and the report's "game files" line from the same words, so the two cannot describe
         /// one folder two ways. The half-uninstalled folder is named there, with the file that is
         /// still in it: calling it "not installed" is what made a leftover loader permanent.
-        /// Which entry in the loader's registry is this mod's own, by id rather than by name.
-        /// Null when the loader has recorded nothing - a loader installed before the loader repo
-        /// existed, which the panel says and offers to adopt.
-        public LoaderMod OwnMod()
-        {
-            foreach (var m in LoaderMods)
-                if (m.Id == OwnModId) return m;
-            return null;
-        }
-
-        /// The other mods that load through this loader. Naming them is the point: a person who
-        /// sees Course Studio here knows an uninstall of this mod leaves it in place, and knows its
-        /// own enable, disable and uninstall are the loader's verbs, not this panel's Uninstall.
-        public List<LoaderMod> OtherMods()
-        {
-            var others = new List<LoaderMod>();
-            foreach (var m in LoaderMods)
-                if (m.Id != OwnModId) others.Add(m);
-            return others;
-        }
-
-        /// The panel's "mods on this loader" line: who owns the loader, whether it was adopted, and
-        /// every mod with what the next launch loads. No registry is said as that rather than as
-        /// "nothing", because a loader written before the loader repo existed is a real folder with
-        /// a real plugin in it that the loader tool adopts.
-        public string LoaderModsText()
-        {
-            if (!LoaderRegistryPresent)
-                return LoaderPluginDirPresent()
-                    ? "a loader with no registry yet - run tools\\loader.cmd adopt (or press Adopt below)"
-                    : "no loader recorded here";
-            var who = string.IsNullOrEmpty(LoaderOwner) ? "the mod loader" : LoaderOwner;
-            return LoaderRegistry.Summary(LoaderMods, LoaderRegistryPath) +
-                   $" - loader of {LoaderRoot}" +
-                   (LoaderSaysAdopted ? ", adopted from an install made before the loader repo existed" : "") +
-                   $", brought in by {who}";
-        }
-
-        /// Does the deploy folder really hold a loader, whether or not anything recorded it?
-        public bool LoaderPluginDirPresent() =>
-            !string.IsNullOrEmpty(DeployDir) &&
-            Directory.Exists(Path.Combine(DeployDir, "BepInEx", "plugins"));
-
         public string GameFilesText()
         {
             if (Installed)
