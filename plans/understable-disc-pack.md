@@ -103,6 +103,54 @@ engine on every throw of the run, the repeat included). Verified in the real ins
 harness `sim` row pinned to Nuke SS: the request asks for the pack mold's numbers and the path
 flies, see the record below.
 
+## On the game's own physics engine
+
+A pack disc can also fly the game's own physics engine with no path asked of anybody:
+`TechDisc.FlightEngine = TunedBaseGameEngine` is the game's own `DiscFlightBehaviour` with the
+fitting src\TechDiscPhysics produces on top of it, and `TechDisc.TunedFlightFile` names the file
+those numbers live in. For the pack to fly properly that way, the file has to carry trained lines
+for these molds - the roster's class tables and law, fitted on the nine discs somebody threw, left
+the pack molds a mean ~26 m of carry off the TechDisc flight for their own numbers (measured: `eval`
+over the saved pack flights before any section of their own existed).
+
+The trained lines were fitted the way the roster's were, on TechDisc flights of the discs' own:
+six releases a mold (`analysis/tuned-physics/data/pack-releases.csv` and
+`pack-releases-2.csv`, wind zero, the game's 175 g and 0.21 m, the game's own spin ratio), asked
+of `POST /v2/flights` by `tools/techdisc-flights.py` into `analysis/tuned-physics/data/pack-flights`,
+and read at 1.2 m below the release into `pack-targets.csv`. Then
+`dotnet run --project src\TechDiscPhysics -- fit --sim-only --sim
+analysis\tuned-physics\data\pack-targets.csv --class-basis
+analysis\tuned-physics\tuned-flight-all-discs.cfg --curves
+analysis\tuned-physics\curve-capture.csv --game-bias none` gave each of the fourteen a section of
+its own on its six rows - curve side included, the floor a full section is fitted on
+(`MinTechForMoldTune`). Those fourteen `[DiscName]` sections were merged into
+`analysis/tuned-physics/tuned-flight-all-discs.cfg` with the class tables, the law and the base kept
+as accepted: 191 insertions and no deletions, so no shipped disc reads anything new and the lookup
+order (name, then mold type, then class, then law, then base) finds a pack mold by its name.
+
+Measured after (`eval` over the 84 saved releases, the roster file as merged):
+
+| class | rows | mean carry error | mean sideways | worst carry |
+|---|---|---|---|---|
+| ControlDriver (Scorch) | 6 | 0.97 m | 0.56 m | -1.81 m |
+| DistanceDriver (Bolt, Queen, Nuke SS) | 18 | 0.99 m | 0.59 m | 2.37 m |
+| FairwayDriver (Diamond, Underworld, Seer) | 18 | 0.62 m | 0.35 m | 1.27 m |
+| Midrange (Comet, Meteor, Buzzz SS) | 18 | 0.85 m | 0.44 m | 2.50 m |
+| Putter (Keystone, Swan 1 Reborn, Fierce, APX) | 24 | 1.69 m | 0.97 m | 5.08 m |
+
+The roster's gate is 5 m of carry and 5 m sideways; 83 of the 84 rows are inside it and the one
+outside is Swan 1 Reborn at 70 mph, 0.08 m over on carry. Before the sections it was a mean ~26 m
+of carry and a worst of -60 m, so the trained lines are what puts these discs on the TechDisc
+flight on the game's own engine.
+
+In the real install the selection is `TechDisc.FlightEngine = TunedBaseGameEngine` with
+`TechDisc.TunedFlightFile = tuned-flight-all-discs.cfg`, and the log reads
+`tuned flight: Nuke SS (DistanceDriver) flies its own section in …tuned-flight-all-discs.cfg,
+fitted on six throws of it or more, so its curve side moved with its sidestep`. A throw made on the
+tee of the hole the install resumes on ended at that hole's own tree (tree_586) at 14.5 m: the hole's
+terrain cutting the line, not the tuning - the flat-field measurement above is the flight-shape
+number, and a putt or a disc that touches anything flies the game's unmodified engine from there.
+
 ## What was checked
 
 * `dotnet build` of the plugin and of the panel: 0 warnings, 0 errors.

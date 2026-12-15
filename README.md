@@ -622,8 +622,13 @@ with its numbers, and the line that feeds the bag says how many went in. The fli
 disc is the path the Tech Disc servers compute for a disc with those same numbers - the request
 carries the mold's own speed/glide/turn/weight - and the game's physics engine keeps the throw,
 the grounding, the lie and the scoring, taking the disc back at the first touch of real ground;
-no other disc's flight path is played onto one. `plans/understable-disc-pack.md` is the design
-and the measurement.
+no other disc's flight path is played onto one. On the game's own physics engine with no path
+asked - `TechDisc.FlightEngine = TunedBaseGameEngine` with `TechDisc.TunedFlightFile =
+tuned-flight-all-discs.cfg` - the pack flies the roster's trained sections of its own, each fitted
+on six saved TechDisc flights of that mold, measured within a few metres of the TechDisc flight for
+its numbers (a mean of 0.6-1.7 m of carry, worst 5.08 m on one 70 mph putter release); without
+those sections the class tables left the pack a mean ~26 m off. `plans/understable-disc-pack.md`
+is the design and the measurement.
 
 ## Take it out
 

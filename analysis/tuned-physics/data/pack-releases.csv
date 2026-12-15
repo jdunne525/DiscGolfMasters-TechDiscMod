@@ -1,0 +1,73 @@
+# The releases POST /v2/flights is asked about for the understable disc pack's molds,
+# one per line, read by tools/techdisc-flights.py. These are the discs the pack adds to the
+# round's bag (TechDisc.UnderstableDiscPack): real molds with real flight numbers that the
+# game does not ship, so nobody threw them and the roster has no section of their own. The
+# flights saved from these releases are what the pack's trained flight lines are read from,
+# in the format the game's tuned engine reads (analysis/tuned-physics).
+#
+# Every mold carries the game's own 175 g and 0.21 m (every shipped mold is), the class the
+# pack gives it (UnderstablePack.TypeOf: putter <=3.5, midrange <=6.5, fairway <=8.5,
+# control <=11.5, distance driver above), and the game's own spin ratio is left to the
+# script (20.33 rpm per mph). Four releases a mold: the baseline drive (55 mph, launch 8),
+# a soft one (45), a hard one (70, launch 10) and a hyzer one (55, hyzer -8). Wind zero,
+# as the tuning is fitted with. `noseAngle` is the API's sign (positive nose UP); nose
+# neutral here, as everywhere else. `hyzerAngle` is positive hyzer, the sign both the game's
+# harness rows and the API take.
+#
+id,disc,mold_type,speed,glide,turn,fade,weight_g,dia_m,mph,rpm,launchAngle,hyzerAngle,noseAngle,wobble,forehand,lefty
+bolt-a,Bolt,DistanceDriver,13,6,-2,3,175,0.21,55,,8,0,0,0,0,0
+bolt-b,Bolt,DistanceDriver,13,6,-2,3,175,0.21,45,,8,0,0,0,0,0
+bolt-c,Bolt,DistanceDriver,13,6,-2,3,175,0.21,70,,10,0,0,0,0,0
+bolt-d,Bolt,DistanceDriver,13,6,-2,3,175,0.21,55,,8,-8,0,0,0,0
+diamond-a,Diamond,FairwayDriver,8,6,-3,1,175,0.21,55,,8,0,0,0,0,0
+diamond-b,Diamond,FairwayDriver,8,6,-3,1,175,0.21,45,,8,0,0,0,0,0
+diamond-c,Diamond,FairwayDriver,8,6,-3,1,175,0.21,70,,10,0,0,0,0,0
+diamond-d,Diamond,FairwayDriver,8,6,-3,1,175,0.21,55,,8,-8,0,0,0,0
+keystone-a,Keystone,Putter,2,5,-1,1,175,0.21,55,,8,0,0,0,0,0
+keystone-b,Keystone,Putter,2,5,-1,1,175,0.21,45,,8,0,0,0,0,0
+keystone-c,Keystone,Putter,2,5,-1,1,175,0.21,70,,10,0,0,0,0,0
+keystone-d,Keystone,Putter,2,5,-1,1,175,0.21,55,,8,-8,0,0,0,0
+underworld-a,Underworld,FairwayDriver,7,6,-3,1,175,0.21,55,,8,0,0,0,0,0
+underworld-b,Underworld,FairwayDriver,7,6,-3,1,175,0.21,45,,8,0,0,0,0,0
+underworld-c,Underworld,FairwayDriver,7,6,-3,1,175,0.21,70,,10,0,0,0,0,0
+underworld-d,Underworld,FairwayDriver,7,6,-3,1,175,0.21,55,,8,-8,0,0,0,0
+seer-a,Seer,FairwayDriver,7,5,-2,1,175,0.21,55,,8,0,0,0,0,0
+seer-b,Seer,FairwayDriver,7,5,-2,1,175,0.21,45,,8,0,0,0,0,0
+seer-c,Seer,FairwayDriver,7,5,-2,1,175,0.21,70,,10,0,0,0,0,0
+seer-d,Seer,FairwayDriver,7,5,-2,1,175,0.21,55,,8,-8,0,0,0,0
+queen-a,Queen,DistanceDriver,14,5,-3,2,175,0.21,55,,8,0,0,0,0,0
+queen-b,Queen,DistanceDriver,14,5,-3,2,175,0.21,45,,8,0,0,0,0,0
+queen-c,Queen,DistanceDriver,14,5,-3,2,175,0.21,70,,10,0,0,0,0,0
+queen-d,Queen,DistanceDriver,14,5,-3,2,175,0.21,55,,8,-8,0,0,0,0
+swan-1-reborn-a,Swan 1 Reborn,Putter,3,3,-2,0,175,0.21,55,,8,0,0,0,0,0
+swan-1-reborn-b,Swan 1 Reborn,Putter,3,3,-2,0,175,0.21,45,,8,0,0,0,0,0
+swan-1-reborn-c,Swan 1 Reborn,Putter,3,3,-2,0,175,0.21,70,,10,0,0,0,0,0
+swan-1-reborn-d,Swan 1 Reborn,Putter,3,3,-2,0,175,0.21,55,,8,-8,0,0,0,0
+nuke-ss-a,Nuke SS,DistanceDriver,13,5,-3,3,175,0.21,55,,8,0,0,0,0,0
+nuke-ss-b,Nuke SS,DistanceDriver,13,5,-3,3,175,0.21,45,,8,0,0,0,0,0
+nuke-ss-c,Nuke SS,DistanceDriver,13,5,-3,3,175,0.21,70,,10,0,0,0,0,0
+nuke-ss-d,Nuke SS,DistanceDriver,13,5,-3,3,175,0.21,55,,8,-8,0,0,0,0
+scorch-a,Scorch,ControlDriver,11,6,-2,2,175,0.21,55,,8,0,0,0,0,0
+scorch-b,Scorch,ControlDriver,11,6,-2,2,175,0.21,45,,8,0,0,0,0,0
+scorch-c,Scorch,ControlDriver,11,6,-2,2,175,0.21,70,,10,0,0,0,0,0
+scorch-d,Scorch,ControlDriver,11,6,-2,2,175,0.21,55,,8,-8,0,0,0,0
+fierce-a,Fierce,Putter,3,4,-2,0,175,0.21,55,,8,0,0,0,0,0
+fierce-b,Fierce,Putter,3,4,-2,0,175,0.21,45,,8,0,0,0,0,0
+fierce-c,Fierce,Putter,3,4,-2,0,175,0.21,70,,10,0,0,0,0,0
+fierce-d,Fierce,Putter,3,4,-2,0,175,0.21,55,,8,-8,0,0,0,0
+comet-a,Comet,Midrange,4,5,-2,1,175,0.21,55,,8,0,0,0,0,0
+comet-b,Comet,Midrange,4,5,-2,1,175,0.21,45,,8,0,0,0,0,0
+comet-c,Comet,Midrange,4,5,-2,1,175,0.21,70,,10,0,0,0,0,0
+comet-d,Comet,Midrange,4,5,-2,1,175,0.21,55,,8,-8,0,0,0,0
+meteor-a,Meteor,Midrange,5,5,-3,1,175,0.21,55,,8,0,0,0,0,0
+meteor-b,Meteor,Midrange,5,5,-3,1,175,0.21,45,,8,0,0,0,0,0
+meteor-c,Meteor,Midrange,5,5,-3,1,175,0.21,70,,10,0,0,0,0,0
+meteor-d,Meteor,Midrange,5,5,-3,1,175,0.21,55,,8,-8,0,0,0,0
+buzzz-ss-a,Buzzz SS,Midrange,5,4,-2,1,175,0.21,55,,8,0,0,0,0,0
+buzzz-ss-b,Buzzz SS,Midrange,5,4,-2,1,175,0.21,45,,8,0,0,0,0,0
+buzzz-ss-c,Buzzz SS,Midrange,5,4,-2,1,175,0.21,70,,10,0,0,0,0,0
+buzzz-ss-d,Buzzz SS,Midrange,5,4,-2,1,175,0.21,55,,8,-8,0,0,0,0
+apx-a,APX,Putter,2,2,-1,1,175,0.21,55,,8,0,0,0,0,0
+apx-b,APX,Putter,2,2,-1,1,175,0.21,45,,8,0,0,0,0,0
+apx-c,APX,Putter,2,2,-1,1,175,0.21,70,,10,0,0,0,0,0
+apx-d,APX,Putter,2,2,-1,1,175,0.21,55,,8,-8,0,0,0,0

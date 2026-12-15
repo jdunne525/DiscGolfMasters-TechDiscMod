@@ -1,0 +1,32 @@
+# Two more releases a mold, added so every pack mold has six rows of its own - the
+# floor a full section is fitted on (MinTechForMoldTune). A low launch (e) and an
+# anhyzer one (f), both at the baseline 55 mph. Wind zero, the API's signs.
+id,disc,mold_type,speed,glide,turn,fade,weight_g,dia_m,mph,rpm,launchAngle,hyzerAngle,noseAngle,wobble,forehand,lefty
+bolt-e,Bolt,DistanceDriver,13,6,-2,3,175,0.21,55,,4,0,0,0,0,0
+bolt-f,Bolt,DistanceDriver,13,6,-2,3,175,0.21,55,,8,8,0,0,0,0
+diamond-e,Diamond,FairwayDriver,8,6,-3,1,175,0.21,55,,4,0,0,0,0,0
+diamond-f,Diamond,FairwayDriver,8,6,-3,1,175,0.21,55,,8,8,0,0,0,0
+keystone-e,Keystone,Putter,2,5,-1,1,175,0.21,55,,4,0,0,0,0,0
+keystone-f,Keystone,Putter,2,5,-1,1,175,0.21,55,,8,8,0,0,0,0
+underworld-e,Underworld,FairwayDriver,7,6,-3,1,175,0.21,55,,4,0,0,0,0,0
+underworld-f,Underworld,FairwayDriver,7,6,-3,1,175,0.21,55,,8,8,0,0,0,0
+seer-e,Seer,FairwayDriver,7,5,-2,1,175,0.21,55,,4,0,0,0,0,0
+seer-f,Seer,FairwayDriver,7,5,-2,1,175,0.21,55,,8,8,0,0,0,0
+queen-e,Queen,DistanceDriver,14,5,-3,2,175,0.21,55,,4,0,0,0,0,0
+queen-f,Queen,DistanceDriver,14,5,-3,2,175,0.21,55,,8,8,0,0,0,0
+swan-1-reborn-e,Swan 1 Reborn,Putter,3,3,-2,0,175,0.21,55,,4,0,0,0,0,0
+swan-1-reborn-f,Swan 1 Reborn,Putter,3,3,-2,0,175,0.21,55,,8,8,0,0,0,0
+nuke-ss-e,Nuke SS,DistanceDriver,13,5,-3,3,175,0.21,55,,4,0,0,0,0,0
+nuke-ss-f,Nuke SS,DistanceDriver,13,5,-3,3,175,0.21,55,,8,8,0,0,0,0
+scorch-e,Scorch,ControlDriver,11,6,-2,2,175,0.21,55,,4,0,0,0,0,0
+scorch-f,Scorch,ControlDriver,11,6,-2,2,175,0.21,55,,8,8,0,0,0,0
+fierce-e,Fierce,Putter,3,4,-2,0,175,0.21,55,,4,0,0,0,0,0
+fierce-f,Fierce,Putter,3,4,-2,0,175,0.21,55,,8,8,0,0,0,0
+comet-e,Comet,Midrange,4,5,-2,1,175,0.21,55,,4,0,0,0,0,0
+comet-f,Comet,Midrange,4,5,-2,1,175,0.21,55,,8,8,0,0,0,0
+meteor-e,Meteor,Midrange,5,5,-3,1,175,0.21,55,,4,0,0,0,0,0
+meteor-f,Meteor,Midrange,5,5,-3,1,175,0.21,55,,8,8,0,0,0,0
+buzzz-ss-e,Buzzz SS,Midrange,5,4,-2,1,175,0.21,55,,4,0,0,0,0,0
+buzzz-ss-f,Buzzz SS,Midrange,5,4,-2,1,175,0.21,55,,8,8,0,0,0,0
+apx-e,APX,Putter,2,2,-1,1,175,0.21,55,,4,0,0,0,0,0
+apx-f,APX,Putter,2,2,-1,1,175,0.21,55,,8,8,0,0,0,0
