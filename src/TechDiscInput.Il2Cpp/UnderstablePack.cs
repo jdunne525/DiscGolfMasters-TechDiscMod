@@ -107,6 +107,7 @@ namespace TechDiscInput
         // fed by reference, so a new round's new bag is fed when it appears and the same bag
         // is never fed twice, however many frames ask.
         private static List<DiscPrototype> _prototypes;
+        private static bool _syncSaid;
         private static readonly List<DiscBag> _fedBags = new List<DiscBag>();
         private static string _buildWhy = "";
 
@@ -142,9 +143,13 @@ namespace TechDiscInput
                 var bag = player == null ? null : player.GetCurrentBag();
                 var discs = bag == null ? null : bag.discs;
                 if (bag == null || discs == null) return;   // no round yet; asked again later
-                if (_fedBags.Contains(bag)) return;         // this bag already holds the pack
-
                 if (_prototypes == null) Build();
+                // The list a lookup reads is the list the hole holds, which is not the list the
+                // feed went into, so the pack's prototypes go into whichever list the game holds
+                // now, every tick - ahead of the fed check, because the bag is fed once and the
+                // list can still be replaced after that.
+                SyncPrototypes();
+                if (_fedBags.Contains(bag)) return;         // this bag already holds the pack
                 if (_prototypes == null || _prototypes.Count == 0)
                 {
                     // Build() said why, once; do not retry every frame.
@@ -178,6 +183,59 @@ namespace TechDiscInput
                         e.GetType().Name + ": " + e.Message + ") - the bag stays what the round dealt");
                 }
             }
+        }
+
+        /// The game's prototype list is replaced when a hole loads - the list a menu session holds
+        /// is not the list a hole holds - so the pack's prototypes go into whichever list the game
+        /// holds now, by id, every tick while the pack is on. Without this a lookup by id or by
+        /// name (the pin's, the flight request's) finds nothing the pack built, while the bag still
+        /// holds the discs: a pack disc thrown from a bag whose list lost its prototypes.
+        private static void SyncPrototypes()
+        {
+            var protoList = SafeProtoList();
+            var protoDict = SafeProtoDict();
+            if (protoList == null || _prototypes == null) return;
+            int added = 0;
+            try
+            {
+                foreach (var proto in _prototypes)
+                {
+                    if (proto == null) continue;
+                    bool held = false;
+                    foreach (var p in protoList)
+                    {
+                        if (p != null && p.id == proto.id)
+                        {
+                            held = true;
+                            break;
+                        }
+                    }
+                    if (!held)
+                    {
+                        protoList.Add(proto);
+                        added++;
+                    }
+                    if (protoDict != null && !protoDict.ContainsKey(proto.id))
+                    {
+                        protoDict.Add(proto.id, proto);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                if (!_syncSaid)
+                {
+                    _syncSaid = true;
+                    TechDiscInputPlugin.Log.LogWarning(
+                        "understable disc pack: the prototype list sync could not run (" +
+                        e.GetType().Name + ": " + e.Message + ") - lookups by id or by name will miss the pack");
+                }
+                return;
+            }
+            if (added > 0)
+                TechDiscInputPlugin.Log.LogInfo(
+                    "understable disc pack: " + added + " prototypes re-joined the game's prototype list (" +
+                    protoList.Count + " entries now) - lookups by id and by name find them");
         }
 
         /// Build the pack's molds and prototypes once. Every step borrows from the game's own

@@ -79,6 +79,30 @@ to bundle. What labels each disc is therefore the game's own reading of the mold
   the round deals it. The installer's shipped-config check does not name the key — it is a play
   switch like the Driving Range card, not a measurement switch — and it ships false.
 
+## Where the flight comes from
+
+A pack disc's flight is the path the Tech Disc servers compute for a disc with those same
+numbers - not the game's aerodynamics reading a borrowed curve asset, which would be one disc's
+flight path played onto another. The request already carries the disc's own numbers: the
+`POST /v2/flights` body takes `flightNumbers` speed/glide/turn/weight from the mold in the hand
+(`SimulatedFlight.GameDiscNumbers`, the pinned mold first), so a pack disc's throw asks for a
+path on 13/5/-3/3 and its weight, and `SimulatedFlight` drives the game's rigidbody along the
+path it returns - the game keeps the throw, the camera, the grounding, the lie and the scoring,
+and takes the disc back at the first touch of real ground. The real install's default selection is
+`TechDiscWithWind`, which flies that path with the game's own two wind terms on it, so the game's
+physics engine is what flies the pack disc on the Tech Disc path. A mismatch is refused rather
+than flown: a path on hand computed for a different disc than the one leaving is not put onto it
+(`SimulatedFlight` refuses it and the game's engine flies).
+
+What the harness and the keys can and cannot reach, unchanged from the rest of the mod: a path is
+asked for a throw the Tech Disc sent, a harness row that armed itself, or a throw
+`Controls.ReplayKey` repeats - a swing made with the game's own controls reports no release
+numbers until the disc has left, so it flies the game's engine until the repeat key throws it
+again on the path (`TechDisc.AlwaysUseSelectedEngine` and a measurement run fly the selected
+engine on every throw of the run, the repeat included). Verified in the real install with one
+harness `sim` row pinned to Nuke SS: the request asks for the pack mold's numbers and the path
+flies, see the record below.
+
 ## What was checked
 
 * `dotnet build` of the plugin and of the panel: 0 warnings, 0 errors.
@@ -114,5 +138,38 @@ to bundle. What labels each disc is therefore the game's own reading of the mold
   gamepad's north button and `D` for `ChangeDiscCategory`), so the hand could not be swapped to
   a pack disc from here; the selector's reading of a dealt disc, the feed line, and the flight
   line together say the same thing the selector would print for a pack disc.
-* `tools\build-deploy-il2cpp.ps1` staged the build; the real install was not touched - the run
-  was `_sandbox/game-full` only.
+* `tools\build-deploy-il2cpp.ps1` staged the build for that run.
+
+### In the real install
+
+The real install (`C:\Games\DiscGolfMasters_TechDiscMod` behind the game folder's loader, token
+present, `TechDisc.FlightEngine = TechDiscWithWind`, `TechDisc.SimulatedFlight = true`) with
+`UnderstableDiscPack = true` and one harness `sim` row pinned to Nuke SS naming no numbers:
+
+* the startup line, in the real log: `UNDERSTABLE DISC PACK: on - 14 understable molds go into
+  the round's bag …` - every mold with its maker and numbers;
+* the feed line, once: `understable disc pack: 14 discs added to the round's bag 'Bag 1' - 9
+  became 23`;
+* the throw: the row's release asks `POST /v2/flights` for **13/5/-3/175** - the pack mold's own
+  numbers, speed/glide/turn and its 175 g - and the line says the path was asked for that disc:
+  `flown on a path asked for the disc the throw was made with: 13/5/-3/175`; the path drove the
+  game's rigidbody (162 samples over 4.26 s, ending 76.2 m along the line) with the game's wind
+  terms on it, and the game took the disc back at the real ground: `throw landed: distance=27.7 m
+  (90.8 ft) … disc=Nuke SS source=measurement script row usp1`. No exception in either log.
+
+Two things the real run exposed and the code now does, both found by reading the log the run
+wrote rather than by guessing:
+
+* **The hole replaces the prototype list.** The list a menu session holds is not the list a hole
+  holds, so prototypes added once at feed time were lost with the old list instance: the bag kept
+  the discs (they carry their prototypes by reference) while every lookup by id or by name - the
+  pin's, the flight request's - missed them. `UnderstablePack.SyncPrototypes` now puts the pack's
+  prototypes into whichever list the game holds, by id, every tick while the pack is on, and the
+  log says when they re-join (`N prototypes re-joined the game's prototype list`).
+* **A row that pins a mold and names no numbers asked for the run's default numbers**
+  (`Debug.ScriptFlightNumbers`, 10/5/-1/175 - a middle that belongs to no disc), because the
+  default fills an empty column before the request is built. The row now records whether its own
+  column named numbers (`MeasurementRow.NumbersNamed`), and a row that names none asks for the
+  pinned or named mold's own numbers (`DiscHarness.PinnedOrNamedMold`, `ThrowScript.BuildJson`),
+  so the path is computed for the disc the row throws. A row that names numbers keeps them; a row
+  that names none and nothing is pinned keeps the default.

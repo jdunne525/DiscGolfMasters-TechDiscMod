@@ -618,8 +618,12 @@ the game's selector prints each disc's mold name and its speed/glide/turn/fade â
 labelling the pack carries, because no artwork is shipped or fetched; each disc carries its own
 colourway so the fourteen are tellable apart in the hand. Off, the bag holds only the discs the
 round dealt, and nothing is built. The startup line in `BepInEx\LogOutput.log` names every disc
-with its numbers, and the line that feeds the bag says how many went in. `plans/
-understable-disc-pack.md` is the design and the measurement.
+with its numbers, and the line that feeds the bag says how many went in. The flight of a pack
+disc is the path the Tech Disc servers compute for a disc with those same numbers - the request
+carries the mold's own speed/glide/turn/weight - and the game's physics engine keeps the throw,
+the grounding, the lie and the scoring, taking the disc back at the first touch of real ground;
+no other disc's flight path is played onto one. `plans/understable-disc-pack.md` is the design
+and the measurement.
 
 ## Take it out
 

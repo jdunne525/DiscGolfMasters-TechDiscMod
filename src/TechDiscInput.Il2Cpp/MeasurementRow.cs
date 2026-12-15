@@ -20,7 +20,10 @@
 // means "leave that alone":
 //
 //   `flightNumbers` the four numbers a flight request is made with when the disc in hand cannot be
-//   read (see Debug.ScriptFlightNumbers for the default).
+//   read (see Debug.ScriptFlightNumbers for the default). Empty, and the run pins a mold -
+//   Debug.FixDiscMold or this row's own `mold` column - the request is made with that mold's own
+//   numbers, so the path is computed for the disc the row throws rather than for a middle that
+//   belongs to no disc; empty with no mold pinned falls back as it did.
 //   `wind` "along/across/up" in metres per second against this row's own aim: a headwind is a
 //   NEGATIVE along number, because the column is the air's velocity and a headwind is air moving at
 //   the thrower; a positive across number is air moving toward the thrower's right. It is steady
@@ -72,6 +75,11 @@ namespace TechDiscInput
         public string Mode;
         public double Mph, Rpm, Hyzer, Nose, Launch, Offset;
         public string Numbers;
+
+        /// Whether the row's own flightNumbers column named numbers, before the run's default
+        /// fills an empty one. The flight request reads a pinned mold's own numbers when the row
+        /// names none, so the default must not hide the emptiness.
+        internal bool NumbersNamed;
         /// <summary>"along/across/up" m/s against this row's aim, or empty for the session's
         /// Debug.WindOverride or the hole's own weather.</summary>
         public string Wind;
@@ -132,6 +140,7 @@ namespace TechDiscInput
                 Launch = Num(f[7]),
                 Offset = Num(f[8]),
                 Numbers = f.Length > 9 && !string.IsNullOrWhiteSpace(f[9]) ? f[9].Trim() : "",
+                NumbersNamed = f.Length > 9 && !string.IsNullOrWhiteSpace(f[9]),
                 Wind = f.Length > 10 && !string.IsNullOrWhiteSpace(f[10]) ? f[10].Trim() : "",
                 Mold = f.Length > 11 && !string.IsNullOrWhiteSpace(f[11]) ? f[11].Trim() : "",
                 Engine = f.Length > 12 && !string.IsNullOrWhiteSpace(f[12]) ? f[12].Trim() : "",

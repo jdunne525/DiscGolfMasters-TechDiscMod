@@ -22,8 +22,11 @@
 // along it (TechDisc.FlightEngine has to name one of the two TechDisc options - TechDiscNoWind,
 // TechDiscWithWind - for that to mean anything, and the request is only made for a `sim` row, so
 // a `game` row in a session that flies a path still flies the game's own physics). `game`
-// writes the row's numbers onto the disc and leaves the flight to the game. `aimOffsetDeg`
-// turns the release direction sideways by that many degrees in the game's
+// writes the row's numbers onto the disc and leaves the flight to the game. A `sim` row asks for
+// its path with the `flightNumbers` column's numbers when it names them, with the pinned mold's
+// own numbers when it names none and the run pins a mold - the path is then computed for the disc
+// the row throws - and with Debug.ScriptFlightNumbers' default when it names none and nothing is
+// pinned. `aimOffsetDeg` turns the release direction sideways by that many degrees in the game's
 // own sense - positive to the thrower's RIGHT - which is how a throw that met a tree is moved a
 // few degrees and tried again without touching the aim the mouse holds.
 //
@@ -255,7 +258,23 @@ namespace TechDiscInput
         private static string BuildJson(MeasurementRow r)
         {
             double speed, glide, turn, weight;
-            ParseNumbers(r.Numbers, out speed, out glide, out turn, out weight);
+            // A row that pins a mold and names no numbers asks the path for that mold's own
+            // numbers, so the flight is computed for the disc the row throws rather than for
+            // middle values that belong to no disc - a path asked for one disc and played onto
+            // another is the thing the request's own numbers exist to prevent. A row that names
+            // numbers keeps them, and a row that names neither falls back as ParseNumbers does.
+            var pinned = DiscHarness.PinnedOrNamedMold();
+            if (!r.NumbersNamed && pinned != null)
+            {
+                speed = pinned.speed;
+                glide = pinned.glide;
+                turn = pinned.turn;
+                weight = pinned.mass * 1000.0;
+            }
+            else
+            {
+                ParseNumbers(r.Numbers, out speed, out glide, out turn, out weight);
+            }
 
             var sb = new StringBuilder();
             sb.Append('{');

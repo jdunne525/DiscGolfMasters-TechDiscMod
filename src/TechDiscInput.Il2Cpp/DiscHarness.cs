@@ -87,6 +87,44 @@ namespace TechDiscInput
         /// </summary>
         /// <returns>a clause for the launch line saying what moved, or null when the row named
         /// nothing and nothing moved.</returns>
+        /// The mold the run names - Debug.FixDiscMold or a row's mold column - whether or not the
+        /// pin has been picked yet: the prototype list's first entry whose mold name contains it,
+        /// the same search the throw's own pick makes. Null when the run names no mold or the list
+        /// holds none. The flight request reads a row's disc through this, so a row that pins a
+        /// mold asks the path for that mold's numbers at arm time, before the throw's pick.
+        internal static DiscMold MoldNamed(string moldName)
+        {
+            var want = (moldName ?? "").Trim();
+            if (want.Length == 0) return null;
+            try
+            {
+                var list = DiscPrototype.prototypeList;
+                if (list == null) return null;
+                var low = want.ToLowerInvariant();
+                foreach (var p in list)
+                {
+                    var m = p == null ? null : p.mold;
+                    if (m != null && m.moldName != null && m.moldName.ToLowerInvariant().Contains(low))
+                        return m;
+                }
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            return null;
+        }
+
+        /// The disc the run flies, for the flight request's numbers: the picked pin's mold first,
+        /// then the mold the run names but has not picked yet. Null when nothing is pinned.
+        internal static DiscMold PinnedOrNamedMold()
+        {
+            if (!Fix) return null;
+            var m = _fixed == null ? null : _fixed.Mold;
+            if (m != null) return m;
+            return MoldNamed(MoldName);
+        }
+
         internal static string Retarget(string moldName)
         {
             var want = (moldName ?? "").Trim();
