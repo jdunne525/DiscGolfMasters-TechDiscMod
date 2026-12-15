@@ -606,6 +606,21 @@ wants a wind that repeats names one, and that wind outranks the layout's. Record
 they were thrown over: the telemetry CSV gained `range` and `range_field_y`, and the flight line
 says `ground: the driving range's flat field at y …`.
 
+### The understable disc pack
+
+The panel's **“Understable disc pack”** box (`TechDisc.UnderstableDiscPack`, off by default)
+adds fourteen understable molds to the round's bag once a round is loaded, beside the discs the
+round dealt: Latitude 64 Bolt 13/6/-2/3, Diamond 8/6/-3/1 and Keystone 2/5/-1/1; Westside
+Underworld 7/6/-3/1, Seer 7/5/-2/1, Queen 14/5/-3/2 and Swan 1 Reborn 3/3/-2/0; Discraft Nuke
+SS 13/5/-3/3, Scorch 11/6/-2/2, Fierce 3/4/-2/0, Comet 4/5/-2/1, Meteor 5/5/-3/1, Buzzz SS
+5/4/-2/1 and APX 2/2/-1/1. The game's own disc swap reaches them like any disc of the bag, and
+the game's selector prints each disc's mold name and its speed/glide/turn/fade — that is the
+labelling the pack carries, because no artwork is shipped or fetched; each disc carries its own
+colourway so the fourteen are tellable apart in the hand. Off, the bag holds only the discs the
+round dealt, and nothing is built. The startup line in `BepInEx\LogOutput.log` names every disc
+with its numbers, and the line that feeds the bag says how many went in. `plans/
+understable-disc-pack.md` is the design and the measurement.
+
 ## Take it out
 
 **Add and remove programs** → "Tech Disc mod for Disc Golf Masters" → Uninstall. It removes
