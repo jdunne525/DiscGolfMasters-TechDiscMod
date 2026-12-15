@@ -122,6 +122,7 @@ namespace TechDiscInput
         private static int _listWaitTotalLooks;
         private static int _lastListCount;
         private static bool _waitedForList;
+        private static bool _scrolledForNeedle;
         private static readonly Dictionary<string, double> _pressedAt = new Dictionary<string, double>();
         private static readonly Dictionary<string, PropertyInfo> _textProps = new Dictionary<string, PropertyInfo>();
 
@@ -381,6 +382,20 @@ namespace TechDiscInput
                              "(matched against the card's label and the course data its components carry)";
                     return byText;
                 }
+                // The solo list is a scroll view and a card below the fold is not built until it is
+                // scrolled into view, so a needle naming such a card can never appear on its own:
+                // scroll the list once toward the bottom and look again.
+                if ((CourseNeedle.Length > 0 || CardIndex >= 0) && !_scrolledForNeedle)
+                {
+                    if (TryScrollCourseList(cards, out string scrollNote))
+                    {
+                        _scrolledForNeedle = true;
+                        _waitedForList = true; // spend the wait so the scrolled cards get built
+                        whyNot = $"the course list holds {cards.Count} card(s) and the card this run was told to " +
+                                 $"play is below the fold of a scroll view: {scrollNote}";
+                        return null;
+                    }
+                }
                 if (CardIndex >= 0 && CardIndex < cards.Count)
                 {
                     _listWaitLooks = 0;
@@ -449,7 +464,25 @@ namespace TechDiscInput
         {
             if (string.IsNullOrEmpty(needle)) return false;
             if (!string.IsNullOrEmpty(b.text) && b.text.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            return !string.IsNullOrEmpty(b.facts) && b.facts.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!string.IsNullOrEmpty(b.facts) && b.facts.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            // This build's card labels carry no readable text and the components hide their data,
+            // so the needle is also matched with separators removed: "Thunder Hollow" against an
+            // identifying token named "thunder-hollow", which is how a registered card's preview
+            // sprite carries its course id.
+            var want = Normalise(needle);
+            if (want.Length == 0) return false;
+            if (!string.IsNullOrEmpty(b.text) && Normalise(b.text).Contains(want)) return true;
+            return !string.IsNullOrEmpty(b.facts) && Normalise(b.facts).Contains(want);
+        }
+
+        /// The needle's letters and digits only, lowercased, so "Thunder Hollow" can match a token
+        /// written "thunder-hollow" or "thunder_hollow".
+        private static string Normalise(string value)
+        {
+            var sb = new StringBuilder(value.Length);
+            foreach (var ch in value)
+                if (char.IsLetterOrDigit(ch)) sb.Append(char.ToLowerInvariant(ch));
+            return sb.ToString();
         }
 
         /// Whether a button reads as a dismissal. The build's modification dialog is dismissed with
@@ -509,6 +542,27 @@ namespace TechDiscInput
             return list;
         }
 
+        /// <summary>Scroll the course list to the bottom so a card below the fold gets built. The
+        /// scroll rect is found by walking up from a card, because its own path is not fixed.</summary>
+        private static bool TryScrollCourseList(List<ButtonInfo> cards, out string note)
+        {
+            note = "no scroll view was found above the course cards, so the list cannot be scrolled";
+            foreach (var card in cards)
+            {
+                for (var t = card.button.transform; t != null; t = t.parent)
+                {
+                    var scroll = t.GetComponent<UnityEngine.UI.ScrollRect>();
+                    if (scroll == null) continue;
+                    float from = scroll.verticalNormalizedPosition;
+                    scroll.verticalNormalizedPosition = 0f;
+                    note = $"scrolled '{scroll.gameObject.name}' from verticalNormalizedPosition {from:F2} to 0.00";
+                    Say($"auto-run: {note}, because the card this run was told to play is below the fold.");
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private static ButtonInfo Find(List<ButtonInfo> buttons, Predicate<ButtonInfo> matches)
         {
             foreach (var b in buttons)
@@ -542,6 +596,15 @@ namespace TechDiscInput
             try
             {
                 var sb = new StringBuilder();
+                // The preview image sits on a child of the card, and its sprite carries the course id
+                // a registered course names it with, so read sprite names before the card's own
+                // components, which in this build say nothing.
+                foreach (var image in go.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+                {
+                    if (image == null || image.sprite == null) continue;
+                    sb.Append($" sprite={image.sprite.name} ");
+                    if (sb.Length > 200) break;
+                }
                 foreach (var c in go.GetComponents<Component>())
                 {
                     if (c == null) continue;
@@ -549,6 +612,11 @@ namespace TechDiscInput
                     sb.Append(type.Name);
                     var facts = ValuesOf(c, type, 0);
                     if (facts.Length > 0) sb.Append(':').Append(facts);
+                    if (c is UnityEngine.UI.Image image)
+                    {
+                        var spriteName = image.sprite != null ? image.sprite.name : "";
+                        if (spriteName.Length > 0) sb.Append($" sprite={spriteName} ");
+                    }
                     sb.Append(' ');
                     if (sb.Length > 300) break;
                 }
