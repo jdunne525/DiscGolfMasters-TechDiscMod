@@ -68,7 +68,7 @@ echo "== stub API on $BASE"
 STUBS=""
 trap 'for p in $STUBS; do kill $p 2>/dev/null; done' EXIT
 start_stub "$PORT" --token "$STUB_TOKEN" --wait-sec 2 \
-       --inject-after 5 --inject-low-speed-after 8 --inject-skew-after 12 \
+       --inject-after 12 --inject-low-speed-after 15 --inject-skew-after 19 \
        --skew-sec 6 --rate-once --retry-after 2 --refuse-waits 1 --log "$TMP/stub.log"
 
 # the id of the throw the stub seeded 40 days back, for the retrieve-an-old-throw check
@@ -133,10 +133,13 @@ check "below 10 mph: speed only, no release numbers, called an attempt" "$TMP/lo
 echo
 echo "== watch: arm on server time, long-poll, and follow the cursor rules"
 echo "   (the stub answers the first wait with 400 as an aged cursor does, the next with 429,"
-echo "    a new throw at +5 s, a low-speed attempt at +8 s, and a throw stamped 6 s ahead of"
-echo "    server time at +12 s; ~35 s of watching)"
+echo "    a new throw at +12 s, a low-speed attempt at +15 s, and a throw stamped 6 s ahead of"
+echo "    server time at +19 s; ~35 s of watching. The inject times are measured from the"
+echo "    stub's own start, and the watch does not arm its cursor until the reader commands"
+echo "    above have run - about 7 s on this machine - so the first throw must land well after"
+echo "    that arming or it sits behind the fresh cursor and is never reported.)"
 reader watch --base-url "$BASE" --token "$STUB_TOKEN" --window-sec 120 \
-  --max-throws 4 --max-empty-waits 4 --max-repeats 5 --json-out "$TMP/throws.jsonl" \
+  --max-throws 4 --max-empty-waits 8 --max-repeats 5 --json-out "$TMP/throws.jsonl" \
   > "$TMP/watch.out" 2>&1
 sed -e 's/^/  | /' "$TMP/watch.out"
 check "armed from the server clock, never from the local one" "$TMP/watch.out" \
@@ -160,7 +163,7 @@ check "the skewed throw stops coming back once the server's clock passes its sta
   "holding" "for the server's clock to pass its timestamp, then re-arming"
 check_after "nothing new arrives after that hold: the skewed throw no longer masks the wait" "$TMP/watch.out" \
   "for the server's clock to pass its timestamp" \
-  "wait expired with nothing new (204)" "stopping after 4 empty waits"
+  "wait expired with nothing new (204)" "stopping after 8 empty waits"
 n=$(grep -c "NEW THROW" "$TMP/watch.out" 2>/dev/null || echo 0)
 if [ "$n" = "3" ]; then echo "PASS each throw reported once (three NEW THROW lines)"; pass=$((pass+1));
 else echo "FAIL each throw reported once: found $n NEW THROW lines, wanted 3"; fail=$((fail+1)); fi
