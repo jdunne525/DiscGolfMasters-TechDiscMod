@@ -74,6 +74,11 @@ namespace TechDiscInput
         /// The one height the field is at, in world metres, while `Active`.
         internal static float FieldY => _fieldY;
 
+        /// The layouts this offer made - the Driving Range card's own, in the order the card lists
+        /// them - for the auto-run's own start call on the solo controller: null until the card is
+        /// offered, because the layouts are built with it.
+        internal static CourseLayout[] Layouts => _layouts;
+
         /// What the range is at now, for the HUD line and the log.
         internal static DrivingRange.Stage Stage
         {

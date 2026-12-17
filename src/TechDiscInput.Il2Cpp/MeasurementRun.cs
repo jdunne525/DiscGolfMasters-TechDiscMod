@@ -258,6 +258,35 @@ namespace TechDiscInput
             }
         }
 
+        private static bool _startedOnController;
+
+        /// Starts the round on the game's own start call when the screen holds no UGUI button:
+        /// this build's front end is a Unity UIElements screen, so there is no button to press and
+        /// the walk would never reach a tee. The controller is caught by the patches on
+        /// SoloModeViewController; the layout is the Driving Range card this offer adds.
+        private static void TryStartOnSoloController()
+        {
+            var controller = TechDiscInputPlugin.SoloController;
+            if (controller == null || _startedOnController) return;
+            var layouts = DrivingRangeWorld.Layouts;
+            if (layouts == null || layouts.Length == 0) return;
+            var index = DrivingRange.DefaultLayoutIndex;
+            if (index < 0 || index >= layouts.Length) index = 0;
+            _startedOnController = true;
+            try
+            {
+                controller.StartPlayingNewRound(layouts[index]);
+                Say("auto-run: the screen holds no UGUI button - this build's front end is a Unity " +
+                        "UIElements screen - so the round is started on SoloModeViewController." +
+                        $"{nameof(SoloModeViewController.StartPlayingNewRound)} with the Driving Range layout");
+            }
+            catch (Exception e)
+            {
+                Warn($"auto-run: starting the round on the solo controller threw ({e.GetType().Name}: {e.Message})");
+                _startedOnController = false;
+            }
+        }
+
         /// One look at the screen and at most one press. The order is the order of the route: a
         /// dialog first because it eats everything until it is gone, then the screen the game is on.
         private static void Step(double now)
@@ -272,7 +301,15 @@ namespace TechDiscInput
             }
 
             var buttons = FindButtons();
-            if (buttons.Count == 0) return;
+            if (buttons.Count == 0)
+            {
+                // This build's front end is a Unity UIElements screen - no UGUI button exists on
+                // it to press - so the run starts its round on the solo controller's own start
+                // call, the call the game's PLAY button makes. The walk stays the route for a
+                // build whose menu is still UGUI.
+                TryStartOnSoloController();
+                return;
+            }
 
             var dump = DescribeAll(buttons);
             if (LogButtons && dump != _dumped)

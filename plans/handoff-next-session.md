@@ -2617,3 +2617,48 @@ What this session changed, and what it measures on the new build (launch of 2026
 * **The machine:** the game is not running at hand-back; the config was put back with
   `tools\mod.cmd play-normal`; the loader registry still names the version its installer wrote
   (`0.1.86+50b1bec3-dirty`) - the manager's record of what it installed, not what the folder now carries.
+
+## Added 2026-12-16 (task `K7jCtgacpXkn`, continued): the mod's own components run on the new build, and a throw lands
+
+The section above says the 2026-12-16 stack cannot inject and the Tech Disc throw is dark. That is
+no longer the machine's state: the injection refusal is fixed by rebuilding the loader's interop
+side, and a scripted throw was measured landing on the new build.
+
+* **The loader core now runs Il2CppInterop master (0d422e3)** - Runtime, HarmonySupport and Common
+  swapped into `C:\Games\DiscGolfMasters_TechDiscMod\BepInEx\core` - **plus a
+  `BepInEx.Unity.IL2CPP.dll` rebuilt from BepInEx master against that runtime** (the tree is
+  `_sandbox\bep-master`, copied from Course Studio's `_sandbox\be-master`; built with
+  `dotnet build Runtimes/Unity/BepInEx.Unity.IL2CPP/BepInEx.Unity.IL2CPP.csproj -c Release -t:Rebuild
+  -p:GeneratePackageOnBuild=false`). The first swap alone hung: the deployed chainloader was still
+  compiled against the 1.6.0 API and the `[BepInEx]` console window - screenshot it; that window is
+  where a preloader failure reads when the game sits alive with no log - showed
+  `MissingMethodException: ... RuntimeConfiguration.set_UnityVersion`. The rebuilt chainloader needed
+  two changes: **no `Il2CppInterop.ReferenceLibs` NuGet package** - its nuspec drags
+  Il2CppInterop.Runtime 1.0.0 in as a transitive dependency and the resolver prefers it over a plain
+  `<Reference>`, so the dll called the 2022 setter shape (`set_UnityVersion(System.Version)`) the
+  master runtime does not have - with Il2Cppmscorlib referenced from the loader's own `interop`
+  folder instead, and the version passed as `AssetRipper.Primitives.UnityVersion` (master's record
+  takes that, not `System.Version`). Backups: the 1.6.0 dlls and the old chainloader are in
+  `BepInEx\core\interop-backup-ici-1.6.0`.
+* With that stack **every injection the old log refused now registers**: all six MonoBehaviours, the
+  delegate support type, the scene-loaded and power hooks. `frame loop running`, the status HUD, the
+  API link, the keys and the panel are back. `Class::Init signatures have been exhausted` still warns
+  and the substitute answers it. The Tech Disc throw is **not dark** on this build any more.
+* **This build's front end is a Unity UIElements screen, not UGUI**: scenes TopBarUI,
+  MenuBackground and MenuUI_NavigationPrototype hold no `Button` or `Text` component at all, so the
+  auto-run's UGUI button walk reads zero buttons and the mod-detection modal has no button it can
+  press. `MeasurementRun` now catches `SoloModeViewController` on patches of its `BindView` and
+  `OnEnable` (the way Course Studio catches it on its selector hook) and, when the screen holds no
+  UGUI button, starts the round on the controller's own `StartPlayingNewRound(CourseLayout)` with the
+  Driving Range layout; the walk stays the route for a build whose menu is still UGUI.
+  `DrivingRangeWorld.Layouts` answers the layouts the offer built.
+* **Measured end to end on the new build** (auto-run on, one proof row): the round starts on the
+  controller's call, the hole loads, the field is built in Canon_Park at y 39.99 over 3000 m, the tee
+  reads ready, row 1 arms onto the disc and the launch line carries its numbers; the log ends
+  `throw landed: distance=97.9 m (321.1 ft) basket=False putt=False penalized=False duration=8.2s
+  disc=Captain source=measurement script row W0-PROOF`. The proof row is `_sandbox\autorun-proof.csv`
+  - the harness asks for the row by its `seq`, so a file whose first seq is not 1 reads as holding no
+  row 1 and the run says done with 0 thrown.
+* **The machine at hand-back:** the config is `tools\mod.cmd play-normal` (auto-run off, no throw
+  script); the plugin is rebuilt clean from the committed tree and staged to both live dll paths; the
+  game runs at its menu with both mods loaded, Course Studio beside this one as always.

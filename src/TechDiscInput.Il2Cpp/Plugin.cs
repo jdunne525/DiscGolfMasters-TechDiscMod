@@ -819,6 +819,11 @@ namespace TechDiscInput
             // is otherwise invisible, and the calibration table depends on all four.
             Patch(harmony, typeof(InputHandler), nameof(InputHandler.OnPowerUp), typeof(InputProbe), nameof(InputProbe.OnPowerUpPostfix), null, null);
             Patch(harmony, typeof(InputHandler), nameof(InputHandler.OnDiscAngle), typeof(InputProbe), nameof(InputProbe.OnDiscAnglePostfix), null, null);
+            // The solo front end's controller, caught where the game binds and enables it: this
+            // build's front end is a Unity UIElements screen, so the auto-run's UGUI button walk
+            // reads nothing on it and the run starts its round on this instance's own start call.
+            Patch(harmony, typeof(SoloModeViewController), "BindView", typeof(SoloControllerProbe), nameof(SoloControllerProbe.OnBind), null, null);
+            Patch(harmony, typeof(SoloModeViewController), "OnEnable", typeof(SoloControllerProbe), nameof(SoloControllerProbe.OnEnable), null, null);
             // The disc is pinned in a prefix on ThrowDisc: that is the moment the game has the
             // player and the disc in hand and has not built the Throw from them yet.
             Patch(harmony, typeof(PlayerBehaviour), nameof(PlayerBehaviour.ThrowDisc), typeof(InputProbe), nameof(InputProbe.ThrowDiscPostfix), typeof(DiscGuard), nameof(DiscGuard.Prefix));
@@ -1369,6 +1374,11 @@ namespace TechDiscInput
         /// with no types picks neither. A method that is not in this build warns and is skipped,
         /// which is how a harness patch on a build that renamed it says so instead of failing.
         /// </summary>
+        /// The solo front end's own controller, caught by the patches above: the auto-run starts
+        /// its round on it when the screen holds no UGUI button to press, which is every screen of
+        /// this build - its front end is a Unity UIElements screen.
+        internal static SoloModeViewController SoloController;
+
         private static void Patch(Harmony harmony, Type target, string method,
                                   Type postHolder, string postfix, Type preHolder, string prefix,
                                   Type[] paramTypes = null)
@@ -1390,6 +1400,23 @@ namespace TechDiscInput
             catch (Exception e)
             {
                 Log.LogError($"patching {target.Name}.{method} failed: {e.Message}");
+            }
+        }
+
+        /// Catches the solo front end's controller when the game binds or enables it - the way
+        /// Course Studio catches it on its selector hook. This build's front end is a Unity
+        /// UIElements screen, so the auto-run's UGUI button walk reads nothing on it and the run
+        /// starts its round on this instance's own start call instead.
+        internal static class SoloControllerProbe
+        {
+            internal static void OnBind(SoloModeViewController __instance)
+            {
+                TechDiscInputPlugin.SoloController = __instance;
+            }
+
+            internal static void OnEnable(SoloModeViewController __instance)
+            {
+                TechDiscInputPlugin.SoloController = __instance;
             }
         }
 
