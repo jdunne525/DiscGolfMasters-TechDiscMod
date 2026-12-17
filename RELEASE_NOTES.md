@@ -38,9 +38,6 @@ log instead of quietly doing nothing.
 
 ## Installing and uninstalling
 
-* The version you install is the version the game reports: the setup program's name, the file in
-  Add/Remove Programs and the mod's log all carry the same number, worked out from the build
-  itself.
-* A setup built from the wrong version now refuses to install rather than leaving your game with a
-  mix of builds.
-* Uninstalling takes out exactly what the setup added, and your game starts exactly as it shipped.
+* **A setup from the wrong build refuses to install.** If the setup program's version doesn't
+  match the mod build it would put into your game, it stops instead of leaving your game holding a
+  mix of the two.
