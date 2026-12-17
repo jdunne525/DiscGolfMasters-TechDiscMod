@@ -1365,20 +1365,20 @@ namespace TechDiscInput
         }
 
         /// <summary>
-        /// One patch, with the failure said out loud: on IL2CPP a patch that does not
-        /// bind costs nothing at build time and simply never logs.
+        /// The solo front end's own controller, caught by the patches below: the auto-run starts
+        /// its round on it when the screen holds no UGUI button to press, which is every screen of
+        /// this build - its front end is a Unity UIElements screen.
         /// </summary>
+        internal static SoloModeViewController SoloController;
+
         /// <summary>
         /// One patch, named by method. `paramTypes` is there for the methods this build has more
         /// than one of - WeatherManager.GetWindAtPos has two overloads, and AccessTools.Method
         /// with no types picks neither. A method that is not in this build warns and is skipped,
         /// which is how a harness patch on a build that renamed it says so instead of failing.
+        /// On IL2CPP a patch that does not bind costs nothing at build time and simply never
+        /// logs, so the failure is said out loud here.
         /// </summary>
-        /// The solo front end's own controller, caught by the patches above: the auto-run starts
-        /// its round on it when the screen holds no UGUI button to press, which is every screen of
-        /// this build - its front end is a Unity UIElements screen.
-        internal static SoloModeViewController SoloController;
-
         private static void Patch(Harmony harmony, Type target, string method,
                                   Type postHolder, string postfix, Type preHolder, string prefix,
                                   Type[] paramTypes = null)
