@@ -15,7 +15,10 @@
 param(
     [string]$RepoDir = (Split-Path -Parent $PSScriptRoot),
     [string]$DeployDir = "$RepoDir\_sandbox\deploy-il2cpp",
-    [string]$ProxyDir = "$RepoDir\_sandbox\dump\proxies",
+    # The compile-time reference set for the game's own types. Left empty - the usual case - the
+    # installed loader's BepInEx\interop is used when there is one, and the scratch proxies this
+    # script's default names otherwise (see step 1). Naming a folder here overrides that.
+    [string]$ProxyDir = '',
     # only used to report where the proxies came from; the compile reads ProxyDir
     [string]$GameDir = 'G:\Games\steam_joe\steamapps\common\Disc Golf Masters',
     # a BepInEx-Unity.IL2CPP-win-x64 zip (or the CI bundle of them) to use instead of downloading
@@ -38,16 +41,46 @@ function FullPath([string]$Path) {
 }
 $RepoDir = FullPath $RepoDir
 $DeployDir = FullPath $DeployDir
-$ProxyDir = FullPath $ProxyDir
 $GameDir = FullPath $GameDir
 $BepInExZip = FullPath $BepInExZip
 
 $tar = "${env:SystemRoot}\System32\tar.exe"
 
-# ---- 1. proxy assemblies ---------------------------------------------------------
+# ---- 1. the reference set -------------------------------------------------------------
+# The set that means anything is the one the installed game's own build produced. The 2026-12-16
+# game update moved it to IL2CPP metadata 108: tools\gen-proxies.ps1 cannot regenerate the
+# scratch proxies (its pinned Cpp2IL stops at 106), and the loader's BepInEx\interop - regenerated
+# for the new build on its first run under it - is the shape the game now has. A plugin compiled
+# against anything else binds to a shape the game no longer carries: a type the update renamed
+# (Dgm.ActionWheelUI) fails the build, and a stub whose accessor the regeneration changed fails
+# it too. So the installed loader's folders are the reference set whenever it answers, and the
+# scratch proxies are the fallback for a machine with no install yet.
+$loaderRoot = ''
+try {
+    $loaderScript = Join-Path $PSScriptRoot 'loader.ps1'
+    if (Test-Path -LiteralPath $loaderScript -PathType Leaf) {
+        $found = (& powershell -NoProfile -ExecutionPolicy Bypass -File $loaderScript -Verb path 2>&1 | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -eq 0) {
+            $loaderRoot = ($found | Where-Object { "$$_".Trim() } | Select-Object -Last 1).Trim()
+        }
+    }
+} catch { $loaderRoot = '' }
+$loaderInterop = if ($loaderRoot) { Join-Path $loaderRoot 'BepInEx\interop' } else { '' }
+$loaderCore = if ($loaderRoot) { Join-Path $loaderRoot 'BepInEx\core' } else { '' }
+
+if (-not $ProxyDir) {
+    if ($loaderInterop -and (Test-Path -LiteralPath (Join-Path $loaderInterop 'Assembly-CSharp.dll'))) {
+        $ProxyDir = $loaderInterop
+        Write-Host "compiling against the installed loader's interop: $ProxyDir"
+    } else {
+        $ProxyDir = "$RepoDir\_sandbox\dump\proxies"
+        Write-Host "no installed loader to read interop from - compiling against the scratch proxies in $ProxyDir"
+    }
+}
+$ProxyDir = FullPath $ProxyDir
 $proxy = Join-Path $ProxyDir 'Assembly-CSharp.dll'
-if (-not (Test-Path $proxy)) {
-    throw "No proxies in $ProxyDir - run tools\gen-proxies.ps1 -GameDir `"$GameDir`" first."
+if (-not (Test-Path -LiteralPath $proxy -PathType Leaf)) {
+    throw "No proxies in $ProxyDir - the installed loader's interop answered nothing and the scratch proxies are not generated: run the game once under the loader, or tools\gen-proxies.ps1 -GameDir `"$GameDir`" on a build whose metadata it reads."
 }
 
 # ---- 2. BepInEx 6 Unity.IL2CPP ---------------------------------------------------
@@ -98,7 +131,15 @@ if (-not (Test-Path $core)) {
 }
 
 if (-not (Test-Path $core)) { throw "BepInEx 6 Unity.IL2CPP not in $DeployDir\BepInEx\core" }
+# The compile reads the loader the game actually runs when there is one: the staged deploy
+# folder's core is what an install without the loader brings, but this machine's install is the
+# loader's own root, and a plugin compiled against a different Il2CppInterop.Runtime binds to an
+# API the loader does not carry.
 $bepInExDir = Join-Path $DeployDir 'BepInEx\core'
+if ($loaderCore -and (Test-Path -LiteralPath (Join-Path $loaderCore 'BepInEx.Unity.IL2CPP.dll'))) {
+    $bepInExDir = $loaderCore
+    Write-Host "compiling against the installed loader's core: $bepInExDir"
+}
 
 # ---- 2b. let BepInEx build proxies without Unity's base libraries ----------------
 # Inside the game, BepInEx rebuilds the same proxy assemblies the plugin was compiled

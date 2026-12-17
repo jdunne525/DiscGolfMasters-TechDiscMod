@@ -567,7 +567,7 @@ namespace TechDiscInput
                     bool has = false;
                     for (int i = 0; i < courses.Count; i++)
                     {
-                        var c = courses.get_Item(i);
+                        var c = courses[i];
                         if (c != null && c.courseId == DrivingRange.SoloCourseId) has = true;
                     }
                     if (!has)
@@ -701,7 +701,7 @@ namespace TechDiscInput
                 if (master == null) return false;
                 for (int i = 0; i < master.Count; i++)
                 {
-                    var cl = master.get_Item(i);
+                    var cl = master[i];
                     if (cl != null && DrivingRange.IsRangeLayout(cl.layoutID, cl.displayName))
                     {
                         _masterAdded = true;      // something already put it there; nothing to add
@@ -733,7 +733,7 @@ namespace TechDiscInput
             if (list != null && list.Count > 0)
             {
                 var a = new CourseLayout[list.Count];
-                for (int i = 0; i < list.Count; i++) a[i] = list.get_Item(i);
+                for (int i = 0; i < list.Count; i++) a[i] = list[i];
                 from = "the game's layout list";
                 return a;
             }
@@ -743,7 +743,7 @@ namespace TechDiscInput
             if (master != null && master.Count > 0)
             {
                 var a = new CourseLayout[master.Count];
-                for (int i = 0; i < master.Count; i++) a[i] = master.get_Item(i);
+                for (int i = 0; i < master.Count; i++) a[i] = master[i];
                 from = "the course picker's own course list";
                 return a;
             }

@@ -2547,3 +2547,73 @@ the 5.5 MB of courses where they were found. The launch that ended the session, 
 disc=Explorer source=game controls`, `side step: the game has moved the player to its own lie at
 (529.3, 40.0, 586.2)`, then `Round scene hook: manager=RoundManager, course=258800,
 layout=custom_bonelab-711, custom=bonelab-711.` and `0` exceptions in 74 KB of log.
+
+## Added 2026-12-16 (task `K7jCtgacpXkn`): the game updated, and this mod loads on the new build again
+
+The game self-updated on 2026-12-16 07:02 (Steam): Unity 6000.6.8f1, IL2CPP metadata **108**, and the
+whole modding infrastructure went with it. Course Studio was corrected first, in its own repo - its
+runbook (`DiscGolfMasters_CourseStudio/docs/IN-GAME-VERIFICATION-RUNBOOK.md`, sections "If the game
+self-updates…", "Metadata 108…" and "Working stack on the 2026-12-16 game") is the record of the
+loader stack this session read and followed:
+
+* the loader root `C:\Games\DiscGolfMasters_TechDiscMod` now runs **BepInEx built from master** with
+  **Il2CppInterop 1.6.0+d4535df** and a source-built Cpp2IL `development`, and its `BepInEx\interop`
+  holds the assemblies regenerated for metadata 108 (155 dlls). The old core is at
+  `BepInEx\core-backup-2025-11`; `BepInEx.cfg` carries `UnityLogListening = false`, which the
+  chainloader needs on this stack.
+* **No parser on this machine reads metadata 108** (BepInEx be.793, the Feb-2026 Cpp2IL set, Il2CppDumper
+  6.7.46, Il2CppInterop's own CLI): `tools\gen-proxies.ps1` cannot regenerate the scratch proxies, and
+  the plugin's compile-time reference set is now **the installed loader's own folders** -
+  `tools\build-deploy-il2cpp.ps1` reads `<loader root>\BepInEx\interop` and `<loader root>\BepInEx\core`
+  whenever the loader answers, and the scratch proxies are the fallback. The interop audit
+  (`tools\interop-audit.ps1`) already checked against the loader's interop, and the new build passes it:
+  443 member references, all answered.
+* **The stack cannot inject new classes into this game build.** Il2CppInterop's `Class::Init` signature
+  scan is exhausted on the new GameAssembly (it picks a substitute), and every injection then reads its
+  base class as a value type: delegate conversions (`UnityAction<,>`, `UnityAction<>`) throw, and so does
+  `ClassInjector.RegisterTypeInIl2Cpp` for any MonoBehaviour. Course Studio met the same refusal and its
+  runbook says to handle it in code; its own MonoBehaviour driver is unavailable and the round is driven
+  by patches and the keyboard (mouse injection is dead on this build too).
+* **Tried and failed: Il2CppInterop master.** Built `Il2CppInterop.Runtime`/`HarmonySupport`/`Common`
+  from BepInEx/Il2CppInterop master (0d422e3, clone at `_sandbox\ici-master`, its global.json relaxed to
+  `latestMajor`) and swapped them into the loader core (backup at
+  `BepInEx\core\interop-backup-ici-1.6.0`). The game then **hung at boot**: the process lived at ~117 MB
+  for minutes with no `LogOutput.log` and an empty `ErrorLog.log`. The 1.6.0 dlls were put back and the
+  game boots normally again. Do not retry the swap without a way to see where the preloader hangs.
+
+What this session changed, and what it measures on the new build (launch of 2026-12-16 21:48, log
+`C:\Games\DiscGolfMasters_TechDiscMod\BepInEx\LogOutput.log`):
+
+* **The plugin loads.** `TechDiscInput v0.1.89+… awake`, `Harmony patches applied: 24`, no error, and
+  `Chainloader startup complete` with Course Studio's own `37 applied, 2 skipped` beside it. Before the
+  fix, `Load()` died at the first `UnityAction` conversion and everything after it - the components, the
+  frame loop, the panel - never ran; the plugin was patches with no mod behind them.
+* **The refusals are caught and said, not thrown.** `Plugin.Load` wraps the scene-loaded subscription,
+  the power-input listener and all six injected components (`ScriptedThrow`, `TechDiscLink`, `StatusHud`,
+  `AngleLines`, `SimulatedFlight`, `FlightRecorder`); each refusal logs what the game is missing, and one
+  closing line lists them. On this build all six are missing, so the log says plainly: the game runs the
+  mod's patches on its throw seams, but nothing of the mod's own runs - no Tech Disc throws, no keys, no
+  panel. **The Tech Disc feature is therefore dark on the 2026-12-16 build**: the API link, the frame
+  loop and its keys (F9/F10/F12, P, Z/X, arrows), the panel and the simulated flight are all injected
+  MonoBehaviours, and this loader cannot inject. What still works is what the patches carry alone - a
+  config's `Launch.*` values go onto a swing through `LaunchTuner`'s prefix on `DiscBehaviour.Throw`, and
+  `throw landed:` still logs - but with no link there is nothing to arm from the account.
+* **Member drift of the new build, fixed at the seams that compile:** `Dgm.ActionWheelUI` is gone - the
+  aim gate reads `Dgm.QuickChatWheelUI.IsAnyOpen` (AimKeys.cs); the regenerated stubs carry list and
+  keyboard indexers as C# indexers whose accessor cannot be called by name, so `get_Item(...)` became
+  `[...]` (FlightEngine.cs, DrivingRangeWorld.cs). The runtime-only lookup `AccessTools.Field
+  (DiscFlightBehaviour, "disc")` still warns on this build - the field is in the metadata but the runtime
+  stub does not answer it; the tuned-flight mold read degrades to null as it always did when the field is
+  missing, and that is the open thread if a throw is ever flown again on this build.
+* **Measured, not assumed:** `tools\panel-test.cmd` 882/0, `mod-gui.cmd --selftest` 378/0, physics tests
+  100/0, uninstall tests 76/0, the reader suite's two live-API failures are rate-limit flake (the stub
+  path passes); the build stages and the interop audit passes; the game boots with both mods loaded and
+  no exception in the log.
+* **Not done, and why:** restoring the Tech Disc throws needs either a loader whose Il2CppInterop
+  injects into Unity 6000.6 (upstream has no fix for this game's `Class::Init` layout; master hung at
+  boot) or re-hosting the mod's runtime in patches and plain threads - the API client and the armed
+  state are managed code a background thread could drive, but the release, the stance switch and the
+  panel are Unity calls. That is a project, not a fix, and it is left open here rather than started.
+* **The machine:** the game is not running at hand-back; the config was put back with
+  `tools\mod.cmd play-normal`; the loader registry still names the version its installer wrote
+  (`0.1.86+50b1bec3-dirty`) - the manager's record of what it installed, not what the folder now carries.

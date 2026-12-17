@@ -943,31 +943,83 @@ namespace TechDiscInput
             // still be written before a scene reads it. What it puts there is the course entry, not a
             // card: the COURSES grid was measured to draw the courses its own prefab carries, and the
             // card is the open work of plans\todo-left-open.md item 16.
-            UnityEngine.SceneManagement.SceneManager.sceneLoaded +=
-                (UnityAction<UnityEngine.SceneManagement.Scene, UnityEngine.SceneManagement.LoadSceneMode>)
-                    DrivingRangeSceneLoaded;
+            // This build's Il2CppInterop refuses to convert a managed method into a UnityAction:
+            // ConvertDelegate registers the generated delegate class and the injection rejects it
+            // ("Base class Il2CppSystem.Object is value type"), measured on the 2026-12-16 game
+            // build - the same refusal Course Studio met, and its runbook says to work around in
+            // code rather than in the loader. The refusal must not abort Load(): everything below
+            // these two lines - the injected MonoBehaviours, the frame loop, the panel - is what the
+            // mod is. The scene-loaded offer degrades instead: DrivingRangeWorld.OfferForScene is
+            // retried from the frame loop's Tick, so the course is still offered, a frame later than
+            // the screens built from the list would have read it.
+            try
+            {
+                UnityEngine.SceneManagement.SceneManager.sceneLoaded +=
+                    (UnityAction<UnityEngine.SceneManagement.Scene, UnityEngine.SceneManagement.LoadSceneMode>)
+                        DrivingRangeSceneLoaded;
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning($"the scene-loaded hook could not be subscribed on this build's interop ({e.Message}) - " +
+                               "the driving range offer falls back to the frame loop, one frame after the screens it feeds");
+            }
             Log.LogInfo($"Harmony patches applied: {harmony.GetPatchedMethods().Count()}");
             // What else loads through this loader, and which of it sits on the game's throw. Said at
             // load rather than after a round nobody could explain: see Coexistence.cs.
             Coexistence.ReportAtLoad();
 
-            _powerListener = (UnityAction<Vector2>)OnPowerInputChanged;
-            InputHandler.onPowerInputChanged.AddListener(_powerListener);
+            // The same delegate conversion, for the harness's power-input sample line. Unload
+            // null-checks _powerListener, so a refusal here leaves the mod whole and only silent.
+            try
+            {
+                _powerListener = (UnityAction<Vector2>)OnPowerInputChanged;
+                InputHandler.onPowerInputChanged.AddListener(_powerListener);
+            }
+            catch (Exception e)
+            {
+                _powerListener = null;
+                Log.LogWarning($"the power-input listener could not be subscribed on this build's interop ({e.Message}) - " +
+                               "the Debug.LogSamples power lines will not print");
+            }
 
-            // An injected MonoBehaviour: Il2CppInterop builds the native side of the
-            // type, Unity then calls Update() on it like any other component.
-            ClassInjector.RegisterTypeInIl2Cpp<ScriptedThrow>();
-            ClassInjector.RegisterTypeInIl2Cpp<TechDiscLink>();
-            ClassInjector.RegisterTypeInIl2Cpp<StatusHud>();
-            ClassInjector.RegisterTypeInIl2Cpp<AngleLines>();
-            SimulatedFlight.Create();
-            FlightRecorder.Create();
+            // Injected MonoBehaviours: Il2CppInterop builds the native side of the type, and
+            // Unity then calls their Update() on them like any other component. This loader's
+            // Il2CppInterop refuses every injection against the 2026-12-16 game build (Unity
+            // 6000.6): its Class::Init signature scan is exhausted on the new GameAssembly and the
+            // base class then reads as a value type - the same refusal Course Studio met, and its
+            // runbook says to handle it in code rather than in the loader. So each component is
+            // attempted and its loss said, not thrown: Load() is what installs everything else,
+            // and the patches above are in either way. What the game is missing is said once, as a
+            // list, after the attempts.
             var go = new GameObject("TechDiscInput_PoC");
             GameObject.DontDestroyOnLoad(go);
-            go.AddComponent<ScriptedThrow>();
-            go.AddComponent<TechDiscLink>();
-            go.AddComponent<StatusHud>();
-            go.AddComponent<AngleLines>();
+            var missing = new List<string>();
+            Inject<ScriptedThrow>(go, "the frame loop - the F9/F10/F12 keys, a throw's auto-release, the side step and the arrow-key aim", missing);
+            Inject<TechDiscLink>(go, "the Tech Disc link - throws from the API never arrive and nothing is armed", missing);
+            Inject<StatusHud>(go, "the on-screen panel", missing);
+            Inject<AngleLines>(go, "the aiming dashes on the view", missing);
+            try
+            {
+                SimulatedFlight.Create();
+            }
+            catch (Exception e)
+            {
+                missing.Add(nameof(SimulatedFlight));
+                Log.LogWarning($"SimulatedFlight could not be injected on this build's interop ({e.Message}) - no disc flies a Tech Disc flight path; the game's own engine flies every disc");
+            }
+            try
+            {
+                FlightRecorder.Create();
+            }
+            catch (Exception e)
+            {
+                missing.Add(nameof(FlightRecorder));
+                Log.LogWarning($"FlightRecorder could not be injected on this build's interop ({e.Message}) - no flight telemetry is recorded");
+            }
+            if (missing.Count > 0)
+                Log.LogWarning($"this build's interop refuses to inject {missing.Count} of the mod's own components ({string.Join(", ", missing)}): " +
+                               "the game runs the mod's patches on its throw seams, but nothing of the mod's own runs - no Tech Disc throws, no keys, no panel. " +
+                               "These come back with a loader whose Il2CppInterop injects into this game's Unity 6000.6.");
             Log.LogInfo("Hotkeys: F9 tap = UI pointer step, F9 hold = scripted throw; F10 tap = sample log, F10 hold = launch override; F12 tap = UI driver mode, F12 hold = game debug UI");
             Log.LogInfo($"side step: Z steps left, X steps right of the aim you are holding, Backspace walks back to the lie. " +
                         $"One press is one step ({(_sideStepM != null ? _sideStepM.Value : 1f):0.##} m, {(_sideStepM != null ? _sideStepM.Value : 1f) * 3.28084:0.#} ft) taken over " +
@@ -1286,6 +1338,25 @@ namespace TechDiscInput
                                                     UnityEngine.SceneManagement.LoadSceneMode mode)
         {
             DrivingRangeWorld.OfferForScene(scene.name);
+        }
+
+        /// <summary>
+        /// One injected component on the mod's object, and its loss said out loud: an interop that
+        /// refuses the injection throws, and Load() is what installs everything else - an
+        /// uncaught refusal here took the whole plugin down on the 2026-12-16 build.
+        /// </summary>
+        private static void Inject<T>(GameObject go, string whatItCarries, List<string> missing) where T : UnityEngine.Component
+        {
+            try
+            {
+                ClassInjector.RegisterTypeInIl2Cpp<T>();
+                go.AddComponent<T>();
+            }
+            catch (Exception e)
+            {
+                missing.Add(typeof(T).Name);
+                Log.LogWarning($"{typeof(T).Name} could not be injected on this build's interop ({e.Message}) - {whatItCarries} is missing");
+            }
         }
 
         /// <summary>

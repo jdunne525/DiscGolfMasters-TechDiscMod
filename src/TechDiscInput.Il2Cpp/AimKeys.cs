@@ -304,7 +304,7 @@ namespace TechDiscInput
                                                               : "raising the game's own look input")} " +
                     $"with ({x:0.00}, {y:0.00}) at push {StrengthValue():0.00}; the game's gate reads " +
                     $"transition {Gate(TransitionScreen.IsCurrentlyShowing())}, course introduction " +
-                    $"{Gate(CourseIntroduction.IsShowing)}, action wheel {Gate(ActionWheelUI.IsShowing)}, " +
+                    $"{Gate(CourseIntroduction.IsShowing)}, action wheel {Gate(QuickChatWheelUI.IsAnyOpen)}, " +
                     $"input disabled {Gate(InputHandler.InputDisabled)}");
             }
 
@@ -358,7 +358,9 @@ namespace TechDiscInput
                 // are wanted, not a guess at them.
                 if (TransitionScreen.IsCurrentlyShowing()) return true;
                 if (CourseIntroduction.IsShowing) return true;
-                if (ActionWheelUI.IsShowing) return true;
+                // The 2026-12-16 build has no Dgm.ActionWheelUI; its wheel surface is
+                // Dgm.QuickChatWheelUI, and IsAnyOpen is its "a wheel is up" reading.
+                if (QuickChatWheelUI.IsAnyOpen) return true;
                 if (DGMMenuManager.Exists)
                 {
                     var menu = DGMMenuManager.Instance.GetCurrentMenuType();

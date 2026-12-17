@@ -289,11 +289,12 @@ namespace TechDiscInput
                 _cycleKey = _cycleUsable ? key : UnityEngine.InputSystem.Key.None;
             }
             if (!_cycleUsable) return null;
-            // The keyboard's own lookup by key code. `Keyboard`'s indexer is generated as the
-            // non-standard accessor `get_Item(Key)` by the proxy assembly, so it is called by name
-            // rather than with []; a key the layout does not carry answers null, which is the same
-            // answer as a name that named no key.
-            try { return kb.get_Item(_cycleKey); }
+            // The keyboard's own lookup by key code. The proxies the November build generated
+            // carried the indexer as the accessor `get_Item(Key)`; the interop the 2026-12-16
+            // build's loader generated carries it as a C# indexer, whose accessor cannot be called
+            // by name - so it is read with []. A key the layout does not carry answers null, which
+            // is the same answer as a name that named no key.
+            try { return kb[_cycleKey]; }
             catch (Exception) { return null; }
         }
 
@@ -315,7 +316,7 @@ namespace TechDiscInput
                 _replayKey = _replayUsable ? key : UnityEngine.InputSystem.Key.None;
             }
             if (!_replayUsable) return null;
-            try { return kb.get_Item(_replayKey); }
+            try { return kb[_replayKey]; }
             catch (Exception) { return null; }
         }
 

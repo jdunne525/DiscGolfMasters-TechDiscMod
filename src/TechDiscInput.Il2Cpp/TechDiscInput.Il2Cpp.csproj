@@ -11,9 +11,15 @@
     game updates, because the plugin's member references are bound to the build it
     was compiled against.
 
+    Since the 2026-12-16 game update (IL2CPP metadata 108) the reference set that
+    means anything is the installed loader's own folders - its BepInEx\interop is the
+    interop the game's build generated, and gen-proxies.ps1's pinned Cpp2IL cannot read
+    the new metadata. tools/build-deploy-il2cpp.ps1 reads those when an installed
+    loader answers, and the folders below are the fallback.
+
       tools\build-deploy-il2cpp.ps1
       or: dotnet build src\TechDiscInput.Il2Cpp\TechDiscInput.Il2Cpp.csproj -c Release
-          -p:ProxyDir="C:\path\to\proxies" -p:BepInExDir="C:\path\to\BepInEx\core"
+          -p:ProxyDir="C:\path\to\interop" -p:BepInExDir="C:\path\to\BepInEx\core"
 
     Il2CppInterop.Runtime targets net6.0 and BepInEx ships a .NET 6 coreclr with the
     loader, so the plugin targets net6.0 too.
