@@ -2662,3 +2662,44 @@ side, and a scripted throw was measured landing on the new build.
 * **The machine at hand-back:** the config is `tools\mod.cmd play-normal` (auto-run off, no throw
   script); the plugin is rebuilt clean from the committed tree and staged to both live dll paths; the
   game runs at its menu with both mods loaded, Course Studio beside this one as always.
+
+## Added 2026-12-17: the installers carry the 2026-12-16 build, and both mods are verified in game on it
+
+The ask was to update the installers and prove the machine is fully functional after the
+2026-12-16 game update, with both mods loading and running. What was done and measured:
+
+* **This mod's setup program** was rebuilt from the committed tree: `installer\TechDiscMod-Setup-0.1.91+e09fce63.exe`
+  (version from v0.1.50, 41 commits since it, built at e09fce63). Run silently on the real install
+  (`/VERYSILENT /DIR=C:\Games\DiscGolfMasters_TechDiscMod /GameDir=<game>`): it found the loader Course
+  Studio had brought, added only this mod's plugin, and the loader registry now reads
+  `techdiscmod v0.1.91 (enabled)` beside `coursestudio v0.5.118 (enabled)`. The plugin it staged is
+  `v0.1.91+e09fce63` at both live dll paths (`BepInEx\plugins` and `mods\techdiscmod`).
+* **Course Studio's plugin** was rebuilt from its repo HEAD (`be31e81`, X0.(main).107) against the
+  loader's metadata-108 interop and staged to `BepInEx\plugins\CustomCourseLoader` and
+  `mods\coursestudio` (the previous dll, `a4bfc49`, is backed up in that repo's `_sandbox\cs-plugin-backup`).
+  Its setup program was rebuilt the same way (`DiscGolfMasters-CourseStudio-Setup-0.5.118.exe`, the
+  version Plugin.cs names; the BepInPlugin version is unchanged, so the registry stays consistent).
+* **Tests, all green:** this repo - panel 882/0, uninstall 76/0, panel selftest 378/0, loader 124/0,
+  ISS coexistence 36/0; Course Studio - TestLoaderIntegration 109/0, TestBuildInstall, TestCourseStudioInstaller,
+  the toggle/gitignore/converter suites pass; loader repo - 262/0 and the manager selftest 101/0.
+  The interop audit passes on the rebuilt plugin: 444 member references, all answered.
+* **In game on the 2026-12-16 build, both mods loaded and running:**
+  - boot: `TechDiscInput v0.1.91+e09fce63 awake`, `Harmony patches applied: 26`, Course Studio
+    `Parsed 8 custom course definition(s)`, `Installed custom course patches: 37 applied, 2 skipped`
+    (the two skips are `CourseSelectionViewAwakePatch` and `CourseSelectionStartPatch`, the known
+    missing `CourseSelectionViewController` members on this build), zero exceptions, 64K log.
+  - a Tech Disc throw on the measurement auto-run's round: `throw landed: distance=118.8 m (389.8 ft)
+    ... source=measurement script row W0-SIMPROOF`, flight on the simulated path (367 samples).
+  - Course Studio's own course: with the autostart gate file, `Autostart gate: starting a Thunder
+    Hollow round from the selector`, `Loaded imported map scene bundle 'Maps/thunder-hollow-map/scene.bundle'`,
+    `Spawned player on hole 1 tee (114.84,32.87,258.78) facing the basket (78.82,33.83,317.60)`,
+    `Loaded 'Thunder Hollow' and placed its DGM holes on the imported map scene` - and a game-controls
+    throw from that tee landed: `throw landed: distance=88.6 m (290.7 ft) ... source=game controls`.
+    The two log "exceptions" in that run are the runbook's known `SceneManager.SetActiveScene` refusal,
+    caught and said, not failures.
+  - the Tech Disc box reads on the Course Studio course: `TECH DISC ... engine Tech Disc Flight, with
+    wind / angle aim +12.4 (the game's own)`.
+* **The machine at hand-back:** `tools\mod.cmd play-normal` (launch override off, every Launch.* unset,
+  auto-run off); the autostart gate file removed from the plugin folder so normal play is normal play;
+  the game is not running; the loader registry names both mods enabled; the manager and its two
+  shortcuts are in place.
