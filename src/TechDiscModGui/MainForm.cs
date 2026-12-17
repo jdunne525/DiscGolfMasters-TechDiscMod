@@ -115,9 +115,6 @@ namespace TechDiscModGui
         // file's own key and no longer a box here: an empty value is the plugin's own preference
         // and a name is a thing to type in a cfg, not a choice to make on a panel.
         private CheckBox _chkRange, _chkRangeOnHole;
-        // TechDisc.UnderstableDiscPack: fourteen understable molds added to the round's bag. Its own
-        // box beside the range's, because it adds discs to play with rather than a field to fly on.
-        private CheckBox _chkUnderstable;
         // TechDisc.DrivingRangeLayout: which of the range's layouts the air over a field comes from
         // when the round names none. A box rather than four boxes because the layout a card is
         // pressed for brings its own wind and this key only answers the hole that no layout was
@@ -654,17 +651,6 @@ namespace TechDiscModGui
             _chkRangeOnHole.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("Debug", "DrivingRangeOnHole", _chkRangeOnHole.Checked); };
             Span(t, Option(_chkRangeOnHole, RangeOnHoleHelp()));
 
-            // The understable disc pack: extra discs to throw, in the game's own words - the box
-            // names the key it writes, and the line under it names the molds and what labels them.
-            _chkUnderstable = new CheckBox
-            {
-                AutoSize = true,
-                Text = UnderstableLabel(),
-                Margin = new Padding(0, 3, 20, 2),
-            };
-            _chkUnderstable.CheckedChanged += async (_, _) => { if (!_suppress && !_busy) await SetConfigAsync("TechDisc", "UnderstableDiscPack", _chkUnderstable.Checked); };
-            Span(t, Option(_chkUnderstable, UnderstableHelp()));
-
             // Which air a field flies in when nothing named a layout. The layout pressed on the card
             // brings its own wind with it and this box never overwrites that press: it is the
             // fallback for the hole a measurement run flattens with Debug.DrivingRangeOnHole, which
@@ -917,7 +903,6 @@ namespace TechDiscModGui
                 _chkDebugControls.Checked = st.DebugControls;
                 _chkRange.Checked = st.DrivingRangeCourse;
                 _chkRangeOnHole.Checked = st.DrivingRangeOnHole;
-                _chkUnderstable.Checked = st.UnderstableDiscPack;
                 _rangeLayoutBox.Text = st.DrivingRangeLayout ?? "";
                 _lKeyState.Text = st.TokenPresent
                     ? $"{st.TokenDescribe} from {st.TokenSource}" +
@@ -1077,7 +1062,7 @@ namespace TechDiscModGui
         private void Revert(ModState st)
         {
             _suppress = true;
-            if (st != null) { _chkHud.Checked = st.ShowStatusHud; CheckEngineOption(st.FlightOption); _chkWindOff.Checked = st.ForceDisableWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _chkPutting.Checked = st.PuttingUsesSelectedEngine; _windBox.Text = st.WindOverride ?? ""; _engineKeyBox.Text = st.EngineKey ?? ""; _replayKeyBox.Text = st.ReplayKey ?? ""; _chkDebugControls.Checked = st.DebugControls; _chkRange.Checked = st.DrivingRangeCourse; _chkRangeOnHole.Checked = st.DrivingRangeOnHole; _chkUnderstable.Checked = st.UnderstableDiscPack; _rangeLayoutBox.Text = st.DrivingRangeLayout ?? ""; }
+            if (st != null) { _chkHud.Checked = st.ShowStatusHud; CheckEngineOption(st.FlightOption); _chkWindOff.Checked = st.ForceDisableWind; _chkAlwaysEngine.Checked = st.AlwaysUseSelectedEngine; _chkPutting.Checked = st.PuttingUsesSelectedEngine; _windBox.Text = st.WindOverride ?? ""; _engineKeyBox.Text = st.EngineKey ?? ""; _replayKeyBox.Text = st.ReplayKey ?? ""; _chkDebugControls.Checked = st.DebugControls; _chkRange.Checked = st.DrivingRangeCourse; _chkRangeOnHole.Checked = st.DrivingRangeOnHole; _rangeLayoutBox.Text = st.DrivingRangeLayout ?? ""; }
             _suppress = false;
         }
 
@@ -1369,19 +1354,6 @@ namespace TechDiscModGui
             "The harness's version of the same field: the hole you loaded becomes it, whatever course it " +
             "belongs to - its terrain off, its trees and props gone, its air the one the box below names. " +
             "A measurement run's field, not a hole to play.";
-
-        /// <summary>The understable pack checkbox's own text, naming the key its click writes - the
-        /// same rule the range's two boxes are held to.</summary>
-        internal static string UnderstableLabel() => "Understable disc pack (TechDisc.UnderstableDiscPack)";
-
-        internal static string UnderstableHelp() =>
-            "Fourteen understable molds go into the round's bag beside the discs it dealt - Latitude 64 " +
-            "Bolt 13/6/-2/3, Diamond 8/6/-3/1, Keystone 2/5/-1/1; Westside Underworld 7/6/-3/1, Seer " +
-            "7/5/-2/1, Queen 14/5/-3/2, Swan 1 Reborn 3/3/-2/0; Discraft Nuke SS 13/5/-3/3, Scorch " +
-            "11/6/-2/2, Fierce 3/4/-2/0, Comet 4/5/-2/1, Meteor 5/5/-3/1, Buzzz SS 5/4/-2/1, APX " +
-            "2/2/-1/1. The game's own disc swap reaches them, and the selector prints each disc's mold " +
-            "name and its speed/glide/turn/fade - that is the labelling the pack carries, because no " +
-            "artwork is shipped or fetched. Off by default: the bag is what the round dealt.";
 
         /// <summary>The layout box's own text, naming the key its button writes. It says what the box
         /// does not do - overwrite a layout pressed on the card - because a box under the card's own

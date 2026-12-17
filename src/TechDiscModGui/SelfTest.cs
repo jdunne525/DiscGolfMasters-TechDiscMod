@@ -1306,17 +1306,6 @@ namespace TechDiscModGui
             Check("and the removed settings are said where they are no longer offered",
                   MainForm.RemovedSettingsNote().Contains("TechDisc.AutoThrow") &&
                   MainForm.RemovedSettingsNote().Contains("TechDisc.InvertNose"));
-            // The understable pack: its box names the key its click writes, its line lists the molds
-            // with the numbers the game's selector will print for them, and it says the labelling is
-            // those numbers because no artwork is carried - the same rule the range's boxes are held to.
-            Check("the understable pack box names TechDisc.UnderstableDiscPack and lists the molds with their numbers",
-                  MainForm.UnderstableLabel().Contains("TechDisc.UnderstableDiscPack") &&
-                  MainForm.UnderstableHelp().Contains("Bolt 13/6/-2/3") &&
-                  MainForm.UnderstableHelp().Contains("Nuke SS 13/5/-3/3") &&
-                  MainForm.UnderstableHelp().Contains("Swan 1 Reborn 3/3/-2/0") &&
-                  MainForm.UnderstableHelp().Contains("no artwork"));
-            Check("the pack is off unless the config says it, like the other play switches",
-                  !new ModState().UnderstableDiscPack);
         }
 
         private static void BannerWithoutGame()

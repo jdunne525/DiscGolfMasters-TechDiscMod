@@ -1,5 +1,17 @@
 # The understable disc pack — fourteen extra molds behind one checkbox
 
+> **WITHDRAWN from the release (X1.(main).137, v0.1.94), pending a native rework.** The pack fed
+> the round's runtime bag after the game had built its selection state: the bag held 23 discs while
+> the game's own bookkeeping still said 9 slots and held no per-category selection (the probe line
+> `pack probe: bag 'Bag 1' slots=9 discs=23; ... currentDiscs:; discs2=-1` is the record of it).
+> A tester's session with the pack on then stalled after a throw and its disc selection misbehaved,
+> and the selector never showed the pack discs. Feeding discs by adding them to the runtime bag is
+> the hacky part; the right design is to add them where the game's own bag content lives -
+> `DiscBagData.DiscIDs` and `Slots`, which the round's bag is copied from - so the game deals,
+> selects, swaps and labels them itself. Until that rework is built and verified in play, the pack
+> is out of the panel, out of the config and out of the release. The code this page describes lives
+> on in git history (commit b7d8495 and the commits before it) for the rework to start from.
+
 `TechDisc.UnderstableDiscPack`, the panel's **"Understable disc pack"** box. On, and once a
 round is loaded, fourteen understable molds go into the round's bag beside the discs it dealt.
 Off — the default — the bag is exactly what the round dealt and nothing is built.

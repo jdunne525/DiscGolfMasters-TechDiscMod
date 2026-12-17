@@ -225,7 +225,6 @@ namespace TechDiscInput
         internal static ConfigEntry<bool> _techInvertSpin;
         internal static ConfigEntry<bool> _techInvertNose;
         internal static ConfigEntry<bool> _techDiscPresets;
-        internal static ConfigEntry<bool> _understablePack;
         internal static ConfigEntry<bool> _techLogThrows;
         internal static ConfigEntry<string> _techThrowLog;
         internal static ConfigEntry<bool> _techAutoThrow;
@@ -478,8 +477,6 @@ namespace TechDiscInput
                 "Negate the nose angle the API reports. Tech Disc gives nose-up as positive; the game's initialNoseAngle is the disc's X euler, which Unity tilts downward for a positive value, so its positive is nose-down. On by default, because writing the reported number pitched the disc nose-down into its own climb and the flight fell short of what the throw measured.");
             _techDiscPresets = Config.Bind("TechDisc", "PullDiscPresets", true,
                 "Fetch the disc presets once per connection, so the disc a throw was made with can be named in the log.");
-            _understablePack = Config.Bind("TechDisc", "UnderstableDiscPack", false,
-                "Add the understable disc pack to the round's bag: fourteen understable molds - Latitude 64 Bolt 13/6/-2/3, Diamond 8/6/-3/1 and Keystone 2/5/-1/1; Westside Underworld 7/6/-3/1, Seer 7/5/-2/1, Queen 14/5/-3/2 and Swan 1 Reborn 3/3/-2/0; Discraft Nuke SS 13/5/-3/3, Scorch 11/6/-2/2, Fierce 3/4/-2/0, Comet 4/5/-2/1, Meteor 5/5/-3/1, Buzzz SS 5/4/-2/1 and APX 2/2/-1/1 - built at runtime with each one's own flight numbers and its class's own curve asset, and added to the bag the round deals beside the discs it dealt. The game's own disc swap reaches them like any disc of the bag, and the game's selector prints each disc's mold name and its speed/glide/turn/fade - that is the labelling the pack carries, because no artwork is shipped or fetched. Off by default: the bag is what the round dealt.");
             _techLogThrows = Config.Bind("TechDisc", "LogThrows", true,
                 "Append each received throw as a JSON line to TechDiscInput\\techdisc-throws.jsonl in the game's data folder, timestamped by the server's clock.");
             _techThrowLog = Config.Bind("TechDisc", "ThrowLogFile", "",
@@ -785,10 +782,6 @@ namespace TechDiscInput
             DrivingRangeWorld.WantedLayout = _drivingRangeLayout == null ? ""
                                                                           : (_drivingRangeLayout.Value ?? "");
             DrivingRangeWorld.Probe = _rangeWorldProbe != null && _rangeWorldProbe.Value;
-
-            // The understable disc pack: off, the bag is what the round dealt. UnderstablePack.Tick
-            // is what feeds the bag once a round is loaded.
-            UnderstablePack.Enabled = _understablePack != null && _understablePack.Value;
 
             // Make the config say one thing. A file that names an engine through one of the three
             // switches the app's selection replaced is honoured - such a file was written to fly
@@ -1102,10 +1095,6 @@ namespace TechDiscInput
             Log.LogInfo("MEASUREMENT: " + ThrowScript.StartupText());
             Log.LogInfo("TEE: " + HoleHarness.StartupText());
             Log.LogInfo("DISC: " + DiscHarness.StartupText());
-            // The pack of extra discs, said at startup: which molds go into the round's bag, with
-            // their numbers, is what a session may throw - and what the selector will label them
-            // with, because the pack carries no artwork.
-            Log.LogInfo("UNDERSTABLE DISC PACK: " + UnderstablePack.StartupText());
             Log.LogInfo("AUTO-RUN: " + MeasurementRun.StartupText());
             // The course of one flat field, said at startup: whether a card was added to the game's
             // menus, and whether the holes of this session are fields rather than the courses they
@@ -2261,11 +2250,6 @@ namespace TechDiscInput
                 // throwing hand if Debug.LeftyMode names one. Both are test features; with the
                 // keys off this does nothing at all.
                 LeftyHarness.Tick(player);
-                // The understable disc pack, when TechDisc.UnderstableDiscPack is on: the molds are
-                // built once and the round's bag is fed once. Off, this looks at nothing. Ahead of
-                // the disc list dump, so the dump's bag half says the bag the pack fed, not the one
-                // before it.
-                UnderstablePack.Tick(player);
                 // The game's disc list, when Debug.DiscListFile names a file. Off, nothing is read
                 // and no file is written.
                 DiscHarness.DumpLists(player);

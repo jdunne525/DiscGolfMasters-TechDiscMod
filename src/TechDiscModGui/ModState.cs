@@ -249,11 +249,6 @@ namespace TechDiscModGui
         /// is loaded. Off by default, because it flattens a hole of another course, which is a
         /// measurement run's decision and not normal play.
         public bool DrivingRangeOnHole;
-        /// TechDisc.UnderstableDiscPack: fourteen understable molds added to the round's bag once a
-        /// round is loaded, beside the discs it dealt. Off by default: the bag is what the round
-        /// dealt. The game's own disc swap and selector reach the pack discs like any disc of the
-        /// bag, and the selector labels each with its mold's name and flight numbers.
-        public bool UnderstableDiscPack;
         /// TechDisc.DrivingRangeBaseLayout: which layout lends the range its scene and its hole.
         /// Empty, the default, is the plugin's own preference - the first loaded layout whose scene
         /// this build can load, Canon Park first. A name that matches nothing is why a card is not
@@ -430,9 +425,6 @@ namespace TechDiscModGui
             // unless the file says it, because it flattens the hole a person is playing.
             s.DrivingRangeCourse = cfgText == null || !IsFalse(IniFile.Read(cfgText, "TechDisc", "DrivingRangeCourse"));
             s.DrivingRangeOnHole = cfgText != null && IsTrue(IniFile.Read(cfgText, "Debug", "DrivingRangeOnHole"));
-            // Off unless the config says it, like the other packs of extra discs: a config that never
-            // mentions the box leaves the round's bag exactly what the round dealt.
-            s.UnderstableDiscPack = cfgText != null && IsTrue(IniFile.Read(cfgText, "TechDisc", "UnderstableDiscPack"));
             s.DrivingRangeBaseLayout = cfgText == null
                                        ? ""
                                        : (IniFile.Read(cfgText, "TechDisc", "DrivingRangeBaseLayout") ?? "").Trim();
