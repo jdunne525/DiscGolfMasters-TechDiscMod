@@ -11,6 +11,10 @@
 > selects, swaps and labels them itself. Until that rework is built and verified in play, the pack
 > is out of the panel, out of the config and out of the release. The code this page describes lives
 > on in git history (commit b7d8495 and the commits before it) for the rework to start from.
+>
+> The rework plan itself - the removal decision, the native bag-data design, the verification
+> gates and the reinstatement map - is **`plans/understable-disc-pack-rework.md`**. The decision
+> there is removal for now: no experimental form of the pack ships until those gates pass.
 
 `TechDisc.UnderstableDiscPack`, the panel's **"Understable disc pack"** box. On, and once a
 round is loaded, fourteen understable molds go into the round's bag beside the discs it dealt.
