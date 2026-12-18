@@ -16,8 +16,8 @@ Tech Disc Play token, and starts the game.
 
 The mods on this loader - one window
 ------------------------------------
-"Disc Golf Masters Mod Manager" - a shortcut in the Start menu, and on the Desktop unless that box
-was unticked - opens the mod manager. It lists every mod installed on this loader, this one
+"Disc Golf Masters Mod Manager" - a shortcut on the Desktop and in the Start menu - opens the mod
+manager. It lists every mod installed on this loader, this one
 and any other, and from there each one is installed, switched off, switched back on, and uninstalled
 on its own; "Take every mod out" leaves the game loading with no mods at all. A mod's own control
 panel opens from that window too, by running that mod's own program - this panel is that program for

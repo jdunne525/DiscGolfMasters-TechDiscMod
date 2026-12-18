@@ -34,7 +34,9 @@ When it finishes
 ----------------
 1. Leave "Open the Tech Disc control panel" ticked (it is ticked already) and press Finish:
    the panel opens. A shortcut named "DGM tech disc mod control panel" is created too, on the
-   Desktop and in the Start menu, for opening it later.
+   Desktop and in the Start menu, for opening it later. A "Disc Golf Masters Mod Manager"
+   shortcut is placed on the Desktop and in the Start menu as well - that is the point of entry
+   to every mod installed on this loader.
 2. Paste your Tech Disc Play token into the panel and press Save key. That is what lets your
    throws throw the disc, and it is pasted once here because the game keeps its own copy in a
    place this mod cannot read.

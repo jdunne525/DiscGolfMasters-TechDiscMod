@@ -118,8 +118,11 @@ SelectDirLabel3=Setup will put the mod's files - the loader, the plugin and the 
 SelectDirBrowseLabel=To continue, click Next. To choose a different folder, click Browse. The game itself is picked on the next page; it is given two files that point at this folder.
 
 [Tasks]
-; The panel and the shortcut always come with the mod, so the only extra left to choose is the
-; Desktop shortcut - and it is ticked by default, because it is how the panel is opened again.
+; The panel and its Start menu shortcut always come with the mod, and so does the mod manager's
+; Desktop shortcut - the manager is the point of entry to the mods, so it is not this box's to
+; choose (a silent install, or one run with a cleared /TASKS list, would otherwise leave the
+; Desktop with no way into the mods). What this box chooses is the control panel's Desktop
+; shortcut, and it is ticked by default, because it is how the panel is opened again.
 Name: "desktopicon"; Description: "Create a shortcut on the Desktop for the Tech Disc control panel"; GroupDescription: "Extras:"
 
 [Files]
@@ -1083,13 +1086,14 @@ begin
   // loader is gone, because a mod uninstalled from a manager has no folder left to install from.
   Result := Result + ' -ControlPanel "' + ExpandConstant('{app}\TechDiscMod\TechDiscModGui.exe') + '"';
   Result := Result + ' -Setup "' + ExpandConstant('{srcexe}') + '"';
-  // Where the shortcut goes: this setup's Start Menu group, and the Desktop when the person left
-  // that box ticked. Two folders, joined for one parameter - loader.cmd hands the list through
-  // cmd.exe as one string, and tools\loader.ps1 splits it back.
+  // Where the manager's shortcut goes: this setup's Start Menu group, and the Desktop always.
+  // The manager is the point of entry to the mods, so its Desktop copy is not the desktopicon
+  // box's to choose - that box is the control panel's Desktop shortcut alone, and a silent
+  // install or a cleared /TASKS list leaves the Desktop with no way into the mods when the
+  // manager's copy hangs on it. Two folders, joined for one parameter - loader.cmd hands the
+  // list through cmd.exe as one string, and tools\loader.ps1 splits it back.
   Group := LoaderShortcutDir;
-  Desktop := '';
-  if WizardIsTaskSelected('desktopicon') then
-    Desktop := RemoveBackslashUnlessRoot(ExpandConstant('{autodesktop}'));
+  Desktop := RemoveBackslashUnlessRoot(ExpandConstant('{autodesktop}'));
   if Group <> '' then begin
     if Desktop <> '' then
       Result := Result + ' -ShortcutDir "' + Group + ';' + Desktop + '"'
