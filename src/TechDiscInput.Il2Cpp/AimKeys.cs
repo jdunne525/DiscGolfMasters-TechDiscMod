@@ -203,11 +203,45 @@ namespace TechDiscInput
             catch (Exception e)
             {
                 // Never let a postfix take the game's input callback down with it.
-                Log($"aim keys: the look input could not be raised ({e.Message}); the mouse and " +
-                    "the stick still aim as they ship");
+                SayRaisedFailed(e.Message);
                 _steering = false;
                 _wasSteering = false;
             }
+        }
+
+        // The failure of the raise, said once rather than every frame. Both of this class's
+        // catches sit on a seam the game calls every frame - MouseLook and the frame loop - so a
+        // failure that repeats wrote a line per frame: measured on a build with no
+        // Dgm.QuickChatWheelUI, 33,151 identical lines and an 8.3 MB LogOutput.log in one
+        // session, and the arrows raised nothing through all of it.
+        //
+        // So the first of each kind of failure is said, a repetition is counted in silence and
+        // said once every RepetitionEvery of them - a failure still going a minute later is worth
+        // another line, a failure said 60 times a second is not - and the count rides on whichever
+        // sentence comes next when the failure changes.
+        private const int RepetitionEvery = 600;
+        private static string _raisedWhy = "";
+        private static int _raisedCount;
+
+        private static void SayRaisedFailed(string why)
+        {
+            why = string.IsNullOrEmpty(why) ? "no message" : why;
+            if (why == _raisedWhy)
+            {
+                _raisedCount++;
+                if (_raisedCount % RepetitionEvery == 0)
+                    Log($"aim keys: the look input still cannot be raised ({why}) - {_raisedCount} times " +
+                        "so far, and one line every " + RepetitionEvery + " of them rather than one a frame");
+                return;
+            }
+
+            if (_raisedCount > 1)
+                Log($"aim keys: that last failure had happened {_raisedCount} times, so only the first of " +
+                    "it and one line every " + RepetitionEvery + " were said");
+            _raisedWhy = why;
+            _raisedCount = 1;
+            Log($"aim keys: the look input could not be raised ({why}); the mouse and " +
+                "the stick still aim as they ship");
         }
 
         /// <summary>
@@ -304,7 +338,7 @@ namespace TechDiscInput
                                                               : "raising the game's own look input")} " +
                     $"with ({x:0.00}, {y:0.00}) at push {StrengthValue():0.00}; the game's gate reads " +
                     $"transition {Gate(TransitionScreen.IsCurrentlyShowing())}, course introduction " +
-                    $"{Gate(CourseIntroduction.IsShowing)}, action wheel {Gate(QuickChatWheelUI.IsAnyOpen)}, " +
+                    $"{Gate(CourseIntroduction.IsShowing)}, action wheel {WheelGateText()}, " +
                     $"input disabled {Gate(InputHandler.InputDisabled)}");
             }
 
@@ -322,6 +356,56 @@ namespace TechDiscInput
         }
 
         private static bool _saidFirstPress;
+
+        // ---- the action wheel's gate, and the only place that names its type ----
+        //
+        // `Dgm.QuickChatWheelUI` is this build's wheel surface (the 2026-12-16 game has no
+        // `Dgm.ActionWheelUI`), and not every build has it. A type a method names but cannot
+        // load makes that method uncompilable, and the TypeLoadException is thrown where it is
+        // *called* - the try inside the uncompilable method never gets to run. Measured on a
+        // build with no such type: the arrow vector threw on every frame, so the arrows raised
+        // nothing and never said why, and the two catches - which are on seams the game calls
+        // every frame - wrote a line each frame instead.
+        //
+        // So the read is alone in ReadWheelGate, its caller ProbeWheelGate catches what that
+        // method cannot compile, and everything downstream reads the cached answer. An unread
+        // gate is not a reason to stop the aim, which is the rule GameBlocksAim already used.
+        private static bool? _wheelOpen;
+        private static string _wheelWhy = "";
+        private static bool _wheelTried;
+        private static bool _wheelSaid;
+
+        /// <summary>The one method in this file that names the wheel's type. It is small on
+        /// purpose: everything that must survive its absence lives outside it.</summary>
+        private static void ReadWheelGate()
+        {
+            if (_wheelTried) return;
+            _wheelTried = true;
+            try { _wheelOpen = QuickChatWheelUI.IsAnyOpen; }
+            catch (Exception e) { _wheelWhy = e.Message; }
+        }
+
+        /// <summary>Ask the wheel's gate once, on the frame loop, and say a failure once. This is
+        /// the caller that catches what ReadWheelGate cannot compile, so the exception is caught
+        /// here rather than 30 lines down in a method whose own try never runs.</summary>
+        private static void ProbeWheelGate()
+        {
+            try { ReadWheelGate(); }
+            catch (Exception e) { _wheelTried = true; _wheelWhy = e.Message; }
+
+            if (_wheelWhy.Length == 0 || _wheelSaid) return;
+            _wheelSaid = true;
+            Log($"aim keys: the action wheel's gate could not be read on this build ({_wheelWhy}); it " +
+                "is taken as clear, so the arrows aim as they ship and the other four gates still read");
+        }
+
+        /// <summary>What the first-press line says about the wheel's gate.</summary>
+        private static string WheelGateText()
+        {
+            if (_wheelWhy.Length > 0) return "not read on this build";
+            if (_wheelOpen == null) return "not read yet";
+            return Gate(_wheelOpen.Value);
+        }
 
         // How many times the game's mouse-look callback has run, and whether it has been said.
         private static int _lookCalls;
@@ -358,9 +442,9 @@ namespace TechDiscInput
                 // are wanted, not a guess at them.
                 if (TransitionScreen.IsCurrentlyShowing()) return true;
                 if (CourseIntroduction.IsShowing) return true;
-                // The 2026-12-16 build has no Dgm.ActionWheelUI; its wheel surface is
-                // Dgm.QuickChatWheelUI, and IsAnyOpen is its "a wheel is up" reading.
-                if (QuickChatWheelUI.IsAnyOpen) return true;
+                // The wheel's own reading, cached by ProbeWheelGate: a build with no wheel surface
+                // has no answer here, and no answer is not a reason to stop the aim.
+                if (_wheelOpen == true) return true;
                 if (DGMMenuManager.Exists)
                 {
                     var menu = DGMMenuManager.Instance.GetCurrentMenuType();
@@ -387,11 +471,12 @@ namespace TechDiscInput
             // The stream first, and whatever else this frame can say: a frame with no player to
             // measure, or with the switch gone off, is still a frame a key came up on, and the
             // zero that stops the aim has to be said on it.
+            ProbeWheelGate();
+
             try { Raise(); }
             catch (Exception e)
             {
-                Log($"aim keys: the look input could not be raised ({e.Message}); the mouse and " +
-                    "the stick still aim as they ship");
+                SayRaisedFailed(e.Message);
                 _steering = false;
                 _wasSteering = false;
             }
